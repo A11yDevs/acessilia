@@ -472,6 +472,35 @@
       }
     },
     {
+      "id": "document.export.canonical",
+      "version": 1,
+      "providers": [
+        "docstruct-export"
+      ],
+      "input": {
+        "schema": "artifact/canonical-export-request@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/canonical-export-result@1",
+        "media_types": [
+          "text/plain",
+          "text/html"
+        ],
+        "by_reference": true
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 60,
+        "pre_cache_validation": true
+      }
+    },
+    {
       "id": "document.export.docx",
       "version": 1,
       "providers": [
@@ -1569,6 +1598,12 @@
       ]
     },
     {
+      "id": "docstruct-export",
+      "capabilities": [
+        "document.export.canonical"
+      ]
+    },
+    {
       "id": "docstruct-fusion",
       "capabilities": [
         "document.fusion.candidate",
@@ -1842,6 +1877,18 @@
       "status": "descriptor",
       "file": null,
       "note": "raw bytes; the media types of the capability describe them"
+    },
+    {
+      "ref": "artifact/canonical-export-request@1",
+      "status": "published",
+      "file": "schemas/canonical-export-request@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/canonical-export-result@1",
+      "status": "published",
+      "file": "schemas/canonical-export-result@1.json",
+      "note": null
     },
     {
       "ref": "artifact/code-block@1",

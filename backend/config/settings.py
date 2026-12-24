@@ -543,6 +543,20 @@ class Settings:
             in {"1", "true", "yes", "on", "sim"}
         )
     )
+    # TXT and HTML are rendered only by the Toolbox and every job delivers them,
+    # so there is no switch: without the capability the job fails.
+    toolbox_canonical_export_provider: str = field(
+        default_factory=lambda: os.getenv(
+            "TOOLBOX_CANONICAL_EXPORT_PROVIDER",
+            provider_default("toolbox_canonical_export_provider"),
+        )
+    )
+    # Twice the capability's timeout_hint_seconds (60).
+    toolbox_canonical_export_timeout_seconds: int = field(
+        default_factory=lambda: int(
+            os.getenv("TOOLBOX_CANONICAL_EXPORT_TIMEOUT_SECONDS", "120")
+        )
+    )
     toolbox_docx_provider: str = field(
         default_factory=lambda: os.getenv(
             "TOOLBOX_DOCX_PROVIDER", provider_default("toolbox_docx_provider")

@@ -30,8 +30,6 @@ DOCSTRUCT = ROOT / "libs" / "docstruct" / "src" / "docstruct"
 ADAPTER = "compatibility_adapter"
 
 BRIDGES = {
-    "libs/core/src/acessilia_core/export/renderers/html_renderer.py": ADAPTER,
-    "libs/core/src/acessilia_core/export/renderers/txt_renderer.py": ADAPTER,
     "libs/core/src/acessilia_core/pipeline/canonical_builder.py": ADAPTER,
     "libs/core/src/acessilia_core/pipeline/table_ast.py": ADAPTER,
     "libs/core/src/acessilia_core/pipeline/validators.py": ADAPTER,

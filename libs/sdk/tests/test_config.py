@@ -136,6 +136,7 @@ def test_the_math_client_takes_its_transform_provider():
 def test_client_timeout_keys_are_the_exports_with_their_own_timeout():
     assert client_timeout_keys() == {
         "toolbox_audio_timeout_seconds",
+        "toolbox_canonical_export_timeout_seconds",
         "toolbox_docx_timeout_seconds",
         "toolbox_pdf_ua_timeout_seconds",
         "toolbox_pdf_validate_timeout_seconds",

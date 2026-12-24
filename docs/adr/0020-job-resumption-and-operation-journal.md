@@ -223,6 +223,41 @@ The slots covered are the ones the core already names: the artifact upload, the
 primary extraction and the secondary extraction. Extending coverage to other
 Toolbox calls does not change this ADR.
 
+### Delivery of a resumed job
+
+*Note of 2026-12-24 (AEP-0002, task 12A-2): an exception to F9 for the delivery.*
+F9 (`docs/f9-automatic-recovery.md`) runs a resumed job in the SDK's automatic
+recovery mode, which admits no new Toolbox execution and suspends the job when
+an operation cannot be settled. That mode keeps covering all of the document's
+processing (`process()`). The delivery that follows (the exports, the PDF/UA
+audit and the audio) runs outside it and may repeat a call. The exception holds
+only there, and for these reasons together:
+
+- the document is finished, and the delivery starts again from it;
+- no model is called;
+- every capability it calls is idempotent, which
+  `tests/test_canonical_export_delivery.py` checks one by one;
+- the repeat is the same operation. Each call has its own journal slot, derived
+  from the capability, the content, the options, the provider and the cache
+  policy, so the Toolbox joins or replays it while it retains it, and executes
+  it again under the same id once it does not.
+
+What the exception does not relax:
+
+- A call is repeated only at the authority recorded for it. By default that is
+  the configured address; with `TOOLBOX_VERIFY_AUTHORITY=true` it is the
+  authority the Toolbox confirms before the call. When that authority is down,
+  or another one answers, nothing is sent.
+- In that case, or when the journal cannot be read or the answer is lost again,
+  a resumed job suspends in TXT and HTML (`delivery_unsettled`) and keeps its
+  document and its journal. An optional format is left out with a warning.
+- TXT and HTML of the same document always ask the same thing. The PDF/UA file
+  is not promised to be the same bytes twice, so its audit may be a new
+  operation in the resumed job.
+- The delivery's rows are settled when the job ends, not when the processing
+  does: the finished ones are forgotten and the uncertain ones are kept for the
+  cancellation and the sweep. An interrupted job keeps all of them.
+
 ## Consequences
 
 <!-- ADR-0041-PROPOSAL C14 -->

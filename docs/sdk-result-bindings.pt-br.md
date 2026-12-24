@@ -82,6 +82,7 @@ família de resultados nesta mudança.
 | `pdf.split@1` | `page-collection@1` | `split` do cliente de PDF retorna envelope com imagens de páginas; SDK/CLI o expõem | **Publicado, adiado**: arrays com metadados de páginas e payloads base64 aninhados |
 | `document.export.pdf_ua@1` | `pdf-export@1` | [Base de exportação](../libs/sdk/src/acessilia_sdk/toolbox/clients/pandoc_export.py) verifica/baixa o artefato e retorna envelope; [exportador do core](../libs/core/src/acessilia_core/export/pandoc_exporter.py) a chama | **Publicado, adiado**: as verificações existentes de artefatos cobrem os campos lidos atualmente; a geração de metadados pode vir separadamente |
 | `document.export.docx@1` | `docx-export@1` | Mesma base de exportação, configurada pelo [cliente DOCX](../libs/sdk/src/acessilia_sdk/toolbox/clients/docx.py) | **Publicado, adiado**: mesma família limitada de metadados da exportação de PDF |
+| `document.export.canonical@1` | `canonical-export-result@1` | O [cliente de exportação canônica](../libs/sdk/src/acessilia_sdk/toolbox/clients/canonical_export.py) confere origem, formato, perfil e as duas referências, baixa o arquivo e retorna envelope; o [exportador do core](../libs/core/src/acessilia_core/export/canonical_export.py) o chama | **Publicado, adiado**: o cliente confere cada campo que lê contra a requisição |
 
 `structured-document@1.json` identifica-se como
 `processing-manifest:1.1.0`. Seus campos estruturais pertencem a

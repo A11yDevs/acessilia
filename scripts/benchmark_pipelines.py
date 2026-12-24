@@ -158,7 +158,12 @@ def _export_outputs(
                     import_module("acessilia_core.export.exporters.txt_exporter"),
                     "export_txt",
                 )
-                export_txt(canonical, output_path, title=canonical.get("title", engine_name))
+                export_txt(
+                    canonical,
+                    output_path,
+                    title=canonical.get("title", engine_name),
+                    toolbox=toolbox,
+                )
             elif fmt == "docx":
                 export_docx = getattr(
                     import_module("acessilia_core.export.exporters.docx_exporter"),

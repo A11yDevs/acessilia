@@ -10,13 +10,15 @@ Uso: python scripts/benchmark_formula_enrichment.py
 from __future__ import annotations
 
 import sys
+import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from acessilia_core.export.renderers.html_renderer import _render_block as render_html
-from acessilia_core.export.renderers.txt_renderer import _render_block as render_txt
+from acessilia_core.config import ToolboxConfig
+from acessilia_core.export.pandoc_exporter import export_accessible_document
 from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from acessilia_core.pipeline.validators import validate_canonical_document
 from backend.config.core_config import core_config_from_settings
@@ -45,6 +47,18 @@ CASES = [
 ]
 
 
+def _exported(doc: dict[str, Any], toolbox: ToolboxConfig) -> tuple[str, str]:
+    """The HTML and TXT the Toolbox delivers for ``doc``."""
+    with tempfile.TemporaryDirectory() as folder:
+        paths = [
+            export_accessible_document(
+                doc, Path(folder) / f"case.{name}", format_name=name, toolbox=toolbox
+            )
+            for name in ("html", "txt")
+        ]
+        return paths[0].read_text(encoding="utf-8"), paths[1].read_text(encoding="utf-8")
+
+
 def main() -> None:
     print("| Caso | Virou math? | Esperado | MathML? | Verbalização | HTML ok? | TXT | ms |")
     print("|---|---|---|---|---|---|---|---|")
@@ -70,11 +84,12 @@ def main() -> None:
             mathml_ok = "sim" if block.get("metadata", {}).get("mathml") else "NAO"
             verbal = (block.get("alt_text") or "(vazio)")[:45]
             try:
-                html = render_html(block, {})
+                html, txt = _exported(doc, toolbox)
                 html_ok = "sim" if "<math" in html else "parcial"
+                # The case is the document's last block.
+                txt_out = (txt.splitlines() or ["(vazio)"])[-1][:35]
             except Exception as e:
                 html_ok = f"ERRO: {e}"
-            txt_out = (render_txt(block) or ["(vazio)"])[0][:35]
 
         routing_ok = is_math == expect_math
         if not routing_ok:

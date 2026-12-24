@@ -12,6 +12,7 @@ from aiogram.types import Document, Message, PhotoSize
 
 from acessilia_core.i18n import SUPPORTED_LOCALES, get_translations, t
 from acessilia_core.i18n.log_messages import (
+    LOG_HTML_TOO_MANY_IMAGES,
     LOG_PDF_UA_GENERATION_FAILED,
     LOG_TELEGRAM_API_CONTACT_FAILED,
     LOG_TELEGRAM_API_JOB_REJECTED,
@@ -284,7 +285,7 @@ async def _finish_job(
 
 
 def _download_message(status: dict, email: str | None) -> str:
-    """The success message, including optional PDF/UA and e-mail notes."""
+    """The success message, including the notes on a missing PDF/UA or HTML and on the e-mail."""
     url = status.get("download_url")
     msg = t(MSG_ACCESSIBLE_PACKAGE_READY).format(url=url)
     pdf_ua_failed = any(
@@ -294,6 +295,11 @@ def _download_message(status: dict, email: str | None) -> str:
     )
     if pdf_ua_failed:
         msg += "\n\n" + t(MSG_PACKAGE_PDF_UA_MISSING)
+    if any(
+        get_translations(locale).gettext(LOG_HTML_TOO_MANY_IMAGES) in status.get("erros", [])
+        for locale in SUPPORTED_LOCALES
+    ):
+        msg += "\n\n⚠️ " + t(LOG_HTML_TOO_MANY_IMAGES)
     if email:
         msg += "\n\n" + t(MSG_PACKAGE_EMAIL_CONFIGURED).format(email=email)
     return msg

@@ -1,9 +1,9 @@
 """Export of a canonical document to the target format.
 
 Renders the normalized canonical document after the existing audit, strict schema
-validation and export-profile check. HTML and TXT render in-process; DOCX and
-PDF/UA are rendered from the Pandoc AST by the Toolbox, which pins
-Pandoc in its own image (docs/adr/0003). Every user-visible error string is resolved through the
+validation and export-profile check. The Toolbox renders every format
+(docs/adr/0003): HTML and TXT from the canonical document, DOCX and PDF/UA from
+the Pandoc AST, with the Pandoc pinned in its own image. Every user-visible error string is resolved through the
 active locale strings files via :func:`acessilia_core.i18n.t`, with the canonical English msgid
 constants below acting as the single source of truth consumed by scripts/gen_locale_catalogs
 for catalog generation.
@@ -13,13 +13,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from jsonschema import ValidationError, validate
 
 from acessilia_core.config import ExportConfig, ToolboxConfig
 from acessilia_core.config_helpers import _require_config
+from acessilia_core.export.canonical_export import export_canonical
 from acessilia_core.export.catalog import DOCX, HTML, PDF_UA, TXT
+from acessilia_core.export.delivery_operations import delivery_call
 from acessilia_core.export.messages import (
     MSG_AUDIT_FAILED,
     MSG_CANONICAL_SCHEMA_FAILED,
@@ -77,16 +79,24 @@ def _toolbox_export(
     """
     from acessilia_core.toolbox.toolbox_client import make_toolbox_client
     from acessilia_sdk.runtime import run_sync
+    from acessilia_sdk.toolbox.clients.pandoc_export import pandoc_payload
 
     async def export() -> dict[str, Any]:
         client = make_toolbox_client(client_cls, toolbox)
         try:
-            return await client.export(
-                ast,
-                output_path,
-                lang=lang,
-                use_remote_cache=toolbox.use_remote_cache,
-            )
+            with delivery_call(
+                client,
+                client_cls.capability,
+                pandoc_payload(ast),
+                toolbox=toolbox,
+                options={"lang": lang},
+            ):
+                return await client.export(
+                    ast,
+                    output_path,
+                    lang=lang,
+                    use_remote_cache=toolbox.use_remote_cache,
+                )
         finally:
             await client.close()
 
@@ -438,6 +448,7 @@ def export_accessible_document(
     export: ExportConfig | None = None,
     toolbox: ToolboxConfig | None = None,
     check_cancelled: Callable[[], None] | None = None,
+    on_receipt: Callable[[str], None] | None = None,
 ) -> Path:
     """Exports a canonical document (or raw markdown/text) to the named format.
 
@@ -446,9 +457,11 @@ def export_accessible_document(
         output_path (Path): Destination file path for the rendered output.
         format_name (str): Target format key: "html", "docx", "pdf_ua" or "txt".
         title (str | None): Document title override; when None the localized default title from MSG_DEFAULT_ACCESSIBLE_TITLE is used.
-        profile_name (str | None): Export verbosity profile applied to block filtering and validation; falls back to format_name when None.
+        profile_name (str | None): Export verbosity profile applied to block filtering and validation; falls back to format_name when None. "html" and "txt" accept only their own.
         export (ExportConfig | None): The run's export configuration; required for "docx" and "pdf_ua", whose Toolbox rendering it enables.
-        toolbox (ToolboxConfig | None): The run's Toolbox configuration; required for "docx" and "pdf_ua", which the Toolbox renders, and for text, whose formulas it enriches.
+        toolbox (ToolboxConfig | None): The run's Toolbox configuration; required, because the Toolbox renders every format and enriches the formulas of a text input.
+        check_cancelled (Callable[[], None] | None): Cancellation probe; raising aborts the export. Not used by "docx".
+        on_receipt (Callable[[str], None] | None): Receives the artifact id of the "html" or "txt" export's receipt.
 
     Returns:
         Path: The output_path where the formatted document was written.
@@ -456,8 +469,8 @@ def export_accessible_document(
     Raises:
         ValueError: When the deterministic audit reports BLOCKER findings, when the normalized document fails its JSON Schema, when the export profile forbids any block, or when format_name is not a recognized export format; the messages are localized.
         RuntimeError: When format_name is "pdf_ua" or "docx" and the run's ExportConfig disables it.
-        TypeError: When format_name is "pdf_ua" or "docx" and no ExportConfig or ToolboxConfig is given, or when text is given without a ToolboxConfig (its formulas are enriched on the Toolbox).
-        acessilia_sdk.toolbox.errors.ToolboxError: When format_name is "pdf_ua" or "docx" and the Toolbox cannot render or deliver the file.
+        TypeError: When no ToolboxConfig is given, or format_name is "pdf_ua" or "docx" and no ExportConfig is given.
+        acessilia_sdk.toolbox.errors.ToolboxError: When the Toolbox cannot render or deliver the file.
     """
     document = _ensure_document(
         source_text_or_document, title=title or t(MSG_DEFAULT_ACCESSIBLE_TITLE), toolbox=toolbox
@@ -477,22 +490,27 @@ def export_accessible_document(
     profile_errors = validate_export_profile(profile, filtered)
     if profile_errors:
         raise ValueError("; ".join(profile_errors))
-    from acessilia_core.export.renderers.html_renderer import render_html
-    from acessilia_core.export.renderers.txt_renderer import render_txt
 
-    # Preserve the existing AST/error boundary: HTML bypasses AST construction;
-    # TXT and unsupported format requests still build it after the audit gate.
-    ast = None if format_name == HTML.spec.id else build_pandoc_ast(filtered, target_format=format_name)
+    if format_name in (HTML.spec.id, TXT.spec.id):
+        if profile != format_name:
+            raise ValueError(t(MSG_UNSUPPORTED_EXPORT_FORMAT).format(format_name=f"{format_name}/{profile}"))
+        # The Toolbox applies the same filter; ``filtered`` above is the Core's check.
+        return export_canonical(
+            document, output_path, format_name=format_name,
+            toolbox=_toolbox_config(toolbox, format_name),
+            check_cancelled=check_cancelled, on_receipt=on_receipt,
+        )
+
+    # An unsupported format request still builds the AST after the audit gate.
+    ast = build_pandoc_ast(filtered, target_format=format_name)
     lang = filtered.get("language") or DEFAULT_EXPORT_LANG
     renderers = {
-        HTML.spec.id: lambda: render_html(filtered, output_path, profile_name=profile),
-        TXT.spec.id: lambda: render_txt(filtered, output_path, profile_name=profile),
         DOCX.spec.id: lambda: _render_docx(
-            cast(dict[str, Any], ast), output_path, enabled=_export_config(export, format_name).toolbox_docx_enabled,
+            ast, output_path, enabled=_export_config(export, format_name).toolbox_docx_enabled,
             toolbox=_toolbox_config(toolbox, format_name), lang=lang,
         ),
         PDF_UA.spec.id: lambda: _render_pdf_ua(
-            cast(dict[str, Any], ast),
+            ast,
             output_path,
             enabled=_export_config(export, format_name).toolbox_pdf_ua_enabled,
             toolbox=_toolbox_config(toolbox, format_name),

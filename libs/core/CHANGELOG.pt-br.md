@@ -2,7 +2,7 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
-## 0.3.71 — a extração com dois provedores pertence ao core (#639, #804)
+## 0.3.72 — a extração com dois provedores pertence ao core (#639, #804)
 
 `extract_dual_payloads`, `DualExtraction` e `DualFusionUnavailable` passam de
 `acessilia_sdk.operations.fusion` para `acessilia_core.pipeline.dual_extraction`:
@@ -10,7 +10,42 @@ pedir a dois provedores e decidir o que fazer quando um falha é coordenação. 
 chamadas em paralelo, o envio de um artefato ausente, o cancelamento e a
 classificação de falhas não mudam. `DualExtraction.steps`, que o core nunca leu,
 deixa de existir. O core não importa nada das operações do SDK, que foram
-removidas, e passa a exigir `acessilia-sdk>=0.9.0,<0.10`.
+removidas.
+
+## 0.3.71 — TXT e HTML são renderizados pela Toolbox (AEP-0002, tarefa 12A-2)
+
+O `export_accessible_document` não renderiza mais TXT e HTML em processo: depois
+do próprio gate de auditoria, schema e perfil, chama
+`document.export.canonical@1` pelo `ToolboxCanonicalExportClient`. Não há
+fallback local (ADR-0003). Os arquivos entregues são os mesmos, byte a byte.
+
+- **Incompatível** `acessilia_core.export.renderers` (`render_txt`,
+  `render_html`) foi removido. O `export_txt` exige `toolbox`, e o
+  `export_accessible_document` o exige em `txt` e `html`, como já fazia nos
+  outros formatos.
+- **Incompatível** `txt` e `html` aceitam só o perfil de mesmo nome.
+- O Core envia o documento normalizado sem filtro e sem o `metadata` do topo,
+  que guarda uma cópia de cada página e os dados de workflow da execução.
+- Só são aceitas as versões em `SUPPORTED_EXPORT_VERSIONS`: provider 1.0.0,
+  composição `canonical-export/1.1.0`, Docstruct 0.6.4. Qualquer outra, ou uma
+  versão ausente, é recusada.
+- Uma exportação recusada, com falha ou cancelada não deixa arquivo e mantém o
+  que já existia. O `check_cancelled` é respeitado antes da chamada e antes de o
+  arquivo ir para o lugar, e o `on_receipt` recebe o id de artefato do recibo.
+- As entradas TXT e HTML do catálogo são vínculos remotos.
+- A requisição do TXT vai sem as imagens embutidas (`metadata.src`), que o TXT
+  não mostra. Os arquivos são os mesmos; o documento enviado, e o digest dele,
+  agora dependem do formato.
+- Um documento cuja requisição de HTML passa do limite da Toolbox (96 MiB) é
+  entregue sem o HTML, com um aviso traduzido na página do job, no e-mail de
+  resultado e no Telegram (`LOG_HTML_TOO_MANY_IMAGES`). Qualquer outra falha do HTML, e toda falha do TXT, continua a falhar o job.
+- As chamadas da entrega (as exportações, a auditoria do PDF/UA e o áudio) têm
+  no journal do job uma identidade derivada do que é pedido
+  (`export.delivery_operations`). Um job retomado que repete uma delas informa a
+  operação que já tinha, só na autoridade registrada, e um cancelamento a
+  alcança. Depois da primeira tentativa, a chamada não passa mais a outro
+  endpoint. Fora do escopo aberto pelo serviço, nada muda.
+- O Core exige `acessilia-sdk>=0.9.0,<0.10`.
 
 ## 0.3.70 — o documento entregue não descreve mais a máquina que o gerou (#804)
 

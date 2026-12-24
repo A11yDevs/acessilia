@@ -225,6 +225,41 @@ Os slots cobertos são os que o core já nomeia: o upload do artefato, a extraç
 primária e a secundária. Ampliar a cobertura para outras chamadas à Toolbox não
 muda esta ADR.
 
+### Entrega de um job retomado
+
+*Nota de 2026-12-24 (AEP-0002, tarefa 12A-2): uma exceção à F9 para a entrega.*
+A F9 (`docs/f9-automatic-recovery.md`) roda um job retomado no modo de
+recuperação automática do SDK, que não admite execução nova na Toolbox e
+suspende o job quando uma operação não pode ser resolvida. Esse modo continua
+cobrindo todo o processamento do documento (`process()`). A entrega que vem
+depois (as exportações, a auditoria do PDF/UA e o áudio) roda fora dele e pode
+repetir uma chamada. A exceção vale só ali, e por estas razões juntas:
+
+- o documento está pronto, e a entrega recomeça dele;
+- nenhum modelo é chamado;
+- toda capacidade que ela chama é idempotente, o que o
+  `tests/test_canonical_export_delivery.py` verifica uma a uma;
+- a repetição é a mesma operação. Cada chamada tem o próprio slot no journal,
+  derivado da capacidade, do conteúdo, das opções, do provider e da política de
+  cache. Assim, a Toolbox se junta a ela ou devolve o resultado enquanto a
+  retém, e a executa de novo com o mesmo id quando não a retém mais.
+
+O que a exceção não relaxa:
+
+- Uma chamada só é repetida na autoridade registrada para ela. Por padrão, é o
+  endereço configurado; com `TOOLBOX_VERIFY_AUTHORITY=true`, é a autoridade que
+  a Toolbox confirma antes da chamada. Quando essa autoridade está fora do ar,
+  ou outra responde, nada é enviado.
+- Nesse caso, ou quando o journal não pode ser lido ou a resposta se perde de
+  novo, o job retomado suspende no TXT e no HTML (`delivery_unsettled`) e mantém
+  o documento e o journal. Um formato opcional fica de fora, com um aviso.
+- TXT e HTML do mesmo documento sempre pedem a mesma coisa. Não há garantia de
+  que o PDF/UA saia com os mesmos bytes duas vezes, então a auditoria dele pode
+  ser uma operação nova no job retomado.
+- As linhas da entrega são resolvidas quando o job termina, não quando o
+  processamento termina: as concluídas são esquecidas, e as incertas ficam para
+  o cancelamento e a limpeza periódica. Um job interrompido mantém todas.
+
 ## Consequências
 
 <!-- ADR-0041-PROPOSAL C14 -->

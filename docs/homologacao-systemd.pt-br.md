@@ -123,7 +123,7 @@ atualização puxa a imagem do GHCR por cima dela.
 
 ## Alerta de prontidão
 
-`auto-update check` também consulta `GET /api/v1/ready`, que verifica todos os providers da Toolbox usados pela cadeia de extração. Uma falha é um problema, então o comando sai com status 1. Aponte o monitor existente ou um cron/timer systemd para ele, por exemplo:
+`auto-update check` também consulta `GET /api/v1/ready`, que verifica todos os providers da Toolbox usados pela cadeia de extração e o que exporta TXT e HTML (`docstruct-export`, obrigatório em todo job: atualize a Toolbox antes do core), além do armazenamento de artefatos desse endpoint, de onde sai todo arquivo entregue. Uma falha é um problema, então o comando sai com status 1. Aponte o monitor existente ou um cron/timer systemd para ele, por exemplo:
 
 ```bash
 cd /caminho/para/acessilia

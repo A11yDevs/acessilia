@@ -23,8 +23,12 @@ from acessilia_core.export.messages import (
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES
 from acessilia_sdk.toolbox.clients import (
     ToolboxAudioClient,
+    ToolboxCanonicalExportClient,
     ToolboxDocxClient,
     ToolboxPdfUaClient,
+)
+from acessilia_sdk.toolbox.clients.canonical_export import (
+    MEDIA_TYPES as CANONICAL_MEDIA_TYPES,
 )
 from docstruct.export.formats import FormatSpec
 
@@ -59,10 +63,20 @@ def _remote_spec(format_id: str, client: type[Any], extension: str) -> FormatSpe
     return FormatSpec(format_id, str(capability.contract_version), client.media_type, extension, "remote")
 
 
+def _canonical_spec(format_id: str) -> FormatSpec:
+    """A format of ``document.export.canonical``; its files are always UTF-8."""
+    capability = TOOLBOX_CAPABILITIES[ToolboxCanonicalExportClient.capability]
+    return FormatSpec(
+        format_id, str(capability.contract_version),
+        f"{CANONICAL_MEDIA_TYPES[format_id]}; charset=utf-8", format_id, "remote",
+    )
+
+
 TXT = FormatDelivery(
-    spec=FormatSpec("txt", "1", "text/plain; charset=utf-8", "txt", "local_pure"),
+    spec=_canonical_spec("txt"),
     status="stable", produced=True, downloadable=True, packaged_in_zip=True,
-    output_suffix="txt", label_msgid=MSG_FORMAT_TXT, api_label="texto", canonical_export=True,
+    output_suffix="txt", label_msgid=MSG_FORMAT_TXT, api_label="texto",
+    capability=TOOLBOX_CAPABILITIES[ToolboxCanonicalExportClient.capability].id, canonical_export=True,
 )
 DOCX = FormatDelivery(
     spec=_remote_spec("docx", ToolboxDocxClient, "docx"),
@@ -84,9 +98,10 @@ PDF_UA = FormatDelivery(
     capability=TOOLBOX_CAPABILITIES[ToolboxPdfUaClient.capability].id, canonical_export=True,
 )
 HTML = FormatDelivery(
-    spec=FormatSpec("html", "1", "text/html; charset=utf-8", "html", "local_pure"),
+    spec=_canonical_spec("html"),
     status="stable", produced=True, downloadable=True, packaged_in_zip=True,
-    output_suffix="html", label_msgid=MSG_FORMAT_HTML, api_label="html", canonical_export=True,
+    output_suffix="html", label_msgid=MSG_FORMAT_HTML, api_label="html",
+    capability=TOOLBOX_CAPABILITIES[ToolboxCanonicalExportClient.capability].id, canonical_export=True,
 )
 MP3 = FormatDelivery(
     spec=_remote_spec("mp3", ToolboxAudioClient, "mp3"),

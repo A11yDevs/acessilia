@@ -10,17 +10,13 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from acessilia_core.export.renderers.html_renderer import (
-    _render_block as render_html_block,
-)
-from acessilia_core.export.renderers.txt_renderer import (
-    _render_block as render_txt_block,
-)
 from acessilia_core.formula_tools import label_spoken_formula
 from acessilia_core.pipeline.handlers import formula as formula_handlers
 from acessilia_core.pipeline.validators import validate_canonical_document
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.toolbox import ToolboxProviderUnavailable
+from docstruct.export.html import _render_block as render_html_block
+from docstruct.export.txt import _render_block as render_txt_block
 from docstruct.text.latex import bare_latex as normalize_latex
 from tests.core_config_support import core_config, toolbox_config
 

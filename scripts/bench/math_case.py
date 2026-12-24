@@ -1259,7 +1259,7 @@ async def _process(pdf: Path, out: Path, *, pdf_ua: bool) -> tuple[Path, Path, P
     canonical_path = out / "canonical.json"
     canonical_path.write_text(json.dumps(canonical, ensure_ascii=False, indent=2), encoding="utf-8")
     txt_path = out / f"{pdf.stem}.txt"
-    export_txt(canonical, txt_path, pdf.name)
+    export_txt(canonical, txt_path, pdf.name, toolbox=config.toolbox)
     pdf_ua_path = None
     if pdf_ua:
         pdf_ua_path = out / f"{pdf.stem}.pdf_ua.pdf"
