@@ -31,7 +31,7 @@ MANIFEST_INVARIANT_REVISION = "2026-11-14"
 #: Service options a processed document depends on, outside the core's
 #: ``CoreConfig``: the engine, the planner and the model revision.
 SERVICE_PROCESSING_SETTINGS = (
-    "pipeline_engine", "fusion_hybrid_provider", "processing_model_revision",
+    "pipeline_engine", "processing_model_revision",
     "pddl_execute_dry_run", "pddl_max_replans", "pddl_planner_backend",
     "pddl_preferred_plan", "pddl_fast_downward", "pddl_fast_downward_alias",
     "pddl_fast_downward_search",

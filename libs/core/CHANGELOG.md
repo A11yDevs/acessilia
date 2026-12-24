@@ -2,6 +2,29 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.73 — the first extraction accepts only docling and mineru (#1262)
+
+- **Breaking** `config.EXTRACTION_PROVIDERS` lists the providers a run may
+  extract with before its first plan: `docling` and `mineru`. The closed list of
+  `planning.preparation` refuses `document.structure.extract` with any other
+  provider, or with none.
+- **Breaking** the Core refuses another provider with `ValueError`, before it
+  uploads the source or asks for an extraction. It checks the primary, and the
+  secondary when the run is dual, in `ToolboxManifestExtractor.extract` and in
+  `pipeline.fusion.extract_fused`. A caller that builds its own `CoreConfig` gets
+  the same rule as the service.
+- MinerU stays accepted although it recognizes formulas inside its own run: the
+  Toolbox drops the LaTeX of block-level formulas, and the one inside a sentence
+  stays. `docs/architecture/bootstrap-facts-f1a.md` records this exception.
+- **Breaking** the service does not start with another provider in
+  `TOOLBOX_PROVIDER` or `FUSION_SECONDARY_PROVIDER`, whatever `FUSION_MODE` is. A
+  deployment that uses `nougat`, `teleocr` or `mineru-hyb` has to change it. An
+  empty value still means the default.
+- The service option `FUSION_HYBRID_PROVIDER`, which chose nothing, was removed;
+  a variable left in `.env` is ignored. It was part of the processing cache's
+  key, so the results cached before the update, valid for one hour, are not
+  reused. The checkpoints of running jobs stay valid.
+
 ## 0.3.72 — the dual-provider extraction belongs to the core (#639, #804)
 
 `extract_dual_payloads`, `DualExtraction` and `DualFusionUnavailable` move from

@@ -131,7 +131,7 @@ cd /path/to/acessilia
 
 A monitor that should only watch readiness can use `curl -fsS http://localhost:8000/api/v1/ready` instead; the endpoint returns 503 when a chain provider is unhealthy. The check allows 30 s for `/ready` because the route probes providers sequentially (3 s each) and may fail over between Toolbox endpoints; a 5 s limit would alert while the application was still ready. Raise `OPS_READY_TIMEOUT` when the deployment has more endpoints than that budget covers.
 
-To test the alert with the homologation `FUSION_MODE=dual`, in a test instance set `FUSION_SECONDARY_PROVIDER` to an invalid id, recreate the container (see [Changing a limit](#changing-a-limit)) and run the command: it must report `readiness endpoint does not answer or reports unavailable` and exit 1. Restore the setting afterwards. Invalidating `TOOLBOX_PROVIDER` exercises the primary provider, which is checked in either mode, the same way.
+To test the alert with the homologation `FUSION_MODE=dual`, stop the MinerU service of a test instance's Toolbox and run the command: it must report `readiness endpoint does not answer or reports unavailable` and exit 1. Start the service again afterwards. Stopping Docling exercises the primary provider, which is checked in either mode, the same way. An invalid provider id does not work for this test: the application refuses to start with one.
 
 ## Processing limits and fusion mode
 

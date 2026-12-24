@@ -797,7 +797,11 @@ def test_presentation_mode_keeps_a_client_raised_contract_violation_fatal(
 def test_dual_mode_uses_the_normalized_primary_in_the_identity_gate(
     mock_client, monkeypatch
 ):
-    """#696: a provider-less primary and a secondary named 'primary' are the same."""
+    """#696: a provider-less primary and a secondary named 'primary' are the same.
+
+    ``extract`` refuses a secondary with that name (#1262), so this enters after
+    its check.
+    """
     mock_client.provider = None
     mock_client.base_url = "http://primary.test"
     mock_client.extract_structure.return_value = SAMPLE_TOOLBOX_RESPONSE
@@ -806,12 +810,17 @@ def test_dual_mode_uses_the_normalized_primary_in_the_identity_gate(
         lambda *a, **k: pytest.fail("secondary must not be built"),
     )
 
-    result = ToolboxManifestExtractor(client=mock_client).extract(
-        FIXTURE_PDF,
-        fusion=fusion_config(mode="dual", secondary_provider="primary"),
-        toolbox=toolbox_config(use_artifact_store=False),
-        paths=paths_config(),
-        operations=None,
+    result = asyncio.run(
+        ToolboxManifestExtractor()._extract_with(
+            mock_client,
+            None,
+            FIXTURE_PDF,
+            use_artifact_store=False,
+            fusion_config=fusion_config(mode="dual", secondary_provider="primary"),
+            toolbox_config=toolbox_config(use_artifact_store=False),
+            data_dir=paths_config().data_dir,
+            operations=None,
+        )
     )
 
     assert result.configuration["toolbox_provider"] == "primary"
