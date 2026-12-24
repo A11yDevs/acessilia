@@ -59,7 +59,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxOperationWaitTimeout,
     ToolboxProviderOutputInvalid,
 )
-from acessilia_sdk.toolbox.recovery import is_automatic_recovery
+from acessilia_sdk.toolbox.recovery import may_submit
 
 CONTRACT = "unicode-repair@1"
 RepairMode = Literal["detect", "repair"]
@@ -805,7 +805,7 @@ def detect_evidence_if_enabled_result(
     """:func:`detect_document_evidence_result`, skipped (marked, under recovery) when nothing calls it (#1142, RV-01)."""
     if toolbox is None or normalize_unicode_mode(legacy_unicode_repair) == "off":
         return UnicodeRepairDetection(evidence=None)
-    if is_automatic_recovery():
+    if not may_submit("document.text.repair_unicode"):
         marker = recovery_skipped_observation(
             "legacy-unicode-recovery-skipped",
             t(MSG_OBSERVATION_LEGACY_UNICODE_RECOVERY_SKIPPED),

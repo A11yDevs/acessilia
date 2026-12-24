@@ -13,6 +13,7 @@ import json
 from email.parser import BytesParser
 from email.policy import HTTP
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -31,7 +32,7 @@ from acessilia_core.manifest.toolbox_unicode_repair import (
 )
 from acessilia_core.pipeline.handlers import text as text_handlers
 from acessilia_sdk.toolbox.errors import ToolboxProviderOutputInvalid
-from acessilia_sdk.toolbox.recovery import automatic_recovery
+from acessilia_sdk.toolbox.recovery import automatic_recovery, grant_recovery
 
 BASE = "http://toolbox-render.test"
 ENDPOINT = f"{BASE}/v1/capabilities/document.text.repair_unicode:execute"
@@ -223,7 +224,7 @@ def test_envelope_without_document_raises_provider_output_invalid(
 def test_automatic_recovery_skips_the_detect_probe_and_marks_the_skip() -> None:
     """RV-01/RV-02 (#1142 correction): a configured, enabled detect probe is still never called during recovery.
 
-    Removing the ``is_automatic_recovery()`` guard in
+    Removing the ``may_submit`` guard in
     ``detect_evidence_if_enabled_result`` would let this call reach the
     Toolbox client, which the asserted zero ``call_count`` below would catch;
     the guard's own degraded branch must additionally mark the skip so
@@ -249,6 +250,19 @@ def test_automatic_recovery_skips_the_detect_probe_and_marks_the_skip() -> None:
     assert [observation.kind for observation in detection.observations] == [
         "legacy-unicode-recovery-skipped"
     ]
+
+
+def test_a_recovery_with_a_permission_makes_the_detect_probe(monkeypatch) -> None:
+    from acessilia_core.manifest import toolbox_unicode_repair as tur
+
+    detected = tur.UnicodeRepairDetection(evidence={"probe": "answered"})
+    monkeypatch.setattr(tur, "detect_document_evidence_result", lambda *_args, **_kwargs: detected)
+    with automatic_recovery():
+        grant_recovery(SimpleNamespace(may_send=lambda *_call: True))
+        assert detect_evidence_if_enabled_result(
+            [_sample_elements()[0]], legacy_unicode_repair="detect", language="pt-BR",
+            toolbox=core_config().toolbox,
+        ) is detected
 
 
 def test_real_client_multibatch_detect_and_repair_validate_wire_bounds(

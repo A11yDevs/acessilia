@@ -27,7 +27,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -447,6 +447,17 @@ def _connection(*, write: bool = False) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+@contextmanager
+def read_transaction() -> Iterator[sqlite3.Connection]:
+    """One consistent read of ``history.db``; a file that is gone is unknown state."""
+    if _db_identity() is None:
+        raise OperationJournalUnavailableError("operation journal store is not readable")
+    with _connection(write=False) as conn:
+        conn.execute("BEGIN")
+        yield conn
+        conn.execute("ROLLBACK")
+
+
 def _readonly_select_columns(connection: sqlite3.Connection) -> str | None:
     columns = {
         row[1]
@@ -607,6 +618,15 @@ def has_unresolved_operations(task_id: str) -> bool:
     return any(entry.state in UNCERTAIN_STATES for entry in list_task_entries(task_id))
 
 
+def _require_never_sent(
+    connection: sqlite3.Connection, proof: Callable[[sqlite3.Connection], None] | None
+) -> None:
+    """A recovery reserves a missing row only when ``proof`` holds in this transaction."""
+    if proof is None:
+        raise OperationCorrelationConflictError("Automatic recovery requires an existing correlation")
+    proof(connection)
+
+
 def reserve(
     task_id: str,
     slot: str,
@@ -617,6 +637,7 @@ def reserve(
     candidate_operation_id: str | None = None,
     verify_authority: bool | None = None,
     allow_create: bool = True,
+    absence_proof: Callable[[sqlite3.Connection], None] | None = None,
 ) -> JournalReservation:
     """Atomically recover or durably reserve an operation identity BEFORE 1st submission.
 
@@ -625,6 +646,8 @@ def reserve(
     An admitted profile is never silently downgraded or upgraded.
     ``allow_create=False`` requires an existing correlation, atomically: a
     restart cannot turn an expired/missing row into permission for a new ID.
+    ``absence_proof`` is the exception: called in this transaction when the row
+    is missing, it raises unless that proves that nothing was ever sent.
 
     Runs inside ``BEGIN IMMEDIATE``:
     - Existing row -> returns the original ``operation_id`` without overwriting it,
@@ -670,7 +693,7 @@ def reserve(
             return JournalReservation(entry=existing, created=False)
 
         if not allow_create:
-            raise OperationCorrelationConflictError("Automatic recovery requires an existing correlation")
+            _require_never_sent(conn, absence_proof)
         profile = verify_authority is not False
         op_id = candidate_operation_id or uuid.uuid4().hex
         conn.execute(
@@ -691,21 +714,8 @@ def reserve(
                 int(profile),
             ),
         )
-        entry = JournalEntry(
-            task_id=task_id,
-            slot=slot,
-            operation_id=op_id,
-            state="reserved",
-            updated_at=now,
-            authority=norm_authority,
-            capability=capability,
-            request_fingerprint=request_fingerprint,
-            created_at=now,
-            submitted_at=None,
-            attempt_count=0,
-            last_attempt_id=None,
-            verify_authority=profile,
-        )
+        entry = _fetch_entry(conn, task_id, slot)
+        assert entry is not None
         return JournalReservation(entry=entry, created=True)
 
 
@@ -716,8 +726,12 @@ def mark_submitted(
     *,
     attempt_id: str | None = None,
     authority: str | None = None,
+    window_proof: Callable[[sqlite3.Connection], None] | None = None,
 ) -> JournalEntry:
     """Persist submission intent & authority binding BEFORE placing bytes on the wire.
+
+    ``window_proof`` is called in this transaction and raises when the recovery
+    window that allowed the submission has ended.
 
     Refuses:
     - Unreserved or mismatched ``operation_id`` (:class:`OperationCorrelationConflictError`).
@@ -735,6 +749,8 @@ def mark_submitted(
                 f"Cannot submit unreserved operation {operation_id!r} for task "
                 f"{task_id} slot {slot}"
             )
+        if window_proof is not None:
+            window_proof(conn)
         if existing.state == "cancelled":
             _METRICS.record_correlation_conflict()
             raise OperationCorrelationConflictError(

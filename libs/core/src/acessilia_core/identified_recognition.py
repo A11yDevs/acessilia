@@ -14,9 +14,10 @@ The obligation's calls are **prepared** together, then submitted:
 2. every identity is reserved in the journal;
 3. only then is the first one submitted.
 
-An automatic recovery uses what was retained and never renders or prepares
-anything: a call that was not prepared before the interruption suspends the
-run (``ToolboxRecoveryRequired``), because absence never authorizes admission.
+An automatic recovery uses what was retained. A call that was not prepared before
+the interruption suspends the run (``ToolboxRecoveryRequired``), because absence
+never authorizes admission, unless the service proved that it was never sent and
+gave the recovery a permission (``acessilia_sdk.toolbox.recovery``).
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from acessilia_sdk.toolbox.clients.pdf import raster_suffix
 from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
     is_automatic_recovery,
+    recovery_permission,
 )
 
 _Item = TypeVar("_Item")
@@ -50,7 +52,8 @@ _Answer = TypeVar("_Answer")
 _MEDIA_TYPES = {".png": "image/png", ".jpg": "image/jpeg"}
 
 #: Suspension reason when recovery finds no retained input for a call: the run
-#: stopped before the preparation finished, and it may not render again.
+#: stopped before the preparation finished, and nothing proves that it was not
+#: sent, or its command was lost after its identity was reserved.
 RECOGNITION_NOT_PREPARED = "recognition_not_prepared"
 
 
@@ -326,7 +329,7 @@ async def prepare_recognitions(
 
     ``build`` renders the crop and returns the command, or the reason why the
     formula has none. It is blocking and runs only for a call with nothing
-    retained, never during an automatic recovery. Returns the commands and the
+    retained; an automatic recovery needs a permission for it. Returns the commands and the
     formulas without one, each in the order of ``elements``.
     """
     built: list[RecognitionUnavailable] = []
@@ -335,7 +338,7 @@ async def prepare_recognitions(
         retained = await run_blocking(port.retained, recognition_call_id(element), element.id)
         if retained is not None:
             return retained
-        if is_automatic_recovery():
+        if is_automatic_recovery() and recovery_permission() is None:
             raise ToolboxRecoveryRequired(RECOGNITION_NOT_PREPARED)
         answer = await run_blocking(build, element)
         if isinstance(answer, RecognitionUnavailable):

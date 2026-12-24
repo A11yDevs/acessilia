@@ -287,7 +287,7 @@ async def execute_capability(
     written against (``None``: the id's default). Returns the full response
     envelope.
     """
-    require_new_execution()
+    require_new_execution(capability_id, version)
     require_operation_authority(current_operation(), base_url=str(http.base_url))
     spec = require_capability(capability_id, version)
     if file_path is None and artifact_id is None and upload is None:

@@ -80,7 +80,7 @@ from acessilia_core.manifest.toolbox_structure_repair import (
     xycut_requests,
 )
 from acessilia_sdk.toolbox.errors import ToolboxError
-from acessilia_sdk.toolbox.recovery import is_automatic_recovery
+from acessilia_sdk.toolbox.recovery import may_submit
 
 #: Observation kind emitted when a page alone exceeds the published request
 #: bounds of one layout detection (follows the
@@ -503,9 +503,10 @@ def document_layout_evidence(
     consume plain evidence. Without a ``toolbox`` to call there is no evidence
     and no layout need; what the bounds excluded is always reported.
 
-    A resumed run recovering a retained extraction never reaches the capability:
+    A resumed run recovering a retained extraction does not reach the capability:
     the detection is a new, per-page submission, and automatic recovery
-    admits none (#1119, #1142), so this degrades the same way an absent
+    admits none (#1119, #1142) unless its permission says that the call may be
+    repeated (the commitment pilot's), so this degrades the same way an absent
     ``toolbox`` does instead of raising ``ToolboxRecoveryRequired`` out of
     manifest reconstruction. Unlike the absent-``toolbox`` case, the Toolbox
     here is configured and simply barred by recovery, so the skip is not an
@@ -515,7 +516,7 @@ def document_layout_evidence(
     """
     if toolbox is None:
         return LayoutDetection(evidence=None)
-    if is_automatic_recovery():
+    if not may_submit("document.structure.repair"):
         observation = recovery_skipped_observation(
             LAYOUT_DETECTION_RECOVERY_SKIPPED_OBSERVATION_KIND,
             t(MSG_OBSERVATION_LAYOUT_DETECTION_RECOVERY_SKIPPED),

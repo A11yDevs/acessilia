@@ -21,6 +21,7 @@ from typing import Any
 from acessilia_core.logger import logger
 from acessilia_sdk.toolbox.clients.durable import DurableOutcome, ToolboxDurableClient
 from backend.services import operation_journal as journal
+from backend.services.recovery_permission import pilot_recovery
 
 #: ``DurableOutcome.code`` when no recoverable identity exists; nothing was sent.
 IDENTITY_UNRECOVERABLE = "identity_unrecoverable"
@@ -68,11 +69,15 @@ async def submit_with_journal(
         logger.warning("No recoverable operation identity for %s/%s", task_id, slot, exc_info=exc)
         return _unresolved("", IDENTITY_UNRECOVERABLE, exc)
     operation_id = reservation.entry.operation_id
+    permission = pilot_recovery()
 
     def before_submit(hook_task: str, hook_operation: str, authority: str) -> None:
         if hook_operation != operation_id:  # defensive: never submit another identity
             raise journal.OperationCorrelationConflictError(hook_operation)
-        journal.mark_submitted(hook_task, slot, hook_operation, authority=authority)
+        journal.mark_submitted(
+            hook_task, slot, hook_operation, authority=authority,
+            window_proof=None if permission is None else permission.confirm,
+        )
 
     # The client calls ``before_submit`` before sending; any exception from it
     # means nothing was sent, and is reported as unresolved, not as absence.

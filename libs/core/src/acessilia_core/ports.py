@@ -575,7 +575,7 @@ def remote_operation(
     against Toolbox's operations-authority surface (#259).
     """
     if operations is None:
-        if is_automatic_recovery():
+        if is_automatic_recovery():  # no permission: only the journal says what was sent
             raise ToolboxRecoveryRequired("missing_journal")
         if fallback_task_id is None:
             yield None

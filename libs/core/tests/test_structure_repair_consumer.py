@@ -13,6 +13,7 @@ policies -- no local ``docstruct`` computation ever replaces the capability.
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from core_config_support import core_config
@@ -73,7 +74,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxProviderOutputInvalid,
     ToolboxProviderUnavailable,
 )
-from acessilia_sdk.toolbox.recovery import automatic_recovery
+from acessilia_sdk.toolbox.recovery import automatic_recovery, grant_recovery
 
 #: Columns swapped in reading order: XY-cut reads left before right.
 _COLUMNS = (
@@ -939,6 +940,24 @@ class TestTheBuilderWiring:
             LAYOUT_DETECTION_RECOVERY_SKIPPED_OBSERVATION_KIND
         ]
         assert structure_repair.requests == []
+
+    def test_a_recovery_with_a_permission_detects_as_an_ordinary_run(
+        self, structure_repair: StructureRepairRecorder
+    ) -> None:
+        def detect():
+            return document_layout_evidence(
+                build_manifest(_column_elements(), []),
+                page_sizes={1: (100.0, 100.0)},
+                toolbox=structure_toolbox(),
+            )
+
+        expected = detect()
+        requests = len(structure_repair.requests)
+        with automatic_recovery():
+            grant_recovery(SimpleNamespace(may_send=lambda *_call: True))
+            recovered = detect()
+        assert recovered == expected and recovered.evidence is not None
+        assert requests and len(structure_repair.requests) == 2 * requests
 
 
 def test_execute_requests_verifies_the_binding(

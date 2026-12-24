@@ -245,7 +245,7 @@ async def test_retained_recovery_also_skips_the_unicode_detect_guard_sensitively
 
     The ``retained`` scenario above always keeps ``legacy_unicode_repair`` at
     its default ``"off"``, so removing ``detect_evidence_if_enabled_result``'s
-    ``is_automatic_recovery()`` guard would not make that test fail (RV-02).
+    ``may_submit`` guard would not make that test fail (RV-02).
     Here the mode is ``"detect"``, so without the guard this call would reach
     ``UNICODE_DETECT`` -- and, because automatic recovery admits no new
     submission, the SDK would then raise ``ToolboxRecoveryRequired`` out of

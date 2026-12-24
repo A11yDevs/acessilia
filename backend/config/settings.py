@@ -892,6 +892,11 @@ class Settings:
                 "LOGICAL_COMMITMENT_PILOT requires PDDL_EXECUTE_DRY_RUN=false: "
                 "a dry run only simulates the plan, so no formula would be recognized"
             )
+        if self.logical_commitment_pilot and not self.toolbox_verify_authority:
+            raise ValueError(
+                "LOGICAL_COMMITMENT_PILOT requires TOOLBOX_VERIFY_AUTHORITY=true: "
+                "without it, a call sent before an interruption can never be read"
+            )
 
     def _validate_extraction_providers(self) -> None:
         """Refuse a provider that recognizes content before the first plan (#1262).

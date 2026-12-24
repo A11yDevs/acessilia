@@ -43,11 +43,24 @@ from backend.services.operation_journal import (
     UNCERTAIN_STATES,
     JournalEntry,
     OperationJournalError,
+    OperationJournalUnavailableError,
+)
+from backend.services.recovery_permission import (
+    WINDOW_UNPROVEN,
+    PilotRecovery,
+    pilot_recovery,
 )
 
 
 class RemoteOperationCancelled(Exception):
     """A new remote operation was refused because its job is being cancelled."""
+
+
+def _unreserved(error: OperationJournalError, permission: PilotRecovery | None) -> str:
+    """Why a recovery got no reservation: a store that does not answer proves no window."""
+    if permission is not None and isinstance(error, OperationJournalUnavailableError):
+        return WINDOW_UNPROVEN
+    return "journal_correlation_unavailable"
 
 
 class OperationSlotActiveError(OperationJournalError):
@@ -94,6 +107,7 @@ class OperationRegistry:
             OperationCorrelationConflictError: Stored correlation conflicts with this request.
         """
         recovering = is_automatic_recovery()
+        permission = pilot_recovery()
         candidate_id = None if recovering else uuid.uuid4().hex
         slot_key = (task_id, str(kind))
         with self._lock:
@@ -118,7 +132,10 @@ class OperationRegistry:
                 candidate_operation_id=candidate_id,
                 verify_authority=verify_authority,
                 allow_create=not recovering,
+                absence_proof=None if permission is None else permission.confirm,
             )
+            if permission is not None:
+                permission.opened(reservation.entry)
             operation = ActiveOperation(
                 task_id=task_id,
                 operation_id=reservation.entry.operation_id,
@@ -140,7 +157,7 @@ class OperationRegistry:
             return operation
         except OperationJournalError as exc:
             if recovering:
-                raise ToolboxRecoveryRequired("journal_correlation_unavailable") from exc
+                raise ToolboxRecoveryRequired(_unreserved(exc, permission)) from exc
             raise
         finally:
             with self._lock:
@@ -169,12 +186,14 @@ class OperationRegistry:
         authority: str | None = None,
     ) -> JournalEntry:
         """Persist submission intent & authority BEFORE placing an HTTP attempt on the wire."""
+        permission = pilot_recovery()
         entry = operation_journal.mark_submitted(
             task_id,
             str(kind),
             operation_id,
             attempt_id=attempt_id,
             authority=authority,
+            window_proof=None if permission is None else permission.confirm,
         )
         with self._lock:
             operations = self._by_task.get(task_id)

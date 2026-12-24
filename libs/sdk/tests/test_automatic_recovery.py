@@ -11,7 +11,11 @@ from acessilia_sdk.toolbox.operation import operation_context
 from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
     automatic_recovery,
+    grant_recovery,
     is_automatic_recovery,
+    may_submit,
+    recovery_permission,
+    require_new_execution,
 )
 from acessilia_sdk.toolbox.transport import execute_capability
 
@@ -102,3 +106,61 @@ async def test_pruning_after_result_read_cannot_turn_recovery_into_an_admission(
             await client.close()
         assert result["status"] == "succeeded" and not marker_retained[0]
         assert read.call_count == 1 and len(router.calls) == 1
+
+
+class Permission:
+    """Allows one capability, and keeps what it was asked."""
+
+    def __init__(self, allowed):
+        self.allowed, self.asked = allowed, []
+
+    def may_send(self, capability_id, version, operation):
+        self.asked.append((capability_id, version, operation and operation.operation_id))
+        return capability_id == self.allowed
+
+
+@pytest.mark.asyncio
+async def test_a_permission_covers_the_whole_recovery_and_ends_with_it():
+    """It is granted inside the job, and the exports run after it, in other contexts."""
+    permission = Permission("document.export.docx")
+
+    async def job():
+        grant_recovery(permission)
+
+    assert may_submit("document.export.docx") and recovery_permission() is None
+    with automatic_recovery():
+        assert not may_submit("document.export.docx")
+        await asyncio.create_task(job())
+        assert await asyncio.to_thread(may_submit, "document.export.docx")
+        assert not may_submit("pdf.render", 3)
+        with automatic_recovery(), pytest.raises(ToolboxRecoveryRequired):
+            require_new_execution("document.export.docx")
+    assert permission.asked == [("document.export.docx", None, None), ("pdf.render", 3, None)]
+    assert recovery_permission() is None
+
+
+def test_a_permission_needs_a_recovery():
+    with pytest.raises(RuntimeError):
+        grant_recovery(Permission("pdf.render"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("allowed", ["document.structure.extract", "pdf.render"])
+async def test_the_client_and_the_transport_ask_the_same_permission(allowed):
+    with respx.mock(assert_all_called=False) as router:
+        execute = router.post(BASE + "/v1/capabilities/document.structure.extract:execute").respond(200, json={
+            "status": "succeeded", "capability": "document.structure.extract@1", "provider": "docling", "document": {}})
+        client = ToolboxStructureClient(base_url=BASE, provider="docling")
+        permission = Permission(allowed)
+        try:
+            with automatic_recovery():
+                grant_recovery(permission)
+                if allowed == "pdf.render":
+                    with pytest.raises(ToolboxRecoveryRequired):
+                        await client.extract_structure(artifact_id="input")
+                else:
+                    await client.extract_structure(artifact_id="input")
+        finally:
+            await client.close()
+    assert execute.called is (allowed != "pdf.render")
+    assert {asked[0] for asked in permission.asked} == {"document.structure.extract"}

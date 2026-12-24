@@ -21,10 +21,12 @@ absent, unreadable or conflicting    nothing: the run suspends
 
 ``mark_submitted`` commits before the first byte leaves, so a ``reserved`` row
 without ``submitted_at`` proves that nothing was sent. **Submitting such a
-reservation is the only submission an automatic recovery may make**; the
-durable client does not consult ``automatic_recovery``, so this adapter is the
-guard. New identities are created only by :meth:`prepare`, which a recovery is
-refused when a row is missing.
+reservation is the only submission this adapter makes in an automatic
+recovery**; the durable client does not consult ``automatic_recovery``, so this
+adapter is the guard. New identities are created only by :meth:`prepare`. In a
+recovery it needs the job's proof that a missing row was never sent
+(``recovery_permission``), and a formula with a row but without its retained
+command is never prepared again.
 
 A refusal **before admission** (``attempt_refused`` with 503, a full queue)
 proves that the attempt wrote nothing, so the run that sent it repeats the same
@@ -49,6 +51,7 @@ from typing import Any, TypeVar
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.identified_recognition import (
+    RECOGNITION_NOT_PREPARED,
     IdentifiedRecognition,
     IdentifiedRecognitionUnsupported,
     RecognitionUnavailable,
@@ -87,6 +90,7 @@ from acessilia_sdk.toolbox.recovery import (
 from backend.services import job_checkpoint, operation_journal as journal
 from backend.services.durable_submission import NOTHING_SENT, submit_with_journal
 from backend.services.operation_registry import JobOperations
+from backend.services.recovery_permission import pilot_recovery
 
 #: How often a status is read when the Toolbox does not say.
 DEFAULT_POLL_SECONDS = 1.0
@@ -150,6 +154,12 @@ class JobIdentifiedRecognitions:
         named = found.call if isinstance(found, IdentifiedRecognition) else found
         if named is not None and (named.call_id, named.target_id) != (call_id, target_id):
             raise ToolboxRecoveryRequired("recognition_input_unreadable")
+        if found is None and is_automatic_recovery():
+            row = journal.lookup(self.job_id, slot, store_required=True)
+            if row.is_unknown:
+                raise ToolboxRecoveryRequired("journal_unavailable")
+            if row.is_found:  # it was prepared, and what it asked for is lost
+                raise ToolboxRecoveryRequired(RECOGNITION_NOT_PREPARED)
         return found
 
     def _retain(
@@ -167,7 +177,8 @@ class JobIdentifiedRecognitions:
         missing = [request for request in requests if self._row(request) is None]
         if not missing and not unavailable:
             return
-        if is_automatic_recovery():
+        permission = pilot_recovery()
+        if is_automatic_recovery() and permission is None:
             raise ToolboxRecoveryRequired("journal_correlation_unavailable")
         authority = (
             run_sync(self._submission_authority({request.provider for request in missing}))
@@ -184,6 +195,8 @@ class JobIdentifiedRecognitions:
                     self.job_id, str(slot), authority=authority,
                     capability=_capability(request), request_fingerprint=fingerprint,
                     verify_authority=True,
+                    allow_create=permission is None,
+                    absence_proof=None if permission is None else permission.confirm,
                 )
             except journal.OperationJournalError as exc:
                 raise ToolboxRecoveryRequired("journal_correlation_unavailable") from exc

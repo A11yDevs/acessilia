@@ -9,6 +9,8 @@ refused answer.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from pddl_support import build_element
 from structure_repair_support import MAX_ITEMS, structure_toolbox
@@ -27,6 +29,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxProviderOutputInvalid,
     ToolboxTimeout,
 )
+from acessilia_sdk.toolbox.recovery import automatic_recovery, grant_recovery
 
 
 def _elements():
@@ -118,10 +121,18 @@ def test_an_over_cap_sequence_is_refused_without_a_request(structure_repair) -> 
 
 
 def test_a_recovered_run_submits_nothing(structure_repair, monkeypatch) -> None:
-    monkeypatch.setattr(heading_gaps_module, "is_automatic_recovery", lambda: True)
+    monkeypatch.setattr(heading_gaps_module, "may_submit", lambda _capability: False)
 
     assert heading_gap_evidence(_elements(), None, toolbox=structure_toolbox()) == ()
     assert structure_repair.requests == []
+
+
+def test_a_recovery_with_a_permission_asks_as_an_ordinary_run(structure_repair) -> None:
+    expected = heading_gap_evidence(_elements(), None, toolbox=structure_toolbox())
+    with automatic_recovery():
+        grant_recovery(SimpleNamespace(may_send=lambda *_call: True))
+        recovered = heading_gap_evidence(_elements(), None, toolbox=structure_toolbox())
+    assert recovered == expected != () and len(structure_repair.requests) == 2
 
 
 def test_an_answer_naming_another_element_is_dropped(monkeypatch) -> None:

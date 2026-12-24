@@ -94,6 +94,7 @@ def test_the_option_refuses_a_dry_run_even_by_default(monkeypatch, dry_run):
     with pytest.raises(ValueError, match="PDDL_EXECUTE_DRY_RUN=false"):
         Settings()
     monkeypatch.setenv("PDDL_EXECUTE_DRY_RUN", "false")
+    monkeypatch.setenv("TOOLBOX_VERIFY_AUTHORITY", "true")
     assert Settings().logical_commitment_pilot is True
 
 
@@ -124,6 +125,19 @@ def test_the_dry_run_reads_the_current_name_before_the_legacy_one(monkeypatch, c
         else:
             monkeypatch.setenv(name, value)
     assert Settings().pddl_execute_dry_run is expected
+
+
+@pytest.mark.parametrize("verify", ["false", None])
+def test_the_option_refuses_an_unverified_authority_even_by_default(monkeypatch, verify):
+    monkeypatch.setenv("LOGICAL_COMMITMENT_PILOT", "true")
+    monkeypatch.setenv("PDDL_PLANNING_PROFILE", PROFILE)
+    monkeypatch.setenv("PDDL_EXECUTE_DRY_RUN", "false")
+    if verify is None:
+        monkeypatch.delenv("TOOLBOX_VERIFY_AUTHORITY", raising=False)
+    else:
+        monkeypatch.setenv("TOOLBOX_VERIFY_AUTHORITY", verify)
+    with pytest.raises(ValueError, match="TOOLBOX_VERIFY_AUTHORITY=true"):
+        Settings()
 
 
 def test_a_dry_run_without_the_option_still_starts(monkeypatch):
@@ -203,7 +217,7 @@ async def test_a_job_outside_the_pilot_makes_no_call_and_no_table(toolbox, monke
 # -- one execution of the service --------------------------------------------
 
 
-async def process(monkeypatch, source, *, scope, resumed=False, failure=None, profile=PROFILE, dry_run=False):
+async def process(monkeypatch, source, *, scope, resumed=False, failure=None, profile=PROFILE, dry_run=False, verify=True):
     """Run ``service.process`` with a stand-in pipeline; what it saw."""
     from backend import service
 
@@ -228,7 +242,8 @@ async def process(monkeypatch, source, *, scope, resumed=False, failure=None, pr
     monkeypatch.setattr(service, "set_cache", set_cache)
     monkeypatch.setattr(service, "_salvar_json_canonico", lambda *_args: None)
     monkeypatch.setattr(service, "get_model_calls", lambda: None)
-    config = core_config(toolbox={"base_url": URL, "base_urls": "", "retries": 0})
+    config = core_config(toolbox={
+        "base_url": URL, "base_urls": "", "retries": 0, "verify_authority": verify})
     with nullcontext() if failure is None else pytest.raises(type(failure)):
         await service.process(source, task_id=TASK, config=config, commitment_scope=scope, resumed=resumed)
     return seen
@@ -263,11 +278,13 @@ async def test_a_pilot_job_that_stopped_keeps_its_journal(toolbox, monkeypatch, 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("profile", "dry_run", "reason"), [
-    ("causal@1", False, "commitment_planning_profile"), (PROFILE, True, "commitment_dry_run"),
+@pytest.mark.parametrize(("profile", "dry_run", "verify", "reason"), [
+    ("causal@1", False, True, "commitment_planning_profile"),
+    (PROFILE, True, True, "commitment_dry_run"),
+    (PROFILE, False, False, "commitment_verify_authority"),
 ])
 async def test_a_job_resumed_under_another_configuration_suspends_for_good(
-    toolbox, isolated_worker, monkeypatch, source, profile, dry_run, reason  # noqa: F811
+    toolbox, isolated_worker, monkeypatch, source, profile, dry_run, verify, reason  # noqa: F811
 ):
     """The option is off by then, so only the job itself can ask for its configuration."""
     from backend import service
@@ -282,11 +299,12 @@ async def test_a_job_resumed_under_another_configuration_suspends_for_good(
     async def never(*_args, **_kwargs):
         pytest.fail("a pilot job reached a pipeline it cannot run")
 
-    def run_with(profile, dry_run):
+    def run_with(profile, dry_run, verify):
+        monkeypatch.setattr(settings, "toolbox_verify_authority", verify)
         monkeypatch.setattr(service, "agente", SimpleNamespace(
             execute=never, planning_profile=profile, execute_dry_run=dry_run))
 
-    run_with(profile, dry_run)
+    run_with(profile, dry_run, verify)
     await worker.recover_pending_jobs()
     item = isolated_worker._queue.popleft()
     assert await item.callback(**item.callback_args) == "interrupted"
@@ -300,7 +318,7 @@ async def test_a_job_resumed_under_another_configuration_suspends_for_good(
     assert SqliteLogicalCommitments().lineage(TASK).lineage_id == lineage_id
 
     # The right configuration at the next startup does not queue the job again (F9).
-    run_with(PROFILE, False)
+    run_with(PROFILE, False, True)
     await worker.recover_pending_jobs()
     assert isolated_worker.qsize() == 0
 
@@ -339,7 +357,7 @@ async def test_a_toolbox_without_the_selected_provider_never_reaches_the_pipelin
 def enrolled(toolbox, source):
     import asyncio
 
-    config = core_config(toolbox={"base_url": URL, "base_urls": "", "retries": 0})
+    config = core_config(toolbox={"base_url": URL, "base_urls": "", "retries": 0, "verify_authority": True})
     asyncio.run(commitment_pilot.enroll_job(TASK, "scope-1", source, config.toolbox, planning_profile=PROFILE, dry_run=False, resumed=False))
     return config
 
