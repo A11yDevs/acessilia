@@ -238,13 +238,13 @@ def test_the_extractor_stores_the_run_fusion_identity(tmp_path, monkeypatch, fus
     primary.provider, primary.base_url = "docling", "http://toolbox.test"
     primary.extract_structure = AsyncMock(return_value=SAMPLE_TOOLBOX_RESPONSE)
     secondary = AsyncMock(spec=ToolboxStructureClient)
-    secondary.provider = "run-secondary"
+    secondary.provider = "mineru"
     secondary.extract_structure.return_value = deepcopy(SAMPLE_TOOLBOX_RESPONSE)
     monkeypatch.setattr(
         "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
         lambda *_a, **_k: secondary,
     )
-    fusion = fusion_config(mode="dual", secondary_provider="run-secondary", judge_max_pages=4)
+    fusion = fusion_config(mode="dual", secondary_provider="mineru", judge_max_pages=4)
     toolbox = toolbox_config(use_artifact_store=False)
 
     result = ToolboxManifestExtractor(client=primary).extract(

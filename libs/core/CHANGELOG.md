@@ -8,6 +8,11 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   extract with before its first plan: `docling` and `mineru`. The closed list of
   `planning.preparation` refuses `document.structure.extract` with any other
   provider, or with none.
+- **Breaking** the Core refuses another provider with `ValueError`, before it
+  uploads the source or asks for an extraction. It checks the primary, and the
+  secondary when the run is dual, in `ToolboxManifestExtractor.extract` and in
+  `pipeline.fusion.extract_fused`. A caller that builds its own `CoreConfig` gets
+  the same rule as the service.
 - **Breaking** the service does not start with another provider in
   `TOOLBOX_PROVIDER` or `FUSION_SECONDARY_PROVIDER`, whatever `FUSION_MODE` is. A
   deployment that uses `nougat`, `teleocr` or `mineru-hyb` has to change it. An

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from acessilia_core.config import EXTRACTION_PROVIDERS
+from acessilia_core.config import check_extraction_provider
 from acessilia_sdk.i18n import parse_locales
 from acessilia_sdk.toolbox.capabilities import provider_default
 
@@ -897,19 +897,13 @@ class Settings:
         """Refuse a provider that recognizes content before the first plan (#1262).
 
         The secondary is checked in every ``FUSION_MODE``, so turning the fusion
-        on never reveals a refused one. An empty value names no provider: the
-        SDK's default, an accepted one, applies.
+        on never reveals a refused one. The Core refuses it again when it runs.
         """
         for variable, provider in (
             ("TOOLBOX_PROVIDER", self.toolbox_provider),
             ("FUSION_SECONDARY_PROVIDER", self.fusion_secondary_provider),
         ):
-            if provider and provider not in EXTRACTION_PROVIDERS:
-                raise ValueError(
-                    f"{variable} must be one of {', '.join(EXTRACTION_PROVIDERS)}, got "
-                    f"{provider!r}: the extraction runs before the first plan, when "
-                    "content may not be recognized by a model"
-                )
+            check_extraction_provider(variable, provider)
 
     def validate_queue_concurrency(self) -> None:
         """Refuse multi-job queue execution without the explicit opt-in.

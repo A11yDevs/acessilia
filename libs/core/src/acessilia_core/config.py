@@ -36,6 +36,20 @@ from types import MappingProxyType
 EXTRACTION_PROVIDERS: tuple[str, ...] = ("docling", "mineru")
 
 
+def check_extraction_provider(setting: str, provider: str | None) -> None:
+    """Refuse a provider outside :data:`EXTRACTION_PROVIDERS` (#1262).
+
+    ``setting`` names where the choice was made, for the message. An empty
+    value names no provider: the SDK's default, an accepted one, applies.
+    """
+    if provider and provider not in EXTRACTION_PROVIDERS:
+        raise ValueError(
+            f"{setting} must be one of {', '.join(EXTRACTION_PROVIDERS)}, got "
+            f"{provider!r}: the extraction runs before the first plan, when "
+            "content may not be recognized by a model"
+        )
+
+
 @dataclass(frozen=True)
 class ToolboxConfig:
     """How the core reaches the Toolbox, and which of its capabilities it uses.
@@ -185,5 +199,6 @@ __all__ = [
     "ModelConfig",
     "PathsConfig",
     "ToolboxConfig",
+    "check_extraction_provider",
     "VisionConfig",
 ]

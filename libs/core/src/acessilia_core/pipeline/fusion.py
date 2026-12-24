@@ -15,7 +15,7 @@ from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any
 
-from acessilia_core.config import ToolboxConfig
+from acessilia_core.config import ToolboxConfig, check_extraction_provider
 from acessilia_core.logger import logger
 from acessilia_core.manifest.toolbox_fusion_candidate import fusion_candidate_evidence
 from acessilia_core.manifest.toolbox_fusion_candidate_exchange import (
@@ -100,13 +100,18 @@ async def extract_fused(
     ``toolbox_extractor_fallback``. Without an artifact id there is nothing to
     reference, so the call is refused before any client is built, like the
     extractor's own verified-pilot check.
+
+    Both providers have to be in ``config.EXTRACTION_PROVIDERS`` (#1262), like
+    those of the extraction before the plan: another one raises ``ValueError``
+    before any client is built.
     """
     if toolbox.verify_authority and artifact_id is None:
         raise ToolboxContractViolation(
             "The verified pilot requires an artifact id; direct file submission is unsupported"
         )
     primary = primary_provider or toolbox.providers["toolbox_provider"]
-    secondary = secondary_provider
+    check_extraction_provider("toolbox.providers['toolbox_provider']", primary)
+    check_extraction_provider("fusion.secondary_provider", secondary_provider)
     # The extraction re-sends the source on artifact-not-found whenever it has one;
     # under verification the stored artifact is the only accepted input.
     source = None if toolbox.verify_authority else file_path
@@ -114,7 +119,7 @@ async def extract_fused(
     async with AsyncExitStack() as stack:
         primary_client = _structure_client(primary, toolbox)
         stack.push_async_callback(primary_client.close)
-        secondary_client = _structure_client(secondary, toolbox)
+        secondary_client = _structure_client(secondary_provider, toolbox)
         stack.push_async_callback(secondary_client.close)
         try:
             extraction = await extract_dual_payloads(

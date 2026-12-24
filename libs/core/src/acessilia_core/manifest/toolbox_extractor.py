@@ -8,7 +8,12 @@ from pathlib import Path
 from time import perf_counter
 from typing import TYPE_CHECKING, Any
 
-from acessilia_core.config import FusionConfig, PathsConfig, ToolboxConfig
+from acessilia_core.config import (
+    FusionConfig,
+    PathsConfig,
+    ToolboxConfig,
+    check_extraction_provider,
+)
 from acessilia_core.deadline import within as _within
 from acessilia_core.hashing import file_sha256
 from acessilia_core.i18n import t
@@ -227,6 +232,9 @@ class ToolboxManifestExtractor:
         job's registry of remote calls (ADR-0019), ``None`` outside a job. With
         ``dual_fusion=False`` the
         secondary provider is not called even in dual mode (a presentation).
+
+        A provider that recognizes content is refused with ``ValueError`` before
+        anything is sent (``config.EXTRACTION_PROVIDERS``, #1262).
         """
         timeout = max(1, toolbox.extraction_timeout_seconds)
         try:
@@ -266,6 +274,12 @@ class ToolboxManifestExtractor:
         structure = self._client or make_toolbox_client(ToolboxStructureClient, toolbox_config)
         artifacts = self._artifact_client
         try:
+            # The client's provider, not the config's: an injected client brings its own.
+            check_extraction_provider("toolbox.providers['toolbox_provider']", structure.provider)
+            if fusion_config.mode == "dual" and dual_fusion:
+                check_extraction_provider(
+                    "fusion.secondary_provider", fusion_config.secondary_provider
+                )
             # Inspect each primary/upload client's URLs once. The final policy
             # uses the actual upload client, which may differ from an injected
             # structure client even when each has only one endpoint.

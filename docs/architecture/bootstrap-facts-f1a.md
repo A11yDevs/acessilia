@@ -82,9 +82,10 @@ whole pipeline up to that point to check it:
 | `document.visual.context` | `operation: analyze_ownership` |
 
 `nougat`, `teleocr` and `mineru-hyb` transcribe the page with a model, so they
-need a plan. The service applies the same list (`EXTRACTION_PROVIDERS`) to
-`TOOLBOX_PROVIDER` and `FUSION_SECONDARY_PROVIDER` and does not start with another
-provider. The OCR of a scanned page by `docling` or `mineru` is allowed: without
+need a plan. The Core refuses them when it runs, before it sends anything
+(`EXTRACTION_PROVIDERS` in `acessilia_core/config.py`), whoever built its
+`CoreConfig`. The service applies the same list to `TOOLBOX_PROVIDER` and
+`FUSION_SECONDARY_PROVIDER` and does not start with another provider. The OCR of a scanned page by `docling` or `mineru` is allowed: without
 it there is no original text.
 
 Every request must name version 1 of its contract. Another version, a new

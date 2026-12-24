@@ -8,6 +8,11 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   execução pode extrair antes do primeiro plano: `docling` e `mineru`. A lista
   fechada de `planning.preparation` recusa `document.structure.extract` com
   qualquer outro provedor, ou sem nenhum.
+- **Quebra** o Core recusa outro provedor com `ValueError`, antes de enviar o
+  arquivo ou pedir uma extração. Ele confere o primário e, quando a execução usa
+  dois provedores, o secundário, em `ToolboxManifestExtractor.extract` e em
+  `pipeline.fusion.extract_fused`. Quem monta o próprio `CoreConfig` segue a mesma
+  regra do serviço.
 - **Quebra** o serviço não inicia com outro provedor em `TOOLBOX_PROVIDER` ou
   `FUSION_SECONDARY_PROVIDER`, seja qual for o `FUSION_MODE`. Uma instalação que
   usa `nougat`, `teleocr` ou `mineru-hyb` precisa trocá-lo. Um valor vazio
