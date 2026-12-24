@@ -883,4 +883,5 @@ class TestUnsatisfiedObligations:
         assert report[0]["escalated"] is True
         assert report[0]["last_method"] == "human-review"
         assert report[1]["escalated"] is False
-        assert report[1]["last_message"] == "Nada a cortar"
+        # An attempt's message may quote an exception: it stays in the manifest.
+        assert all("last_message" not in item for item in report)

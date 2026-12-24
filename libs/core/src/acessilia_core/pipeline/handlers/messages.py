@@ -1,9 +1,8 @@
 """Canonical English msgids for the deterministic method results and the VLM judge.
 
-These strings are user-facing: the executor persists ``MethodResult.message`` in
-the obligation attempts (``ExecutionStepResult.message`` and the manifest), and
-the orchestrator publishes the last attempt as ``last_message`` in the
-open-obligations summary. Handlers must resolve them with :func:`acessilia_core.i18n.t`
+The executor persists ``MethodResult.message`` in the obligation attempts
+(``ExecutionStepResult.message`` and the manifest). The delivered document does
+not carry it, since a message may quote an exception. Handlers must resolve them with :func:`acessilia_core.i18n.t`
 or :func:`acessilia_core.i18n.n` when the step runs, never at import time, so the
 request locale applies.
 

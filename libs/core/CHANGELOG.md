@@ -2,6 +2,28 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.70 — the delivered document no longer tells about the machine that made it (#804)
+
+- **Breaking** `source.path`, the absolute path of the service's working copy,
+  is no longer in the canonical document. `source.name` and `source.type` do not
+  change, and `source_path` is still accepted to tell the type.
+- **Breaking** a block's metadata no longer carries `region_crop` (absolute
+  path), `region_crop_ref` (path relative to the data directory) or
+  `vision_failure_detail` (the provider's error as it was raised, which may name
+  a host). The manifest keeps the three, and the document keeps
+  `vision_failure_reason`.
+- **Breaking** `pddl_media_inspection.error` in the document's metadata holds only
+  the type of the exception. Its message stays in the manifest and the log.
+- **Breaking** neither does any other error message reach the document's
+  metadata or its technical warnings. `pddl_toolbox_availability.catalog_error`
+  holds the type only, and the message stays in the plan checkpoint and in the
+  log, which now records it.
+  `pddl_unsatisfied_obligations` no longer has `last_message`, which stays in the
+  manifest. `pddl_causal_formulas.reason`, also quoted by the fallback warning,
+  is the type of the exception or how the loop ended, and the stage's `message`
+  is gone; the log has both. A block no longer carries
+  `formula_reading_refused`.
+
 ## 0.3.69 — the initial structure is arranged by the Toolbox (#804)
 
 The Core no longer routes pages, repairs ids, orders the elements or structures

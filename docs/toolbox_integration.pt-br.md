@@ -538,8 +538,8 @@ A capacidade `media.inspect` (provider `pure-media-inspect`, PR
   `media_facts` derivados: `document_artifact`, `scene_artifact` e a
   `artifact_nature` de uma página de documento). A inspeção bruta fica no
   checkpoint de mídia; o manifesto registra só os fatos derivados que o método
-  planejado de imagens lê (#847), não a inspeção bruta. O status e a causa
-  também chegam ao documento em
+  planejado de imagens lê (#847), não a inspeção bruta. O status e o tipo
+  do erro, sem a mensagem, também chegam ao documento em
   `canonical_metadata.pddl_media_inspection` (`{"status": ..., "error": ...,
   "document_genre": ..., "genre_signals": [...]}`).
 
@@ -573,7 +573,8 @@ A capacidade `media.inspect` (provider `pure-media-inspect`, PR
   cada objeto: depois de `VISION_BREAKER_THRESHOLD` (3) chamadas seguidas sem
   resposta utilizável, as demais chamadas de imagem, fórmula e tabela do job
   são puladas e registradas como `model_failed`, com
-  `metadata.vision_failure_detail` informando que foram puladas. A primeira
+  `metadata.vision_failure_detail` do elemento, no manifesto, informando que
+  foram puladas (o documento entregue leva só `vision_failure_reason`). A primeira
   chamada da segunda passada passa mesmo assim, para testar se o provedor
   voltou.
 

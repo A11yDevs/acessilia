@@ -28,6 +28,7 @@ from acessilia_core.execution.causal_checkpoint_store import (
 )
 from acessilia_core.manifest.models import validate_delivered_manifest
 from acessilia_core.pipeline import causal_runtime, causal_stage
+from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from acessilia_core.pipeline.causal_runtime import (
     discard_causal_checkpoint,
     profile_options,
@@ -167,7 +168,7 @@ def test_a_stage_that_cannot_run_falls_back_to_the_2_4_delivery(tmp_path, planne
     before = manifest.model_dump(mode="json")
     metadata = _run(manifest, source, tmp_path, planner, checkpoints)
     assert metadata["outcome"] == outcome and metadata["fallback"] == "obligations@2.4"
-    assert metadata["reason"].startswith(reason)
+    assert metadata["reason"] == reason  # the type only: the document carries it
     assert _unchanged(manifest, before)  # the 2.4 manifest, untouched
 
 
@@ -228,7 +229,7 @@ def test_the_payload_records_the_stage():
 
 def test_a_fallback_is_a_warning_and_is_not_cached():
     record = {"profile": "causal@1", "outcome": "unavailable", "fallback": "obligations@2.4",
-              "reason": "CausalCatalogueUnavailable: no snapshot"}
+              "reason": "CausalCatalogueUnavailable"}
     payload = _payload(record)
     assert payload["canonical_metadata"]["pddl_causal_formulas"] == record
     assert any("CausalCatalogueUnavailable" in warning for warning in payload["technical_warnings"])
@@ -278,7 +279,7 @@ def test_the_gate_off_is_respected_before_any_catalogue_query(tmp_path, planner,
     manifest, source = _job(tmp_path)
     before = manifest.model_dump(mode="json")
     record = _run(manifest, source, tmp_path, planner, gate="off")
-    assert record["outcome"] == "unavailable" and record["reason"].startswith("CausalCatalogueUnavailable")
+    assert record["outcome"] == "unavailable" and record["reason"] == "CausalCatalogueUnavailable"
     assert stage.made == [] and _unchanged(manifest, before)
 
 
@@ -296,7 +297,7 @@ def test_a_loop_that_does_not_complete_is_not_adopted(tmp_path, planner, stage, 
     before = manifest.model_dump(mode="json")
     record = _run(manifest, source, tmp_path, planner)
     assert record["outcome"] == "incomplete" and record["fallback"] == "obligations@2.4"
-    assert record["reason"].startswith("the loop ended resource-limit")
+    assert record["reason"] == "the loop ended resource-limit" and "message" not in record["stage"]
     assert record["stage"]["formulas"] == {"f1": "pending"}
     assert _unchanged(manifest, before)
 
@@ -325,6 +326,32 @@ def test_anything_but_an_expected_failure_propagates(tmp_path, planner, stage, m
         _run(manifest, source, tmp_path, planner)
 
 
+def _logged_warnings(monkeypatch):
+    lines = []
+    monkeypatch.setattr(causal_runtime.logger, "warning", lambda text, *args: lines.append(text.format(*args)))
+    return lines
+
+
+def test_what_a_fallback_was_raised_with_is_logged_and_never_delivered(tmp_path, planner, stage, monkeypatch):
+    def failing(*args, **kwargs):
+        raise OSError("cannot write /srv/acessilia/data/f1.png for http://toolbox.internal:8000")
+
+    monkeypatch.setattr(causal_runtime, "run_causal_formula_stage", failing)
+    logged = _logged_warnings(monkeypatch)
+    manifest, source = _job(tmp_path)
+    payload = _payload(_run(manifest, source, tmp_path, planner))
+    document = build_canonical_document(
+        payload, title="Doc", source_name="doc.pdf", source_path="/tmp/doc.pdf",
+        metadata=payload["canonical_metadata"], technical_warnings=payload["technical_warnings"],
+        toolbox=default_core_config().toolbox,
+    )
+    delivered = json.dumps(document, ensure_ascii=False)
+    assert "/srv/" not in delivered and "toolbox.internal" not in delivered
+    assert document["metadata"]["pddl_causal_formulas"]["reason"] == "OSError"
+    assert any("(OSError)" in warning for warning in document["technical_warnings"])
+    assert any("/srv/acessilia/data/f1.png" in line for line in logged)
+
+
 def _resealed_identity_digest(inner):
     from acessilia_core.execution.causal_checkpoint import content_digest
 
@@ -343,8 +370,8 @@ def _resealed_identity_digest(inner):
                      id="profile-missing"),
     ],
 )
-def test_a_corrupted_checkpoint_in_a_valid_envelope_falls_back_and_is_kept(tmp_path, planner, stage, corrupt,
-                                                                          reason):
+def test_a_corrupted_checkpoint_in_a_valid_envelope_falls_back_and_is_kept(tmp_path, planner, stage, monkeypatch,
+                                                                          corrupt, reason):
     manifest, source = _job(tmp_path)
     checkpoints = MemoryCheckpoints()
     assert _run(manifest, source, tmp_path, planner, checkpoints)["outcome"] == "completed"
@@ -353,8 +380,9 @@ def test_a_corrupted_checkpoint_in_a_valid_envelope_falls_back_and_is_kept(tmp_p
     kept = json.dumps(envelope, sort_keys=True)
     made, saved = len(stage.made), len(checkpoints.saved)
     before = manifest.model_dump(mode="json")
+    logged = _logged_warnings(monkeypatch)
     record = _run(manifest, source, tmp_path, planner, checkpoints)
     assert record["outcome"] == "error" and record["fallback"] == "obligations@2.4"
-    assert record["reason"].startswith("CausalCheckpointRejected") and reason in record["reason"]
+    assert record["reason"] == "CausalCheckpointRejected" and any(reason in line for line in logged)
     assert json.dumps(checkpoints.phases[PHASE_CAUSAL], sort_keys=True) == kept  # kept for diagnosis
     assert len(stage.made) == made and len(checkpoints.saved) == saved and _unchanged(manifest, before)

@@ -138,12 +138,14 @@ class CausalStageResult:
     routing: CausalRouting
 
     def to_metadata(self) -> dict[str, Any]:
-        """What the payload records about the stage."""
+        """What the payload records about the stage.
+
+        Without ``report.message``, which may quote an exception: the document is delivered.
+        """
         report, routing = self.report, self.routing
         return {
             "profile": CAUSAL_PROFILE.key,
             "outcome": report.outcome,
-            "message": report.message,
             "resume": report.resume.kind,
             "replans": report.replans,
             "calls": dict(report.calls),

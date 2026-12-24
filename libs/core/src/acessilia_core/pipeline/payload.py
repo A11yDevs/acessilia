@@ -193,6 +193,21 @@ def _collect_technical_warnings(
     return technical_warnings
 
 
+def _error_type(cause: str | None) -> str | None:
+    """The exception's type of a recorded ``Type: message``.
+
+    The message may name a host or a URL, so it stays in the manifest and the log.
+    """
+    return cause.partition(":")[0] if cause else None
+
+
+def _delivered_availability(availability: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The gate's decision as the document carries it: the catalogue's error by type only."""
+    if availability is None or not availability.get("catalog_error"):
+        return availability
+    return {**availability, "catalog_error": _error_type(availability["catalog_error"])}
+
+
 def _build_canonical_metadata(
     *,
     manifest: ProcessingManifest,
@@ -220,7 +235,7 @@ def _build_canonical_metadata(
         "pddl_unsatisfied_summary": (
             _unsatisfied_summary(manifest) if facts.unsatisfied_obligations else None
         ),
-        "pddl_toolbox_availability": toolbox_availability,
+        "pddl_toolbox_availability": _delivered_availability(toolbox_availability),
         "pddl_fusion": facts.fusion_status or None,
     }
     if facts.extraction_degraded:
@@ -234,7 +249,7 @@ def _build_canonical_metadata(
     metadata["pddl_media_inspection"] = (
         {
             "status": facts.media_inspection_status,
-            "error": facts.configuration.get("media_inspection_error"),
+            "error": _error_type(facts.configuration.get("media_inspection_error")),
             # Why a deck was structured slide by slide (or not).
             "document_genre": facts.configuration.get("document_genre"),
             "genre_signals": facts.configuration.get("genre_signals", []),

@@ -533,8 +533,8 @@ The `media.inspect` capability (provider `pure-media-inspect`, PR
   and the derived `media_facts`: `document_artifact`, `scene_artifact` and the
   `artifact_nature` of a document page). The raw inspection stays in the media
   checkpoint; the manifest records only the derived facts the planned picture
-  method reads (#847), not the raw inspection. The status and the cause also
-  reach the document as
+  method reads (#847), not the raw inspection. The status and the type of
+  the error, without its message, also reach the document as
   `canonical_metadata.pddl_media_inspection` (`{"status": ..., "error": ...,
   "document_genre": ..., "genre_signals": [...]}`).
 
@@ -566,8 +566,9 @@ The `media.inspect` capability (provider `pure-media-inspect`, PR
   that keeps failing is not called for every object: after
   `VISION_BREAKER_THRESHOLD` (3) calls in a row without a usable answer, the
   rest of the job's picture, formula and table calls are skipped and recorded
-  as `model_failed`, with `metadata.vision_failure_detail` saying they were
-  skipped. The first call of the second pass gets through anyway, to test
+  as `model_failed`, with the element's `metadata.vision_failure_detail` in the
+  manifest saying they were skipped (the delivered document carries only
+  `vision_failure_reason`). The first call of the second pass gets through anyway, to test
   whether the provider came back.
 
 The PDDL predicates `media_inspected`/`media_profile_classified` belong to the Toolbox
