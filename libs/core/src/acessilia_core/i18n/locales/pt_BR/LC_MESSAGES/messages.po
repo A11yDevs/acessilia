@@ -1230,6 +1230,14 @@ msgid "Audit failed: {findings}"
 msgstr "Auditoria falhou: {findings}"
 
 #, python-brace-format
+msgid ""
+"The Toolbox exported the document with versions this release does not "
+"accept: {versions}"
+msgstr ""
+"A Toolbox exportou o documento com versões que esta release não aceita: "
+"{versions}"
+
+#, python-brace-format
 msgid "Canonical document does not match its schema at {path} ({rule})"
 msgstr "O documento canônico não corresponde ao seu schema em {path} ({rule})"
 
@@ -2220,6 +2228,9 @@ msgstr "Diretório de saída do token de download ausente: {output_dir}"
 #, python-brace-format
 msgid "Failed to generate PDF/UA: {error}"
 msgstr "Falha ao gerar o PDF/UA: {error}"
+
+msgid "The HTML was not generated because the document has too many images"
+msgstr "O HTML não foi gerado porque o documento tem imagens demais"
 
 #, python-brace-format
 msgid "Failed to generate MP3: {error}"

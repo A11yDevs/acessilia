@@ -52,7 +52,7 @@ recovery scope. Its adapter is therefore the guard, and the journal row decides:
 
 The submission intent is committed before the first byte leaves, so the first
 row is positive proof that nothing was sent. It is the only exception to the
-rules above; absence still never authorizes admission. The crop and its
+rules above within the processing; absence still never authorizes admission. The crop and its
 original binding are retained with the job's checkpoints before any identity is
 reserved, and a recovery that finds neither suspends without rendering again.
 A formula that has no crop has no call: the preparation retains the reason with
@@ -105,6 +105,16 @@ To request a new execution, the caller explicitly submits a **new job** using
 the existing submission flow. The old task/operation is not silently reset,
 rebound or assigned a replacement identity. This change adds no same-task
 operator override or reconciliation UI.
+
+### The delivery is outside the recovery
+
+The rules above cover the document's processing. The delivery that follows (the
+exports, the PDF/UA audit and the audio) starts again from the finished document
+and may repeat its idempotent calls, each under the identity and at the
+authority its journal row records. What cannot be settled there suspends the job
+in TXT and HTML and leaves an optional format out with a warning. The reasons
+and the limits are in
+[ADR-0020](adr/0020-job-resumption-and-operation-journal.md#delivery-of-a-resumed-job).
 
 ## Availability limits
 

@@ -53,19 +53,6 @@
   "docstruct.export.formats": {
     "class": "contract"
   },
-  "docstruct.export.html": {
-    "class": "operation",
-    "files": {
-      "libs/core/src/acessilia_core/export/renderers/html_renderer.py": [
-        "HtmlLabels",
-        "_all_blocks",
-        "_collect_section",
-        "_render_block",
-        "_render_html_table_row",
-        "document_to_html"
-      ]
-    }
-  },
   "docstruct.export.markdown": {
     "class": "operation",
     "files": {
@@ -99,16 +86,6 @@
         "count_math_nodes",
         "degrade_math_to_text",
         "unconverted_math_indices"
-      ]
-    }
-  },
-  "docstruct.export.txt": {
-    "class": "operation",
-    "files": {
-      "libs/core/src/acessilia_core/export/renderers/txt_renderer.py": [
-        "_render_block",
-        "_render_section",
-        "document_to_txt_lines"
       ]
     }
   },

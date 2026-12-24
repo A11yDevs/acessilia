@@ -13,7 +13,11 @@ from acessilia_core.toolbox.toolbox_client import (
     toolbox_endpoints,
     toolbox_vlm_endpoint,
 )
-from acessilia_sdk.toolbox import vlm_provider_healthy
+from acessilia_sdk.toolbox import endpoint_serves, vlm_provider_healthy
+from acessilia_sdk.toolbox.catalog import Requirement
+from acessilia_sdk.toolbox.clients.canonical_export import (
+    CAPABILITY as CANONICAL_EXPORT,
+)
 from backend.api.limiter import limiter
 from backend.api.schemas import HealthResponse
 from backend.config.core_config import core_config_from_settings
@@ -23,15 +27,23 @@ from backend.services.queue_service import unified_queue
 router = APIRouter(tags=["health"])
 
 
+#: The Toolbox's own readiness probes its structural provider (2 s) and writes
+#: to its store when its cached answer expired.
+TOOLBOX_STORAGE_TIMEOUT_SECONDS = 5.0
+
+
 @router.get("/ready")
 async def ready() -> JSONResponse:
-    """Readiness follows the mandatory extraction chain, without inference.
+    """Readiness follows what every job needs, without inference.
 
-    Ready when one Toolbox endpoint reports every structural provider the
-    extraction needs healthy (``/v1/providers/{provider}/health``, the probe
-    the VLM health check uses too).
+    Ready when one Toolbox endpoint reports healthy every structural provider
+    the extraction needs and the one that exports TXT and HTML
+    (``/v1/providers/{provider}/health``, the probe the VLM health check uses
+    too), publishes the export with that provider and can store its files. An
+    older Toolbox has no such provider, so it is not ready.
     """
-    providers = {settings.toolbox_provider}
+    export = Requirement(CANONICAL_EXPORT, settings.toolbox_canonical_export_provider)
+    providers = {settings.toolbox_provider, settings.toolbox_canonical_export_provider}
     if settings.fusion_mode == "dual":
         providers.add(settings.fusion_secondary_provider)
     for endpoint in toolbox_endpoints(core_config_from_settings().toolbox):
@@ -44,7 +56,13 @@ async def ready() -> JSONResponse:
             ):
                 break
         else:
-            return JSONResponse({"status": "ready"})
+            if await endpoint_serves(
+                endpoint,
+                [export],
+                api_key=settings.toolbox_api_key,
+                timeout_seconds=TOOLBOX_STORAGE_TIMEOUT_SECONDS,
+            ):
+                return JSONResponse({"status": "ready"})
     return JSONResponse({"status": "unavailable", "dependency": "toolbox"}, status_code=503)
 
 

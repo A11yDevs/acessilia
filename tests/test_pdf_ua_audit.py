@@ -138,6 +138,7 @@ async def test_the_audit_validates_against_pdf_ua_1(tmp_path):
             return COMPLIANT_PDF_UA_REPORT
 
     pdf = tmp_path / "doc.pdf_ua.pdf"
+    pdf.write_bytes(b"%PDF-1.7")
 
     toolbox = toolbox_config(pdf_validate_enabled=True, use_remote_cache=False)
     assert await audit_pdf_ua(pdf, client=Client(), toolbox=toolbox) == COMPLIANT_PDF_UA_REPORT

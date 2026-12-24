@@ -18,7 +18,7 @@ You can also read this documentation in **Brazilian Portuguese**: [português br
 - Implementation:
   - input/validation: [frontend/telegram/handlers/document.py](../frontend/telegram/handlers/document.py), [backend/services/validators.py](../backend/services/validators.py)
   - processing: [backend/service.py](../backend/service.py) runs the PDDL orchestrator [libs/core/src/acessilia_core/pipeline/orchestrator.py](../libs/core/src/acessilia_core/pipeline/orchestrator.py) (`PIPELINE_ENGINE=pddl`; the legacy engine is disabled), which feeds [libs/core/src/acessilia_core/pipeline/canonical_builder.py](../libs/core/src/acessilia_core/pipeline/canonical_builder.py)
-  - export: [libs/core/src/acessilia_core/export/pandoc_exporter.py](../libs/core/src/acessilia_core/export/pandoc_exporter.py), [libs/core/src/acessilia_core/export/exporters](../libs/core/src/acessilia_core/export/exporters), [libs/core/src/acessilia_core/export/renderers](../libs/core/src/acessilia_core/export/renderers)
+  - export: [libs/core/src/acessilia_core/export/pandoc_exporter.py](../libs/core/src/acessilia_core/export/pandoc_exporter.py), [libs/core/src/acessilia_core/export/exporters](../libs/core/src/acessilia_core/export/exporters), [libs/core/src/acessilia_core/export/canonical_export.py](../libs/core/src/acessilia_core/export/canonical_export.py)
 
 ## UC-02 Select description level
 - Primary actor: End user.

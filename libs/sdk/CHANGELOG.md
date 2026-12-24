@@ -5,6 +5,27 @@ You can also read this documentation in **Brazilian Portuguese**: [português br
 The SDK is a public API for scripts and benchmarks (#402). Changes that a caller
 can see are recorded here, newest first.
 
+## Unreleased
+
+- **Added** `ToolboxCanonicalExportClient` for `document.export.canonical@1`
+  (AEP-0002, task 12A-2): it sends a canonical document with the profile its
+  caller authorizes, refuses
+  an answer of another capability or provider, or one that does not name the
+  same source, revision, digest, format and profile, and downloads the verified TXT or HTML. The
+  receipt is not downloaded, and the runtime versions stay in the envelope's
+  `provenance` for the caller to accept. `toolbox_canonical_export_provider`
+  defaults to `docstruct-export`, and `toolbox_canonical_export_timeout_seconds`
+  is the client's own timeout. `document_digest` computes `source.digest`.
+  A request above `MAX_REQUEST_BYTES` (96 MiB, the capability's limit) raises
+  `ToolboxUploadTooLarge` without a call.
+- **Added** `download_artifact(size_bytes=...)` refuses a file whose length is
+  not the declared one, before it replaces the destination.
+- **Added** `SplitInfo.deprecated` in the dataset results, an optional field the
+  Toolbox now publishes.
+- **Added** `endpoint_serves`: whether one endpoint publishes the given
+  capabilities and providers and has its artifact storage available, read from
+  its catalogue and from the `storage` check of `/v1/ready`.
+
 ## 0.8.0 (2026-12-24)
 
 - **Added** `ToolboxStructureArrangeClient` for `document.structure.arrange@1` (#804), with the `toolbox_structure_arrange_provider` setting (default `docstruct-arrange`), and `ToolboxError.capability`, which a caller of several capabilities may set to say which one failed.

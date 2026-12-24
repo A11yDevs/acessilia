@@ -5,6 +5,26 @@ Também disponível em **inglês (EUA)**: [English version](CHANGELOG.md)
 O SDK é uma API pública para scripts e benchmarks (#402). As mudanças visíveis
 para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
+## Não lançado
+
+- **Adicionado** `ToolboxCanonicalExportClient` para `document.export.canonical@1`
+  (AEP-0002, tarefa 12A-2): envia um documento canônico com o perfil que o
+  chamador autoriza, recusa a resposta de outra capacidade ou provider, ou que não
+  traga a mesma origem, revisão, digest, formato e perfil, e baixa o TXT ou HTML verificado. O recibo não é baixado, e
+  as versões de runtime ficam no `provenance` do envelope para o chamador
+  aceitar. `toolbox_canonical_export_provider` usa `docstruct-export` por padrão,
+  e `toolbox_canonical_export_timeout_seconds` é o timeout próprio do cliente.
+  `document_digest` calcula o `source.digest`. Uma requisição acima de
+  `MAX_REQUEST_BYTES` (96 MiB, o limite da capability) levanta
+  `ToolboxUploadTooLarge` sem fazer a chamada.
+- **Adicionado** `download_artifact(size_bytes=...)` recusa um arquivo cujo
+  tamanho não é o declarado, antes de substituir o destino.
+- **Adicionado** `SplitInfo.deprecated` nos resultados de dataset, um campo
+  opcional que a Toolbox passou a publicar.
+- **Adicionado** `endpoint_serves`: se um endpoint publica as capacidades e os
+  providers informados e está com o armazenamento de artefatos disponível, lido
+  do catálogo dele e do item `storage` de `/v1/ready`.
+
 ## 0.8.0 (2026-12-24)
 
 - **Adicionado** `ToolboxStructureArrangeClient` para `document.structure.arrange@1` (#804), com a configuração `toolbox_structure_arrange_provider` (padrão `docstruct-arrange`), e `ToolboxError.capability`, que quem chama várias capacidades pode preencher para dizer qual falhou.

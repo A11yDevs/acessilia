@@ -121,7 +121,7 @@ GHCR image over it.
 
 ## Readiness alerting
 
-`auto-update check` also probes `GET /api/v1/ready`, which checks every Toolbox provider the extraction chain needs. A failed probe is a problem, so the command exits 1. Point an existing monitor or a small cron/systemd timer at it, for example:
+`auto-update check` also probes `GET /api/v1/ready`, which checks every Toolbox provider the extraction chain needs and the one that exports TXT and HTML (`docstruct-export`, mandatory in every job: update the Toolbox before the core), plus that endpoint's artifact storage, where every delivered file is downloaded from. A failed probe is a problem, so the command exits 1. Point an existing monitor or a small cron/systemd timer at it, for example:
 
 ```bash
 cd /path/to/acessilia

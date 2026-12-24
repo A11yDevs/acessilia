@@ -41,7 +41,6 @@
     "libs/core/tests/test_pipeline_fusion.py": 9,
     "libs/core/tests/test_pipeline_validation.py": 2,
     "libs/core/tests/test_processing_manifest.py": 1,
-    "libs/core/tests/test_renderers.py": 4,
     "libs/core/tests/test_structural_extraction_failure.py": 1,
     "libs/core/tests/test_toolbox_availability_gate.py": 1,
     "libs/docstruct/pyproject.toml": 1,

@@ -17,8 +17,9 @@ O projeto segue a camada *Domínio → Aplicação → Interface*:
 
 A serialização de TXT, HTML, AST Pandoc e Markdown de benchmark compartilha a
 travessia pura `docstruct.export.walk`, com um visitor para a política atual de
-seleção e renderização de cada formato. Os adaptadores TXT/HTML do core resolvem
-rótulos e escrevem arquivos; DOCX e PDF/UA são renderizados na Toolbox. Veja a
+seleção e renderização de cada formato. A Toolbox renderiza todos os
+formatos entregues: TXT e HTML por `document.export.canonical@1`, sem fallback
+local, e DOCX e PDF/UA por suas próprias capacidades. Veja a
 [arquitetura de exportação](docs/architecture.pt-br.md#2-pipeline-de-documento-canônico-e-exportação-libscoresrcacessilia_corepipeline-libscoresrcacessilia_coreexport).
 
 

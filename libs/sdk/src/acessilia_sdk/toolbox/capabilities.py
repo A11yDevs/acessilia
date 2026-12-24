@@ -83,6 +83,7 @@ PROVIDER_DEFAULTS: dict[str, str] = {
     "toolbox_audio_provider": "edge-tts",
     "toolbox_pdf_validate_provider": "verapdf",
     "toolbox_docx_provider": "pandoc-docx",
+    "toolbox_canonical_export_provider": "docstruct-export",
     "toolbox_fusion_candidate_provider": "docstruct-fusion",
     "toolbox_fusion_compare_provider": "docstruct-fusion",
     "toolbox_structure_repair_provider": "docstruct-structure",
@@ -119,6 +120,7 @@ _BINDINGS: dict[tuple[str, int], tuple[str | None, bool]] = {
     ('dataset.sync', 1): (None, True),
     ('document.adjudicate.page', 1): ('page-judgement@1', True),
     ('document.adjudicate.region', 1): ('region-transcription@1', True),
+    ('document.export.canonical', 1): ('canonical-export-result@1', True),
     ('document.export.docx', 1): ('docx-export@1', True),
     ('document.export.pdf_ua', 1): ('pdf-export@1', True),
     ('document.fusion.candidate', 1): ('fusion-candidate-result@1', True),
@@ -277,6 +279,12 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     ),
     # The DOCX also comes back as a stored artifact.
     _selected("document.export.docx", 1, "Exportação DOCX", provider_key="toolbox_docx_provider"),
+    # TXT and HTML of a canonical document, stored as an artifact next to the
+    # receipt that binds it to the source (#804).
+    _selected(
+        "document.export.canonical", 1, "Canonical export",
+        provider_key="toolbox_canonical_export_provider",
+    ),
     # Spoken audio (MP3) for the audio description: the Toolbox synthesizes it
     # and stores it as an artifact (#643, acessilia-toolbox#73).
     _selected("audio.synthesize", 1, "Síntese de áudio", provider_key="toolbox_audio_provider"),

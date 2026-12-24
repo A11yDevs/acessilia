@@ -237,6 +237,10 @@ LOG_TELEGRAM_FILE_DOWNLOADED: str = "File downloaded: {filename} ({size} bytes)"
 LOG_PDF_UA_GENERATION_FAILED: str = "Failed to generate PDF/UA: {error}"
 #: Warning logged (and reported as an optional export error) when the Toolbox cannot render the DOCX; {error} is the cause.
 LOG_DOCX_GENERATION_FAILED: str = "Failed to generate DOCX: {error}"
+#: Warning logged, shown to the user and sent by e-mail when the job is delivered without the HTML because the export is above the Toolbox's size limit.
+LOG_HTML_TOO_MANY_IMAGES: str = (
+    "The HTML was not generated because the document has too many images"
+)
 #: Error logged by the API worker when MP3 audio export failed; {error} is the reason.
 LOG_MP3_GENERATION_FAILED: str = "Failed to generate MP3: {error}"
 #: Info logged when a job has finished processing and exporting; {task_id} identifies the job, {source} the channel.

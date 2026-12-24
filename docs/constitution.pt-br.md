@@ -42,7 +42,7 @@ Entregar a conversão de documentos e imagens para formatos acessíveis por meio
    d. **Pipeline canônico:**
       - `pipeline/` – construção e validação do documento canônico
       - Filtros de AST do Pandoc para acessibilidade: transformações puras em `docstruct.export.filters`, aplicadas por `export/pandoc_exporter.py` (o Pandoc em si roda na Toolbox)
-      - `export/renderers` – renderização determinística das saídas
+      - `export` – gate de exportação e chamadas à Toolbox que renderizam as saídas
       - `schemas/` – schemas JSON/PDDL de manifesto, plano e relatório de execução
 
    e. **Persistência e suporte:**

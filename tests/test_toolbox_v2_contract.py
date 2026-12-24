@@ -60,7 +60,7 @@ def test_toolbox_contract_retains_order_tables_and_math_through_exports(tmp_path
     ]
     formula = next(block for block in blocks if block["type"] == "math")
     assert formula["text"] == "x=1"
-    text_path = export_txt(canonical, tmp_path / "sample.txt")
+    text_path = export_txt(canonical, tmp_path / "sample.txt", toolbox=toolbox_config())
     text = text_path.read_text()
     assert (
         text.index("Before table") < text.index("Recife") < text.index("After picture")

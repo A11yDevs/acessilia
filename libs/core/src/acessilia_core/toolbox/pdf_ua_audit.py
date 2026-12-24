@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from acessilia_core.config import ToolboxConfig
+from acessilia_core.export.delivery_operations import delivery_call
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
     EMAIL_AUDIT_COMPLIANT,
@@ -52,15 +53,23 @@ async def audit_pdf_ua(
 
     from acessilia_core.toolbox.toolbox_client import make_toolbox_client
     from acessilia_sdk.toolbox.clients import ToolboxPdfValidateClient
+    from acessilia_sdk.toolbox.clients.pdf_validate import CAPABILITY
 
     owned_client = client is None
     validate_client = client or make_toolbox_client(ToolboxPdfValidateClient, toolbox)
     try:
-        report = await validate_client.validate(
-            file_path=pdf_path,
-            profile=AUDIT_PROFILE,
-            use_remote_cache=toolbox.use_remote_cache,
-        )
+        with delivery_call(
+            validate_client,
+            CAPABILITY,
+            pdf_path.read_bytes(),
+            toolbox=toolbox,
+            options={"profile": AUDIT_PROFILE, "filename": pdf_path.name},
+        ):
+            report = await validate_client.validate(
+                file_path=pdf_path,
+                profile=AUDIT_PROFILE,
+                use_remote_cache=toolbox.use_remote_cache,
+            )
     finally:
         if owned_client:
             await validate_client.close()
