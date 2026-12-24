@@ -174,6 +174,81 @@ exit 0
     assert status["running_digest"] == image_digest
 
 
+def test_staging_update_keeps_last_update_when_nothing_deploys(tmp_path):
+    """A run that deploys nothing keeps the recorded `last_update`.
+
+    Both the "no new commit" path and the "image not yet published" path used
+    to write an empty `last_update`, so the date of the last deployment was
+    erased at the first check after it.
+    """
+    staging_dir = tmp_path / "staging"
+    bin_dir = tmp_path / "bin"
+    staging_dir.mkdir()
+    bin_dir.mkdir()
+    (staging_dir / "var" / "data").mkdir(parents=True)
+    (staging_dir / "docker-compose.staging.yml").write_text("services: {}\n")
+    (staging_dir / ".env").write_text("TRACK_BRANCH=develop\n")
+    cache_file = staging_dir / "var" / "data" / ".last_sha"
+    status_file = staging_dir / "var" / "data" / "staging-status.json"
+    last_update = "2026-12-01T10:00:00Z"
+    status_file.write_text(json.dumps({
+        "latest_sha": "1234567890abcdef",
+        "running_sha": "1234567890abcdef",
+        "last_check": "2026-12-01T10:05:00Z",
+        "last_update": last_update,
+        "latest_digest": "sha256:" + "a" * 64,
+        "running_digest": "sha256:" + "a" * 64,
+    }))
+
+    script_path = staging_dir / "staging-update.sh"
+    shutil.copy(ROOT_DIR / "scripts" / "staging-update.sh", script_path)
+    script_path.chmod(0o755)
+
+    _write_executable(
+        bin_dir / "curl",
+        """#!/usr/bin/env bash
+printf '{"sha":"1234567890abcdef"}'
+""",
+    )
+    image_digest = "sha256:" + "a" * 64
+    _write_executable(
+        bin_dir / "docker",
+        f"""#!/usr/bin/env bash
+case "$*" in
+  *"manifest inspect"*) exit 1 ;;
+  *"image inspect"*) printf 'ghcr.io/a11ydevs/acessilia@{image_digest} {image_digest}\\n' ;;
+esac
+exit 0
+""",
+    )
+
+    env = os.environ.copy()
+    env.update(
+        {
+            "GHCR_TOKEN": "token-do-ambiente",
+            "PATH": f"{bin_dir}:{env['PATH']}",
+            "STAGING_DIR": str(staging_dir),
+        }
+    )
+
+    # Path 1: the cached key matches the latest commit, so nothing is deployed.
+    cache_file.write_text("develop 1234567890abcdef")
+    subprocess.run(
+        [str(script_path)], env=env, check=True, capture_output=True, text=True
+    )
+    status = json.loads(status_file.read_text())
+    assert status["last_update"] == last_update
+
+    # Path 2: a new commit whose sha image is not published yet, so nothing is deployed.
+    cache_file.write_text("develop 0000000000000000")
+    subprocess.run(
+        [str(script_path)], env=env, check=True, capture_output=True, text=True
+    )
+    status = json.loads(status_file.read_text())
+    assert status["latest_sha"] == "1234567890abcdef"
+    assert status["last_update"] == last_update
+
+
 def test_staging_update_switches_image_when_track_branch_changes(tmp_path):
     """A new tracked branch at the cached commit still switches the image.
 

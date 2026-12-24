@@ -81,6 +81,13 @@ _write_status() {
     > "$STATUS_FILE"
 }
 
+_recorded_last_update() {
+  # last_update already in the status file (empty when missing or unreadable).
+  # Runs that deploy nothing must carry it forward, otherwise the next check
+  # erases the date of the last deployment.
+  jq -r '.last_update // ""' "$STATUS_FILE" 2>/dev/null || true
+}
+
 _image_digest() {
   # Manifest digest of a locally cached image reference (empty when absent).
   docker image inspect "$1" --format '{{.RepoDigests}}' 2>/dev/null \
@@ -295,7 +302,7 @@ if [ -f "$CACHE_FILE" ]; then
     # update: /api/v1/health derives `up_to_date` from them, and leaving them
     # empty made the check structurally unable to report "up to date".
     _collect_digests "$IMAGE_TAG" "ghcr.io/a11ydevs/acessilia:sha-${LATEST_SHA:0:7}"
-    _write_status "$LATEST_SHA" "$LATEST_SHA" "" "$LATEST_DIGEST" "$RUNNING_DIGEST"
+    _write_status "$LATEST_SHA" "$LATEST_SHA" "$(_recorded_last_update)" "$LATEST_DIGEST" "$RUNNING_DIGEST"
     echo "[staging-update] ✅ Nenhum commit novo em $GITHUB_REPO/$GITHUB_BRANCH. Pulando."
     exit 0
   fi
@@ -310,7 +317,7 @@ SHA_TAG="ghcr.io/a11ydevs/acessilia:sha-$SHA7"
 if docker manifest inspect "$SHA_TAG" >/dev/null 2>&1; then
   echo "[staging-update] ✅ Imagem sha-$SHA7 já publicada no GHCR."
 else
-  _write_status "$LATEST_SHA" "" "" "" ""
+  _write_status "$LATEST_SHA" "" "$(_recorded_last_update)" "" ""
   echo "[staging-update] ⏳ Imagem sha-$SHA7 ainda não publicada no GHCR (build em andamento?). Aguardando próxima checagem."
   exit 0
 fi
