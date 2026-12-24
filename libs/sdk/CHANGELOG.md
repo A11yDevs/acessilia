@@ -5,7 +5,7 @@ You can also read this documentation in **Brazilian Portuguese**: [português br
 The SDK is a public API for scripts and benchmarks (#402). Changes that a caller
 can see are recorded here, newest first.
 
-## Unreleased
+## 0.8.0 (2026-12-24)
 
 - **Added** `ToolboxStructureArrangeClient` for `document.structure.arrange@1` (#804), with the `toolbox_structure_arrange_provider` setting (default `docstruct-arrange`), and `ToolboxError.capability`, which a caller of several capabilities may set to say which one failed.
 - **Added** `ToolboxProviderExecutionFailed`, a subclass of `ToolboxError` for `502 provider_execution_failed`: the provider was reached and failed on this input. As before, it is neither retried nor failed over, and `except ToolboxError` still catches it. Code that compares `type(exc) is ToolboxError` must include it.
