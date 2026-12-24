@@ -10,7 +10,8 @@ era convertido como se fosse LaTeX e gerava MathML válido e fala com outro
 sentido.
 
 - Uma fórmula só é convertida quando o LaTeX tem origem conhecida: uma leitura
-  aceita (`math.recognize` ou o modelo de visão), marcação LaTeX do extrator, ou
+  aceita (`math.recognize` ou o modelo de visão), LaTeX do extrator (pela
+  marcação, ou porque o extrator reconheceu a fórmula, como faz o MinerU), ou
   uma fonte sem camada de texto (DOCX, HTML).
 - Qualquer outra é entregue como parágrafo com o texto original, depois de um
   aviso, no idioma do documento, de que ela não foi reconhecida e pode ter

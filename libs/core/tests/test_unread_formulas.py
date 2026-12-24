@@ -43,7 +43,6 @@ from acessilia_core.pipeline.handlers.formula import FORMULA_METHOD_HANDLERS
 from acessilia_core.pipeline.payload import build_pddl_structured_payload
 from acessilia_core.pipeline.unread_formulas import (
     MSG_UNREAD_FORMULA_TEXT,
-    MSG_UNREAD_FORMULA_TEXT,
     is_unread_formula,
     send_unread_to_review,
 )

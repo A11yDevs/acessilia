@@ -27,6 +27,7 @@ from acessilia_core.agents.informational_structural import InformationalStructur
 from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.manifest.schema import processing_manifest_schema, validate_manifest
 from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
+from acessilia_core.pipeline.unread_formulas import is_unread_formula
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
 from acessilia_sdk.toolbox.errors import ToolboxInvalidInput
@@ -111,6 +112,33 @@ def test_obligations_come_from_the_core_policy_not_the_payload(tmp_path: Path):
     manifest = _build_from_response(tmp_path, response)
 
     assert all(o.kind != "toolbox-only" for o in manifest.obligations)
+
+
+@pytest.mark.parametrize(
+    ("raw_label", "text", "expected", "unread"),
+    [
+        # Recorded from document.structure.extract@1 on the same PDF: MinerU with
+        # formula_enable, then Docling.
+        pytest.param("equation", "x = 2", ("x = 2", None), False, id="mineru"),
+        pytest.param("equation", r"y = 3\tag{1}", ("y = 3", "1"), False, id="mineru-numbered"),
+        pytest.param("equation", None, (None, None), False, id="mineru-without-latex"),
+        pytest.param("formula", "x = 2", ("x = 2", None), True, id="docling"),
+        pytest.param("formula", "y = 3 (1)", ("y = 3", "1"), True, id="docling-numbered"),
+    ],
+)
+def test_a_formula_the_extractor_read_keeps_that_origin(
+    tmp_path: Path, raw_label: str, text: str | None, expected: tuple, unread: bool
+) -> None:
+    """``x = 2`` has no markup to show who read it (#1068)."""
+    response = json.loads(TOOLBOX_RESPONSE.read_text(encoding="utf-8"))
+    formula = next(item for item in response["document"]["elements"] if item["type"] == "formula")
+    formula.update(raw_label=raw_label, text=text)
+
+    manifest = _build_from_response(tmp_path, response)
+
+    built = next(item for item in manifest.elements if item.type == "formula")
+    assert (built.text, built.metadata.get("equation_number")) == expected
+    assert is_unread_formula(built, manifest.source.media_type) is unread
 
 
 @pytest.mark.parametrize("unusable_id", ["absent", "", None])
