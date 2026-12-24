@@ -586,6 +586,22 @@ LOG_PDDL_VISION_RETRY_PASS_TABLES: tuple[str, str] = (
 LOG_PDDL_EMPTY_LIST_ITEMS_DROPPED: str = (
     "PDDL: {count} list item(s) without text left out of page {page}: {element_ids}"
 )
+#: Warning logged when element metadata nobody listed is left out of the delivered document; {names} are the keys, never their values.
+LOG_ASSEMBLY_UNKNOWN_KEYS: str = (
+    "Document assembly: unknown metadata kept in the manifest only: {names}"
+)
+#: Warning logged when table properties outside the assembly contract are left out; {names} are their names, never their values.
+LOG_ASSEMBLY_TABLE_KEYS_LEFT_OUT: str = (
+    "Document assembly: table properties left out: {names}"
+)
+#: Warning logged when source references that point outside the extraction are left out of the document; {names} are the element ids.
+LOG_ASSEMBLY_SOURCE_REFERENCES_LEFT_OUT: str = (
+    "Document assembly: source reference left out of elements {names}"
+)
+#: Warning logged when elements with text are listed on no page and so are not delivered; {names} are their ids.
+LOG_ASSEMBLY_ELEMENTS_ON_NO_PAGE: str = (
+    "Document assembly: elements with text listed on no page: {names}"
+)
 #: Exception logged when extracting an element's image clip from the source PDF for the PDDL pipeline fails; {element_id} is the failing element's id.
 LOG_PDDL_ELEMENT_CROP_FAILED: str = (
     "Failed to extract the image clip for element {element_id}"

@@ -1750,6 +1750,26 @@ msgid "Failed to extract the image clip for element {element_id}"
 msgstr "Falha ao extrair recorte de imagem para elemento {element_id}"
 
 #, python-brace-format
+msgid "Document assembly: elements with text listed on no page: {names}"
+msgstr "Montagem do documento: elementos com texto sem página: {names}"
+
+#, python-brace-format
+msgid "Document assembly: source reference left out of elements {names}"
+msgstr ""
+"Montagem do documento: referência de origem deixada fora dos elementos "
+"{names}"
+
+#, python-brace-format
+msgid "Document assembly: table properties left out: {names}"
+msgstr "Montagem do documento: propriedades de tabela deixadas de fora: {names}"
+
+#, python-brace-format
+msgid "Document assembly: unknown metadata kept in the manifest only: {names}"
+msgstr ""
+"Montagem do documento: metadados desconhecidos mantidos só no manifesto: "
+"{names}"
+
+#, python-brace-format
 msgid ""
 "PDDL: {count} list item(s) without text left out of page {page}: "
 "{element_ids}"

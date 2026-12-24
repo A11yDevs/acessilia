@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from assembly_support import delivered_payload, element_block
 
 from acessilia_core.agents.output_schemas import DataOutput, VisionOutput
 from acessilia_core.manifest.models import (
@@ -18,17 +19,13 @@ from acessilia_core.manifest.models import (
     SourceDocument,
 )
 from acessilia_core.pipeline.canonical_builder import build_canonical_document
-from acessilia_core.pipeline.elements import (
-    _table_ast_from_metadata,
-    _table_element_has_structured_content,
-)
+from acessilia_core.pipeline.elements import _table_element_has_structured_content
 from acessilia_core.pipeline.enrichment import (
     pictures as picture_stage,
     tables as table_stage,
 )
 from acessilia_core.pipeline.enrichment.pictures import _enrich_picture_descriptions
 from acessilia_core.pipeline.enrichment.tables import _enrich_table_structures
-from acessilia_core.pipeline.payload import build_pddl_structured_payload
 from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
 from docstruct.tables.text_rows import (
     rows_from_visual_table_text as _rows_from_visual_table_text,
@@ -188,7 +185,7 @@ def test_degraded_extraction_warns_in_delivered_document_and_is_not_cached():
     token = set_request_locale("en_US")
     try:
         expected = t(MSG_STRUCTURAL_EXTRACTION_DEGRADED).format(provider="mineru")
-        payload = build_pddl_structured_payload(
+        payload = delivered_payload(
             file_path=Path("/tmp/sample.pdf"), manifest=manifest, plan=_sample_plan(),
             planner_backend="internal", execution_report=None, comparison=None,
         )
@@ -199,7 +196,7 @@ def test_degraded_extraction_warns_in_delivered_document_and_is_not_cached():
     del manifest.extractor.configuration["fusion"]
     token = set_request_locale("en_US")
     try:
-        without_fusion = build_pddl_structured_payload(
+        without_fusion = delivered_payload(
             file_path=Path("/tmp/sample.pdf"), manifest=manifest, plan=_sample_plan(),
             planner_backend="internal", execution_report=None, comparison=None,
         )
@@ -218,7 +215,7 @@ def test_degraded_extraction_warns_in_delivered_document_and_is_not_cached():
 
 
 def test_build_pddl_structured_payload_is_compatible_with_canonical_builder():
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/amostra.pdf"),
         manifest=_sample_manifest(),
         plan=_sample_plan(),
@@ -258,7 +255,7 @@ def test_build_pddl_structured_payload_reports_the_toolbox_gate_decision():
         "blocked_methods": {"dual-provider-fusion": ["reason"]},
         "applied": True,
     }
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/amostra.pdf"),
         manifest=_sample_manifest(),
         plan=_sample_plan(),
@@ -281,7 +278,7 @@ def test_build_pddl_structured_payload_reports_the_toolbox_gate_decision():
 
 
 def test_build_pddl_structured_payload_falls_back_to_page_number_when_element_ids_missing():
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/imagem.jpeg"),
         manifest=_sample_manifest_without_page_element_ids(),
         plan=_sample_plan(),
@@ -348,7 +345,7 @@ def test_build_pddl_structured_payload_maps_callout_metadata_to_note_block():
         ),
     )
 
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/callout.pdf"),
         manifest=manifest,
         plan=_sample_plan(),
@@ -428,7 +425,7 @@ def test_build_pddl_structured_payload_keeps_callout_title_only_once():
         ),
     )
 
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/callout-repeat.pdf"),
         manifest=manifest,
         plan=_sample_plan(),
@@ -488,7 +485,7 @@ def test_build_pddl_structured_payload_creates_table_ast_from_plain_table_text()
         ),
     )
 
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/table-plain.pdf"),
         manifest=manifest,
         plan=_sample_plan(),
@@ -568,7 +565,7 @@ def test_build_pddl_structured_payload_preserves_table_ast_from_metadata():
         ),
     )
 
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/table-ast.pdf"),
         manifest=manifest,
         plan=_sample_plan(),
@@ -638,9 +635,10 @@ def test_table_element_has_structured_content_rejects_placeholder_table_ast() ->
     assert _table_element_has_structured_content(element) is False
 
 
-def test_table_ast_from_metadata_preserves_empty_structural_cells() -> None:
-    table_ast = _table_ast_from_metadata(
-        {
+def test_the_delivered_table_keeps_empty_structural_cells() -> None:
+    table = ManifestElement(
+        id="t1", type="table", raw_label="table", reading_order=1, hierarchy_level=0,
+        page_number=1, metadata={
             "table_ast": {
                 "body": [
                     {
@@ -652,8 +650,9 @@ def test_table_ast_from_metadata_preserves_empty_structural_cells() -> None:
                     }
                 ]
             }
-        }
+        },
     )
+    table_ast = element_block(table)["table_ast"]
 
     assert table_ast is not None
     assert [cell["text"] for cell in table_ast["body"][0]["cells"]] == [
@@ -805,7 +804,7 @@ def test_picture_reclassified_as_formula_reconciles_processing_needs(
         "formula-requires-processing"
     ]
 
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/amostra.pdf"),
         manifest=manifest,
         plan=_sample_plan(),

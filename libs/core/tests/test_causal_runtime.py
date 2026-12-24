@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import delivered_payload
 from causal_support import SearchPlanner
 from core_config_support import default_core_config
 from pddl_support import build_element, build_manifest
@@ -36,7 +37,6 @@ from acessilia_core.pipeline.causal_runtime import (
     require_profile,
     run_causal_formulas,
 )
-from acessilia_core.pipeline.payload import build_pddl_structured_payload
 from acessilia_core.ports import PHASE_CAUSAL, RunPorts
 
 LATEX = r"a(b+c) = \frac{1}{2}"
@@ -208,7 +208,7 @@ def test_a_causal_phase_that_cannot_be_trusted_is_kept_for_an_operator():
 
 
 def _payload(causal_formulas):
-    return build_pddl_structured_payload(
+    return delivered_payload(
         file_path=Path("/tmp/doc.pdf"), manifest=_manifest([_element("e1", "paragraph", "Hello")]), plan=_plan(),
         planner_backend="heuristic", execution_report=_report("completed"), comparison=None,
         causal_formulas=causal_formulas,
@@ -241,7 +241,7 @@ def test_a_set_aside_result_never_reaches_the_payload():
     formula = _element("f1", "formula", LATEX)
     formula.metadata["formula_unvalidated"] = {"mathml": "<math><mi>unvalidated</mi></math>",
                                                "verbalization": "an unvalidated reading"}
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/doc.pdf"), manifest=_manifest([formula]), plan=_plan(), planner_backend="heuristic",
         execution_report=_report("completed"), comparison=None,
     )

@@ -2,6 +2,32 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.74 — a Toolbox monta o documento canônico (AEP-0002, tarefa 12B)
+
+O core não transforma mais os elementos aceitos em páginas, blocos e seções.
+`pipeline.assembly` os pede a `document.canonical.prepare@1`, em no máximo duas
+chamadas, e só aceita a resposta quando todo elemento enviado está presente ou
+explicado, as versões são conhecidas e nenhum outro metadado volta. Não há
+fallback local (ADR-0003). O documento entregue é o mesmo, exceto no que está
+dito abaixo.
+
+- **Quebra** `PddlAccessibilityOrchestrator.execute` devolve um `ExecutedRun` (o
+  manifesto final e o que a execução diz de si) e não recebe `structured_output`.
+  `pipeline.delivery.deliver_run` o transforma no documento e no payload que o
+  cache guarda; `deliver_cached` atende um payload do cache, e as entradas
+  gravadas por versões anteriores continuam válidas.
+- **Quebra** `build_pddl_structured_payload` passa a ser `build_run_payload`, sem
+  as páginas e o texto. As funções que montavam páginas e blocos, e
+  `invalidate_affected_conversions`, foram removidas: a Toolbox responde quais
+  conversões registradas mudam com as variáveis finais do documento.
+- Um job reiniciado depois do plano agora entrega o documento. Antes, ele
+  suspendia sempre que faltasse a uma fórmula o MathML ou a fala.
+- O documento não traz mais metadados que ninguém listou, um `source_ref` que não
+  seja uma referência dentro da extração, nem propriedades de tabela fora do
+  contrato. Eles ficam no manifesto, e o log cita os nomes, nunca os valores. O
+  motivo de falha de uma imagem que não é um código sai como `unknown_failure`.
+- O texto de uma célula de tabela que veio como número é entregue como texto.
+
 ## 0.3.72 — a extração com dois provedores pertence ao core (#639, #804)
 
 `extract_dual_payloads`, `DualExtraction` e `DualFusionUnavailable` passam de

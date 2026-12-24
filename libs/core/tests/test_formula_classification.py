@@ -2,6 +2,7 @@
 from pathlib import Path
 
 import pytest
+from assembly_support import element_block
 from core_config_support import (
     document_config,
     model_config,
@@ -18,7 +19,6 @@ from pddl_support import (
 from acessilia_core.agents.model_calls import ModelCallRejected
 from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.agents.provider_breaker import ProviderBreaker
-from acessilia_core.pipeline.elements import _element_to_block
 from acessilia_core.pipeline.enrichment import (
     formulas as formula_stage,
     pictures as picture_stage,
@@ -81,7 +81,7 @@ async def test_drawing_is_reclassified_and_description_is_not_requested_twice(mo
     assert element.metadata["vision_description_complete"] is True
     assert [o.kind for o in manifest.obligations] == ["describe-image"]
     assert len(calls) == 1
-    assert _element_to_block(element)["alt_text"] == element.text
+    assert element_block(element)["alt_text"] == element.text
 
 
 @pytest.mark.asyncio
@@ -287,7 +287,7 @@ async def test_the_recognition_fallback_records_its_own_reclassification(monkeyp
 def _html_of(element):
     from docstruct.export.html import document_to_html
 
-    block = _element_to_block(element)
+    block = element_block(element)
     return document_to_html({"sections": [{"blocks": [block]}]})
 
 

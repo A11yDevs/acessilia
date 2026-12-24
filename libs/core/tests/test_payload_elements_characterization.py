@@ -1,7 +1,7 @@
 """Characterization tests for pipeline/elements.py and pipeline/payload.py (#612, PR 7).
 
-Pins the key branches of ``_element_to_block``, ``build_pddl_structured_payload``,
-and ``_manifest_pages_to_payload`` so modularization keeps output blocks,
+Pins the key branches of the assembled blocks, the run's payload
+and the assembled pages so modularization keeps output blocks,
 technical warnings, canonical metadata, and cacheability identical.
 """
 
@@ -12,6 +12,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import (
+    assembled_pages,
+    delivered_payload,
+    element_block,
+    element_blocks,
+)
 from core_config_support import default_core_config
 from pddl_support import NOW, build_element, build_manifest, build_obligation
 
@@ -27,16 +33,11 @@ from acessilia_core.manifest.models import (
     ProcessingManifest,
     Provenance,
 )
+from acessilia_core.pipeline.assembly_messages import MSG_UNDESCRIBED_PICTURE_ALT
 from acessilia_core.pipeline.canonical_builder import build_canonical_document
-from acessilia_core.pipeline.elements import (
-    MSG_UNDESCRIBED_PICTURE_ALT,
-    _element_to_block,
-)
 from acessilia_core.pipeline.payload import (
     MSG_PICTURES_NOT_DESCRIBED,
     MSG_TABLES_NOT_READ,
-    _manifest_pages_to_payload,
-    build_pddl_structured_payload,
 )
 from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
 from acessilia_core.planning.toolbox_gate import AvailabilityDecision
@@ -146,7 +147,7 @@ class TestElementToBlockCharacterization:
             },
         )
 
-        metadata = _element_to_block(el)["metadata"]
+        metadata = element_block(el)["metadata"]
 
         assert {
             "region_crop", "region_crop_ref", "vision_failure_detail", "formula_reading_refused",
@@ -155,7 +156,7 @@ class TestElementToBlockCharacterization:
         # The manifest keeps them: the run reads them.
         assert el.metadata["region_crop"].endswith("a.png")
 
-    def test_normalizes_metadata_links_and_source_location_with_bbox(self) -> None:
+    def test_source_reference_and_location_with_bbox(self) -> None:
         prov = Provenance(
             page_number=2,
             bbox=BoundingBox(left=1.0, top=2.0, right=30.0, bottom=40.0),
@@ -164,16 +165,19 @@ class TestElementToBlockCharacterization:
             "e-1",
             "paragraph",
             "Body",
-            metadata={"ref": "#/texts/0", "nested": [{"child": "#/groups/1"}]},
+            metadata={"nested": [{"child": "#/groups/1"}]},
             provenance=[prov],
         )
-        block = _element_to_block(el)
+        el.source_ref = "#/texts/0"
+        block = element_block(el)
         assert block["source_location"] == {
             "page_number": 2,
             "bbox": {"left": 1.0, "top": 2.0, "right": 30.0, "bottom": 40.0},
         }
-        assert block["metadata"]["ref"] == "/texts/0"
-        assert block["metadata"]["nested"] == [{"child": "/groups/1"}]
+        assert block["metadata"]["source_ref"] == "/texts/0"
+        # A key the assembly does not know stays in the manifest.
+        assert "nested" not in block["metadata"]
+        assert el.metadata["nested"] == [{"child": "#/groups/1"}]
         assert block["type"] == "paragraph"
         assert block["text"] == "Body"
 
@@ -201,12 +205,16 @@ class TestElementToBlockCharacterization:
                 "callout_title": "Meta Title",
             },
         )
-        block = _element_to_block(el, callout_titles={"call-7": "Resolved Title"})
+        title = _element(
+            "c-0", "paragraph", "Resolved Title",
+            metadata={"callout_id": "call-7", "callout_role": "title"},
+        )
+        block = element_blocks([title, el])[-1]
         assert block["type"] == expected_type
         assert block["title"] == "Resolved Title"
         assert block["text"] == "Remember this"
 
-        fallback = _element_to_block(el)
+        fallback = element_block(el)
         assert fallback["title"] == "Meta Title"
 
     @pytest.mark.parametrize(
@@ -221,49 +229,49 @@ class TestElementToBlockCharacterization:
         self, extra_meta: dict
     ) -> None:
         el = _element("h-1", "heading", "Section", hierarchy_level=2, metadata=extra_meta)
-        block = _element_to_block(el)
+        block = element_block(el)
         assert block["type"] == "heading"
         assert block["level"] == 2
 
     def test_title_heading_code_formula_picture_and_fallback_types(self) -> None:
-        title = _element_to_block(
+        title = element_block(
             _element("t1", "title", "", raw_label="Doc Title", hierarchy_level=3)
         )
         assert (title["type"], title["level"], title["text"]) == ("heading", 1, "Doc Title")
 
-        heading = _element_to_block(_element("h1", "heading", "Sub", hierarchy_level=0))
+        heading = element_block(_element("h1", "heading", "Sub", hierarchy_level=0))
         assert (heading["type"], heading["level"], heading["text"]) == ("heading", 1, "Sub")
 
-        code = _element_to_block(_element("c1", "code", "x = 1\r\ny = 2"))
+        code = element_block(_element("c1", "code", "x = 1\r\ny = 2"))
         assert code["type"] == "code"
         assert "x = 1" in code["text"]
 
-        formula_with_text = _element_to_block(_element("f1", "formula", "E = mc^2"))
+        formula_with_text = element_block(_element("f1", "formula", "E = mc^2"))
         assert (formula_with_text["type"], formula_with_text["text"]) == ("math", "E = mc^2")
 
-        formula_empty = _element_to_block(_element("f2", "formula", ""))
+        formula_empty = element_block(_element("f2", "formula", ""))
         assert (formula_empty["type"], formula_empty["text"]) == (
             "paragraph",
             "Formula detectada.",
         )
 
-        pic_empty = _element_to_block(_element("p1", "picture", ""))
+        pic_empty = element_block(_element("p1", "picture", ""))
         assert (pic_empty["type"], pic_empty["alt_text"]) == (
             "image",
             t(MSG_UNDESCRIBED_PICTURE_ALT),
         )
 
-        unknown = _element_to_block(_element("u1", "caption", "", raw_label="caption_raw"))
+        unknown = element_block(_element("u1", "caption", "", raw_label="caption_raw"))
         assert (unknown["type"], unknown["text"]) == ("paragraph", "caption_raw")
 
     def test_list_item_ordered_numbering_and_unordered(self) -> None:
-        unordered = _element_to_block(_element("l1", "list_item", "Item A"))
+        unordered = element_block(_element("l1", "list_item", "Item A"))
         assert unordered["type"] == "list"
         assert unordered["ordered"] is False
         assert unordered["items"] == ["Item A"]
         assert "start" not in unordered and "numbering" not in unordered
 
-        ordered_alpha = _element_to_block(
+        ordered_alpha = element_block(
             _element("l2", "list_item", "Item C", metadata={"enumerated": True, "marker": "c)"})
         )
         assert ordered_alpha["ordered"] is True
@@ -271,19 +279,19 @@ class TestElementToBlockCharacterization:
         assert ordered_alpha["numbering"] == "lower-alpha"
 
     def test_table_with_ast_plain_text_and_placeholder_fallback(self) -> None:
-        empty_table = _element_to_block(_element("tb1", "table", ""))
+        empty_table = element_block(_element("tb1", "table", ""))
         assert empty_table["type"] == "table"
         assert empty_table["rows"] == [["Tabela detectada"]]
         assert empty_table["table_ast"] is not None
 
-        text_table = _element_to_block(_element("tb2", "table", "Col A | Col B"))
+        text_table = element_block(_element("tb2", "table", "Col A | Col B"))
         assert text_table["rows"] == [["Col A | Col B"]]
 
 
 class TestBuildPddlStructuredPayloadCharacterization:
     def test_clean_completed_run_is_cacheable_with_no_warnings(self) -> None:
         manifest = _manifest([_element("e1", "paragraph", "Hello")])
-        payload = build_pddl_structured_payload(
+        payload = delivered_payload(
             file_path=Path("/tmp/doc.pdf"),
             manifest=manifest,
             plan=_plan(),
@@ -327,7 +335,7 @@ class TestBuildPddlStructuredPayloadCharacterization:
             },
         )
         comparison = SimpleNamespace(comparison=SimpleNamespace(verdict="equivalent"))
-        payload = build_pddl_structured_payload(
+        payload = delivered_payload(
             file_path=Path("/tmp/doc.pdf"),
             manifest=manifest,
             plan=_plan(),
@@ -378,7 +386,7 @@ class TestBuildPddlStructuredPayloadCharacterization:
             mode="enforce", catalog_revision=None, catalog_error=f"ToolboxProviderUnavailable: {leak}"
         ).to_metadata()
 
-        payload = build_pddl_structured_payload(
+        payload = delivered_payload(
             file_path=Path("/tmp/doc.pdf"), manifest=manifest, plan=_plan(), planner_backend="heuristic",
             execution_report=_report("failed"), comparison=None, toolbox_availability=decision,
         )
@@ -412,7 +420,7 @@ class TestBuildPddlStructuredPayloadCharacterization:
             ["human-review"],
         ).model_copy(update={"selected": True, "attempts": [attempt]})
         manifest = _manifest([el], obligations=[human_review_ob])
-        payload = build_pddl_structured_payload(
+        payload = delivered_payload(
             file_path=Path("/tmp/doc.pdf"),
             manifest=manifest,
             plan=_plan(),
@@ -429,7 +437,7 @@ class TestBuildPddlStructuredPayloadCharacterization:
             ["e1"],
             ["xycut-order"],
         ).model_copy(update={"selected": True})
-        retry_payload = build_pddl_structured_payload(
+        retry_payload = delivered_payload(
             file_path=Path("/tmp/doc.pdf"),
             manifest=_manifest([el], obligations=[retry_ob]),
             plan=_plan(),
@@ -446,7 +454,7 @@ class TestBuildPddlStructuredPayloadCharacterization:
             [_element("e1", "paragraph", "Body")],
             configuration={"fusion": {"status": "fused", "pages": 1}},
         )
-        dry_run_payload = build_pddl_structured_payload(
+        dry_run_payload = delivered_payload(
             file_path=Path("/tmp/doc.pdf"),
             manifest=base_manifest,
             plan=_plan(),
@@ -464,7 +472,7 @@ class TestBuildPddlStructuredPayloadCharacterization:
         }
         assert dry_meta["pddl_fusion"] == {"status": "fused", "pages": 1}
 
-        replan_payload = build_pddl_structured_payload(
+        replan_payload = delivered_payload(
             file_path=Path("/tmp/doc.pdf"),
             manifest=_manifest([_element("e1", "paragraph", "Body")]),
             plan=_plan(),
@@ -475,7 +483,7 @@ class TestBuildPddlStructuredPayloadCharacterization:
         assert replan_payload["cacheable"] is False
         assert len(replan_payload["technical_warnings"]) == 1
 
-        degraded_fusion_payload = build_pddl_structured_payload(
+        degraded_fusion_payload = delivered_payload(
             file_path=Path("/tmp/doc.pdf"),
             manifest=_manifest(
                 [_element("e1", "paragraph", "Body")],
@@ -509,7 +517,7 @@ class TestBuildPddlStructuredPayloadCharacterization:
                 }
             },
         )
-        formula_payload = build_pddl_structured_payload(
+        formula_payload = delivered_payload(
             file_path=Path("/tmp/doc.pdf"),
             manifest=_manifest([formula_rec_failed, formula_cls_failed]),
             plan=_plan(),
@@ -535,7 +543,7 @@ class TestBuildPddlStructuredPayloadCharacterization:
                 "formula_recognition_failure": "recognizer_unavailable",
             },
         )
-        payload = build_pddl_structured_payload(
+        payload = delivered_payload(
             file_path=Path("/tmp/doc.pdf"),
             manifest=_manifest([picture]),
             plan=_plan(),
@@ -556,7 +564,7 @@ class TestBuildPddlStructuredPayloadCharacterization:
             "A chart",
             metadata={"formula_recognition_failure": "admission_rejected"},
         )
-        payload = build_pddl_structured_payload(
+        payload = delivered_payload(
             file_path=Path("/tmp/doc.pdf"),
             manifest=_manifest([picture]),
             plan=_plan(),
@@ -589,7 +597,7 @@ class TestManifestPagesToPayloadCharacterization:
                 PageDescriptor(page_number=1, element_ids=[]),
             ],
         )
-        pages = _manifest_pages_to_payload(manifest)
+        pages = assembled_pages(manifest)
         assert [p["page_number"] for p in pages] == [1, 2]
         assert [b["text"] for b in pages[0]["blocks"]] == ["First", "Second"]
         assert pages[1]["blocks"] == []
@@ -604,7 +612,7 @@ class TestManifestPagesToPayloadCharacterization:
             [e1, e2, e3],
             pages=[PageDescriptor(page_number=1, element_ids=["missing-id", "e1"])],
         )
-        pages = _manifest_pages_to_payload(manifest)
+        pages = assembled_pages(manifest)
         assert [p["page_number"] for p in pages] == [1]
         assert [b["text"] for b in pages[0]["blocks"]] == ["Listed"]
 
@@ -678,7 +686,7 @@ class TestManifestPagesToPayloadCharacterization:
                 )
             ],
         )
-        pages = _manifest_pages_to_payload(manifest)
+        pages = assembled_pages(manifest)
         assert len(pages) == 1
         blocks = pages[0]["blocks"]
         assert len(blocks) == 2
@@ -702,7 +710,7 @@ class TestManifestPagesToPayloadCharacterization:
             metadata={"blank_page": True},
         )
         manifest = _manifest([e1, e2, blank], pages=[])
-        pages = _manifest_pages_to_payload(manifest)
+        pages = assembled_pages(manifest)
         assert [p["page_number"] for p in pages] == [1, 2]
         assert [b["text"] for b in pages[0]["blocks"]] == ["Page one"]
         assert [b["text"] for b in pages[1]["blocks"]] == ["Page two"]

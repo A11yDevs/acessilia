@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from assembly_support import delivered_payload
 
 from acessilia_core.manifest.models import (
     ExtractorRun,
@@ -16,7 +17,6 @@ from acessilia_core.manifest.models import (
     ProcessingManifest,
     SourceDocument,
 )
-from acessilia_core.pipeline.payload import build_pddl_structured_payload
 from docstruct.export.html import document_to_html
 from docstruct.export.markdown import document_to_markdown
 from docstruct.export.pandoc_ast import build_pandoc_ast
@@ -75,7 +75,7 @@ def _page(elements: list[ManifestElement]) -> dict[str, Any]:
             element_types={},
         ),
     )
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/lists.pdf"),
         manifest=manifest,
         plan=_sample_plan(),

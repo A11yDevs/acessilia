@@ -68,7 +68,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxTimeout,
     ToolboxUploadTooLarge,
 )
-from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired, automatic_recovery
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 from backend.agents.state_manager import TaskCancelledError, state_manager, trim_stage
 from backend.api.export_plan import (
     AUDIO_STEP,
@@ -836,27 +836,27 @@ class JobExecutor:
         return status_callback
 
     async def _process_document(self, job: ApiJob, **run: Any) -> dict[str, Any]:
-        """The document's processing, the only part of a job under its recovery mode.
+        """The document's processing; its pipeline is the only part under recovery.
 
-        A resumed job admits no new execution here. Its delivery is outside: it
-        starts again from the finished document, and each of its calls has the
-        journaled identity of the attempt before (ADR-0020).
+        A resumed job admits no new execution in the pipeline. The delivery
+        begins with the document's assembly: it starts again from the finished
+        run, and each of its calls has the journaled identity of the attempt
+        before (ADR-0020).
         """
         from backend.service import process
 
-        with automatic_recovery(job.recovery):
-            document = await process(
-                job.file_path,
-                mode=job.mode,
-                custom_prompt=job.custom_prompt,
-                thinking_mode=job.thinking_mode,
-                task_id=job.task_id,
-                display_filename=job.filename,
-                commitment_scope=job.commitment_scope,
-                **run,
-            )
-        self._delivering.add(job.task_id)
-        return document
+        return await process(
+            job.file_path,
+            mode=job.mode,
+            custom_prompt=job.custom_prompt,
+            thinking_mode=job.thinking_mode,
+            task_id=job.task_id,
+            display_filename=job.filename,
+            commitment_scope=job.commitment_scope,
+            recovery=job.recovery,
+            on_executed=lambda: self._delivering.add(job.task_id),
+            **run,
+        )
 
     @_journaled_delivery
     async def run(self, job: ApiJob) -> JobOutcome:

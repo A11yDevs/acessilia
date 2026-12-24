@@ -52,6 +52,7 @@ from acessilia_core.pipeline.checkpointing import (
     restored_admission_deferred_ids,
     resumed_manifest,
 )
+from acessilia_core.pipeline.delivery import ExecutedRun
 from acessilia_core.pipeline.document_obligations import reconcile_document_steps
 from acessilia_core.pipeline.enrichment.pictures import (
     _prepare_pictures,
@@ -69,7 +70,7 @@ from acessilia_core.pipeline.obligations import (
     planning_signature,
     replan_roots,
 )
-from acessilia_core.pipeline.payload import build_pddl_structured_payload
+from acessilia_core.pipeline.payload import build_run_payload
 from acessilia_core.pipeline.planning_state import PlanningState, refresh_availability
 from acessilia_core.pipeline.preflight import (
     _check_page_limit,
@@ -296,16 +297,18 @@ class PddlAccessibilityOrchestrator:
         tmpdir: Path,
         status_callback: Callable[[str], Coroutine[Any, Any, None]] | None = None,
         mode: str | None = None,
-        structured_output: bool = False,
         custom_prompt: str | None = None,
         thinking_mode: bool = False,
         *,
         config: CoreConfig,
         model_calls: ModelCallRunner,
         ports: RunPorts,
-    ) -> str | dict[str, Any]:
-        """Run the pipeline on one document with the run's ``config``,
+    ) -> ExecutedRun:
+        """Run the plan on one document with the run's ``config``,
         ``model_calls`` and ``ports``.
+
+        The result is the final manifest and what the run says of itself; the
+        document is assembled from it by :mod:`acessilia_core.pipeline.delivery`.
 
         All are required (ADR-0016 steps 3 and 4, ADR-0021): nothing in a run
         falls back to the settings, the service's executor or its state, and
@@ -317,7 +320,6 @@ class PddlAccessibilityOrchestrator:
                 tmpdir,
                 status_callback,
                 mode,
-                structured_output,
                 custom_prompt,
                 thinking_mode,
                 config=config,
@@ -330,13 +332,12 @@ class PddlAccessibilityOrchestrator:
         tmpdir: Path,
         status_callback: Callable[[str], Coroutine[Any, Any, None]] | None,
         mode: str | None,
-        structured_output: bool,
         custom_prompt: str | None,
         thinking_mode: bool,
         *,
         config: CoreConfig,
         ports: RunPorts,
-    ) -> str | dict[str, Any]:
+    ) -> ExecutedRun:
         if custom_prompt or thinking_mode:
             raise ValueError("Custom instructions and thinking mode are unavailable for this pipeline")
 
@@ -403,7 +404,7 @@ class PddlAccessibilityOrchestrator:
         causal_formulas = await causal_runtime.profile_stage(self.planning_profile, manifest, ctx, fast_downward=self.fast_downward, dry_run=self.execute_dry_run, plan_catalog_revision=availability.catalog_revision)
         self._check_unsatisfied(manifest, execution_report)
 
-        payload = build_pddl_structured_payload(
+        payload = build_run_payload(
             file_path=file_path,
             manifest=manifest,
             plan=plan,
@@ -414,9 +415,7 @@ class PddlAccessibilityOrchestrator:
             causal_formulas=causal_formulas,
         )
 
-        if structured_output:
-            return payload
-        return payload["text"]
+        return ExecutedRun(manifest=manifest, payload=payload)
 
     async def _load_or_inspect_media(self, ctx: _RunContext) -> tuple[dict[str, Any] | None, dict[str, Any]]:
         """The inspection and configuration; the manifest keeps only the derived facts (#847)."""

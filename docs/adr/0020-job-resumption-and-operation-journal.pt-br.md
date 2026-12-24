@@ -262,6 +262,25 @@ O que a exceção não relaxa:
   todas, e um job do piloto de compromissos lógicos também, termine como terminar, até a
   limpeza periódica.
 
+*Nota de 2026-12-24 (AEP-0002, tarefa 12B): a entrega começa pela montagem.*
+As páginas e o documento canônico são montados por
+`document.canonical.prepare@1`, depois do plano e antes das exportações. O modo
+de recuperação passa a cobrir o pipeline (`execute()`) e termina com ele, e a
+montagem é a primeira fase da entrega, com as mesmas razões, o mesmo journal e
+os mesmos limites:
+
+- a entrada dela é a execução terminada, cujo checkpoint está salvo, ou um
+  resultado do cache; o plano, os efeitos dele e a aceitação do piloto já
+  acabaram, e a montagem não reabre nenhum deles;
+- `document.canonical.prepare`, `math.convert` e `math.verbalize`, as três
+  capacidades que ela chama, são idempotentes, e nenhum modelo é chamado;
+- um job retomado durante o plano continua sem admitir execução nova, e uma
+  recusa ali continua suspendendo o job.
+
+Antes, essa fase rodava dentro do modo de recuperação: um job reiniciado depois
+do plano suspendia sempre que faltasse uma conversão a uma fórmula. Agora ele
+termina, o que `tests/test_assembly_in_recovery.py` verifica.
+
 ## Consequências
 
 <!-- ADR-0041-PROPOSAL C14 -->

@@ -15,6 +15,13 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
   na próxima versão principal. `formula_document` e `judge_document` saem do
   `acessilia_sdk.cli`. Os clientes atômicos não mudam, e "Comandos
   descontinuados", no README, liga cada nome removido às chamadas dele.
+- **Adicionado** `ToolboxCanonicalPrepareClient`, para
+  `document.canonical.prepare@1` (AEP-0002, tarefa 12B): envia elementos aceitos,
+  páginas montadas antes ou texto puro, e recusa uma resposta de outra
+  capacidade, provider ou contrato, ou cuja origem ou cujos digests não conferem.
+  As versões de runtime ficam no envelope para quem chama aceitar.
+  `toolbox_canonical_prepare_provider` usa `docstruct-canonical` por padrão, e
+  `toolbox_canonical_prepare_timeout_seconds`, 60.
 - **Adicionado** `ToolboxCanonicalExportClient` para `document.export.canonical@1`
   (AEP-0002, tarefa 12A-2): envia um documento canônico com o perfil que o
   chamador autoriza, recusa a resposta de outra capacidade ou provider, ou que não

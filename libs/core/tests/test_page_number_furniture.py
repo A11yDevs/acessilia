@@ -7,11 +7,10 @@ centered in the bottom margin.
 
 from __future__ import annotations
 
+from assembly_support import assembled_pages
 from pddl_support import build_element, build_manifest
 
 from acessilia_core.manifest.models import BoundingBox, Provenance
-from acessilia_core.pipeline import payload as pipeline_payload
-from acessilia_core.pipeline.payload import _manifest_pages_to_payload
 
 WIDTH, HEIGHT = 612.0, 792.0
 #: Bottom margin, where case 036 prints its page numbers.
@@ -46,7 +45,7 @@ def _placed(
 def _delivered_texts(*elements):
     manifest = build_manifest(list(elements), [])
     manifest.pages[0].width, manifest.pages[0].height = WIDTH, HEIGHT
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     return [
         block.get("text") or (block.get("items") or [None])[0] or block.get("rows")
         for block in page["blocks"]
@@ -186,27 +185,3 @@ def test_marked_furniture_word_of_roman_letters_is_kept():
 def test_lowercase_roman_number_in_the_margin_is_left_out():
     number = _placed("element-number", "paragraph", "iv", FOOTER_BOX, reading_order=2)
     assert _delivered_texts(BODY, number) == ["Body text."]
-
-
-def test_only_bare_numbers_have_their_box_looked_up(monkeypatch):
-    """Review of #445: finding a box searches the pages, so prose is filtered
-    by its text first, as before the move."""
-    # _page_number_ids looks the box up through the payload module's name.
-    looked_up: list[str] = []
-    original = pipeline_payload._element_bbox
-
-    def counting(element, manifest):
-        looked_up.append(element.id)
-        return original(element, manifest)
-
-    monkeypatch.setattr(pipeline_payload, "_element_bbox", counting)
-    prose = [
-        _placed(f"element-prose-{i}", "paragraph", f"Sentence {i}.", BODY_BOX, reading_order=i)
-        for i in range(1, 6)
-    ]
-    number = _placed("element-number", "paragraph", "7", FOOTER_BOX, reading_order=6)
-    manifest = build_manifest([*prose, number], [])
-    manifest.pages[0].width, manifest.pages[0].height = WIDTH, HEIGHT
-
-    assert pipeline_payload._page_number_ids(manifest) == {"element-number"}
-    assert looked_up == ["element-number"]

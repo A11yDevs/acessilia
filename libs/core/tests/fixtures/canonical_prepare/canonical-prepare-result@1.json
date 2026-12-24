@@ -1,0 +1,1113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:a11y-devs:schema:canonical-prepare-result:1.0.0",
+  "type": "object",
+  "$defs": {
+    "AssembledPage": {
+      "additionalProperties": false,
+      "properties": {
+        "page_number": {
+          "minimum": 1,
+          "title": "Page Number",
+          "type": "integer"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "blocks": {
+          "items": {
+            "$ref": "#/$defs/PageBlock"
+          },
+          "maxItems": 20000,
+          "title": "Blocks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "page_number",
+        "text",
+        "blocks"
+      ],
+      "title": "AssembledPage",
+      "type": "object"
+    },
+    "BlockBox": {
+      "additionalProperties": false,
+      "properties": {
+        "left": {
+          "title": "Left",
+          "type": "number"
+        },
+        "top": {
+          "title": "Top",
+          "type": "number"
+        },
+        "right": {
+          "title": "Right",
+          "type": "number"
+        },
+        "bottom": {
+          "title": "Bottom",
+          "type": "number"
+        }
+      },
+      "required": [
+        "left",
+        "top",
+        "right",
+        "bottom"
+      ],
+      "title": "BlockBox",
+      "type": "object"
+    },
+    "BlockMetadata": {
+      "additionalProperties": false,
+      "description": "What a block carries: the received keys and the ones the composition writes.",
+      "properties": {
+        "artifact_nature": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Artifact Nature"
+        },
+        "content_layer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Layer"
+        },
+        "content_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Type"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        },
+        "slide_role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slide Role"
+        },
+        "injected_picture": {
+          "default": false,
+          "title": "Injected Picture",
+          "type": "boolean"
+        },
+        "figure_labels": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Figure Labels",
+          "type": "array"
+        },
+        "replaced_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Replaced Text"
+        },
+        "surrounding_text": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Surrounding Text",
+          "type": "array"
+        },
+        "visual_text_ownership": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextOwnershipRecord"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "vision_description_complete": {
+          "default": false,
+          "title": "Vision Description Complete",
+          "type": "boolean"
+        },
+        "vision_elements": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Vision Elements",
+          "type": "array"
+        },
+        "vision_failure_reason": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vision Failure Reason"
+        },
+        "vision_institutional_logo": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vision Institutional Logo"
+        },
+        "enumerated": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Enumerated"
+        },
+        "marker": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Marker"
+        },
+        "callout_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Callout Id"
+        },
+        "callout_role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Callout Role"
+        },
+        "callout_title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Callout Title"
+        },
+        "callout_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Callout Type"
+        },
+        "original_heading_level": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Original Heading Level"
+        },
+        "table_ast": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutputTableAst"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "equation_number": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Equation Number"
+        },
+        "mathml": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mathml"
+        },
+        "verbalization": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Verbalization"
+        },
+        "inline_math": {
+          "items": {
+            "$ref": "#/$defs/InlineMathEntry"
+          },
+          "title": "Inline Math",
+          "type": "array"
+        },
+        "blank_page": {
+          "default": false,
+          "title": "Blank Page",
+          "type": "boolean"
+        },
+        "unstructured_page": {
+          "default": false,
+          "title": "Unstructured Page",
+          "type": "boolean"
+        },
+        "manifest_element_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Manifest Element Id"
+        },
+        "raw_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Raw Label"
+        },
+        "source_ref": {
+          "anyOf": [
+            {
+              "pattern": "^#?/(?:body|furniture|(?:texts|groups|pictures|tables|key_value_items|form_items|field_regions|field_items|tracks|elements|teleocr)/[0-9]{1,9})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Ref"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Id"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "letterhead_members": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Letterhead Members",
+          "type": "array"
+        },
+        "kept_from_undescribed_picture": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kept From Undescribed Picture"
+        },
+        "inline_math_promoted": {
+          "default": false,
+          "title": "Inline Math Promoted",
+          "type": "boolean"
+        }
+      },
+      "title": "BlockMetadata",
+      "type": "object"
+    },
+    "CellMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "column_index": {
+          "maximum": 999,
+          "minimum": 0,
+          "title": "Column Index",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "column_index"
+      ],
+      "title": "CellMetadata",
+      "type": "object"
+    },
+    "InlineMathEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        },
+        "latex": {
+          "title": "Latex",
+          "type": "string"
+        },
+        "mathml": {
+          "title": "Mathml",
+          "type": "string"
+        },
+        "speech": {
+          "title": "Speech",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "latex"
+      ],
+      "title": "InlineMathEntry",
+      "type": "object"
+    },
+    "MathExpression": {
+      "additionalProperties": false,
+      "description": "One displayed formula, or one inline span counted once per document.",
+      "properties": {
+        "display": {
+          "title": "Display",
+          "type": "boolean"
+        },
+        "block_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Block Id",
+          "type": "string"
+        },
+        "latex": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Latex"
+        },
+        "missing": {
+          "items": {
+            "enum": [
+              "mathml",
+              "speech"
+            ],
+            "type": "string"
+          },
+          "title": "Missing",
+          "type": "array"
+        }
+      },
+      "required": [
+        "display",
+        "block_id",
+        "latex",
+        "missing"
+      ],
+      "title": "MathExpression",
+      "type": "object"
+    },
+    "MathFacts": {
+      "additionalProperties": false,
+      "properties": {
+        "variables": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Variables",
+          "type": "array"
+        },
+        "expressions": {
+          "items": {
+            "$ref": "#/$defs/MathExpression"
+          },
+          "title": "Expressions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "variables",
+        "expressions"
+      ],
+      "title": "MathFacts",
+      "type": "object"
+    },
+    "MergedList": {
+      "additionalProperties": false,
+      "description": "A list block made of several items; it keeps the first item's identity.",
+      "properties": {
+        "block_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Block Id",
+          "type": "string"
+        },
+        "element_ids": {
+          "items": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 2,
+          "title": "Element Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "block_id",
+        "element_ids"
+      ],
+      "title": "MergedList",
+      "type": "object"
+    },
+    "OmittedElement": {
+      "additionalProperties": false,
+      "description": "An element that has no block of its own.",
+      "properties": {
+        "element_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Element Id",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "blank_page",
+            "uninspected_page",
+            "negation_overlay",
+            "page_number",
+            "letterhead_member",
+            "scene_text",
+            "empty_list_item",
+            "consumed_by_list",
+            "not_on_a_page"
+          ],
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "element_id",
+        "reason"
+      ],
+      "title": "OmittedElement",
+      "type": "object"
+    },
+    "OutputCell": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "header": {
+          "title": "Header",
+          "type": "boolean"
+        },
+        "scope": {
+          "enum": [
+            "none",
+            "row",
+            "col",
+            "rowgroup",
+            "colgroup"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "rowspan": {
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Rowspan",
+          "type": "integer"
+        },
+        "colspan": {
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Colspan",
+          "type": "integer"
+        },
+        "metadata": {
+          "$ref": "#/$defs/CellMetadata",
+          "title": "Metadata"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "OutputCell",
+      "type": "object"
+    },
+    "OutputMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "warnings"
+      ],
+      "title": "OutputMetadata",
+      "type": "object"
+    },
+    "OutputRow": {
+      "additionalProperties": false,
+      "properties": {
+        "cells": {
+          "items": {
+            "$ref": "#/$defs/OutputCell"
+          },
+          "title": "Cells",
+          "type": "array"
+        }
+      },
+      "required": [
+        "cells"
+      ],
+      "title": "OutputRow",
+      "type": "object"
+    },
+    "OutputTableAst": {
+      "additionalProperties": false,
+      "properties": {
+        "caption": {
+          "title": "Caption",
+          "type": "string"
+        },
+        "header": {
+          "items": {
+            "$ref": "#/$defs/OutputRow"
+          },
+          "title": "Header",
+          "type": "array"
+        },
+        "body": {
+          "items": {
+            "$ref": "#/$defs/OutputRow"
+          },
+          "minItems": 1,
+          "title": "Body",
+          "type": "array"
+        },
+        "footer": {
+          "items": {
+            "$ref": "#/$defs/OutputRow"
+          },
+          "title": "Footer",
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/OutputMetadata",
+          "title": "Metadata"
+        }
+      },
+      "required": [
+        "body"
+      ],
+      "title": "OutputTableAst",
+      "type": "object"
+    },
+    "PageBlock": {
+      "additionalProperties": false,
+      "description": "A block of an assembled page, before the canonical document is built.",
+      "properties": {
+        "id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "heading",
+            "paragraph",
+            "list",
+            "table",
+            "image",
+            "code",
+            "math",
+            "note",
+            "warning"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "source_location": {
+          "$ref": "#/$defs/SourceLocation"
+        },
+        "metadata": {
+          "$ref": "#/$defs/BlockMetadata"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "level": {
+          "minimum": 1,
+          "title": "Level",
+          "type": "integer"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "alt_text": {
+          "title": "Alt Text",
+          "type": "string"
+        },
+        "ordered": {
+          "title": "Ordered",
+          "type": "boolean"
+        },
+        "start": {
+          "title": "Start",
+          "type": "integer"
+        },
+        "numbering": {
+          "title": "Numbering",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Rows",
+          "type": "array"
+        },
+        "table_ast": {
+          "$ref": "#/$defs/OutputTableAst",
+          "title": "Table Ast"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "source_location",
+        "metadata"
+      ],
+      "title": "PageBlock",
+      "type": "object"
+    },
+    "PrepareBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "request_fingerprint": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Request Fingerprint",
+          "type": "string"
+        },
+        "input_digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Input Digest",
+          "type": "string"
+        },
+        "result_digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Result Digest",
+          "type": "string"
+        },
+        "versions": {
+          "$ref": "#/$defs/PrepareVersions"
+        }
+      },
+      "required": [
+        "request_fingerprint",
+        "input_digest",
+        "result_digest",
+        "versions"
+      ],
+      "title": "PrepareBinding",
+      "type": "object"
+    },
+    "PrepareCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "page_count": {
+          "minimum": 0,
+          "title": "Page Count",
+          "type": "integer"
+        },
+        "block_count": {
+          "minimum": 0,
+          "title": "Block Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "page_count",
+        "block_count"
+      ],
+      "title": "PrepareCounts",
+      "type": "object"
+    },
+    "PrepareSource": {
+      "additionalProperties": false,
+      "properties": {
+        "document_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Document Id",
+          "type": "string"
+        },
+        "revision": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Revision",
+          "type": "string"
+        },
+        "digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Digest",
+          "type": "string"
+        }
+      },
+      "required": [
+        "document_id",
+        "revision",
+        "digest"
+      ],
+      "title": "PrepareSource",
+      "type": "object"
+    },
+    "PrepareVersions": {
+      "additionalProperties": false,
+      "properties": {
+        "composition": {
+          "title": "Composition",
+          "type": "string"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "docstruct": {
+          "title": "Docstruct",
+          "type": "string"
+        }
+      },
+      "required": [
+        "composition",
+        "provider",
+        "docstruct"
+      ],
+      "title": "PrepareVersions",
+      "type": "object"
+    },
+    "RecordedConversionFact": {
+      "additionalProperties": false,
+      "properties": {
+        "element_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Element Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "mathml",
+            "speech"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "affected": {
+          "title": "Affected",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "element_id",
+        "kind",
+        "affected"
+      ],
+      "title": "RecordedConversionFact",
+      "type": "object"
+    },
+    "SourceLocation": {
+      "additionalProperties": false,
+      "properties": {
+        "page_number": {
+          "minimum": 1,
+          "title": "Page Number",
+          "type": "integer"
+        },
+        "bbox": {
+          "$ref": "#/$defs/BlockBox",
+          "title": "Bbox"
+        }
+      },
+      "title": "SourceLocation",
+      "type": "object"
+    },
+    "TextOwnershipRecord": {
+      "additionalProperties": false,
+      "description": "Who owns a text read off an image, as ``document.visual.context@1`` decided.",
+      "properties": {
+        "role": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "title": "Role",
+          "type": "string"
+        },
+        "owner_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owner Id"
+        },
+        "confidence": {
+          "default": 1.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]{0,63}$",
+              "type": "string"
+            },
+            {
+              "const": "",
+              "type": "string"
+            }
+          ],
+          "default": "",
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "role"
+      ],
+      "title": "TextOwnershipRecord",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "const": "canonical-prepare@1",
+      "title": "Contract",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/PrepareSource"
+    },
+    "document": {
+      "additionalProperties": true,
+      "title": "Document",
+      "type": "object"
+    },
+    "pages": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/AssembledPage"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Pages"
+    },
+    "math": {
+      "$ref": "#/$defs/MathFacts"
+    },
+    "recorded_conversions": {
+      "items": {
+        "$ref": "#/$defs/RecordedConversionFact"
+      },
+      "title": "Recorded Conversions",
+      "type": "array"
+    },
+    "omitted": {
+      "items": {
+        "$ref": "#/$defs/OmittedElement"
+      },
+      "title": "Omitted",
+      "type": "array"
+    },
+    "merged_lists": {
+      "items": {
+        "$ref": "#/$defs/MergedList"
+      },
+      "title": "Merged Lists",
+      "type": "array"
+    },
+    "minimal_section": {
+      "title": "Minimal Section",
+      "type": "boolean"
+    },
+    "counts": {
+      "$ref": "#/$defs/PrepareCounts"
+    },
+    "binding": {
+      "$ref": "#/$defs/PrepareBinding"
+    }
+  },
+  "required": [
+    "contract",
+    "source",
+    "document",
+    "pages",
+    "math",
+    "recorded_conversions",
+    "omitted",
+    "merged_lists",
+    "minimal_section",
+    "counts",
+    "binding"
+  ],
+  "title": "CanonicalPrepareResult"
+}

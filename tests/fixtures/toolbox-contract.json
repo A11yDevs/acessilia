@@ -472,6 +472,34 @@
       }
     },
     {
+      "id": "document.canonical.prepare",
+      "version": 1,
+      "providers": [
+        "docstruct-canonical"
+      ],
+      "input": {
+        "schema": "artifact/canonical-prepare-request@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/canonical-prepare-result@1",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 30,
+        "pre_cache_validation": true
+      }
+    },
+    {
       "id": "document.export.canonical",
       "version": 1,
       "providers": [
@@ -1598,6 +1626,12 @@
       ]
     },
     {
+      "id": "docstruct-canonical",
+      "capabilities": [
+        "document.canonical.prepare"
+      ]
+    },
+    {
       "id": "docstruct-export",
       "capabilities": [
         "document.export.canonical"
@@ -1888,6 +1922,18 @@
       "ref": "artifact/canonical-export-result@1",
       "status": "published",
       "file": "schemas/canonical-export-result@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/canonical-prepare-request@1",
+      "status": "published",
+      "file": "schemas/canonical-prepare-request@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/canonical-prepare-result@1",
+      "status": "published",
+      "file": "schemas/canonical-prepare-result@1.json",
       "note": null
     },
     {

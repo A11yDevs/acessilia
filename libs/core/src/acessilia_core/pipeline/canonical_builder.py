@@ -48,7 +48,7 @@ def verbalize_inline_latex(latex: str, toolbox: ToolboxConfig) -> str:
     return toolbox_verbalize_latex(latex, toolbox=toolbox).strip()
 
 
-class _ToolboxMathEnricher(MathEnricher):
+class ToolboxMathEnricher(MathEnricher):
     """Backend enricher: MathML and speech from the Toolbox capabilities.
 
     Opts into ``handles_wire_preparation = True`` (#1128): ``math.convert@2``
@@ -74,6 +74,8 @@ class _ToolboxMathEnricher(MathEnricher):
         self.toolbox = toolbox
         self.unavailable: dict[str, str] = {}
         self.rejected: dict[str, int] = {}
+        #: One call per formula, however often the document repeats it.
+        self._answers: dict[tuple[Any, str], str] = {}
 
     def normalize(self, latex: str) -> str:
         return normalize_latex(latex)
@@ -93,7 +95,9 @@ class _ToolboxMathEnricher(MathEnricher):
         if not latex or capability in self.unavailable:
             return ""
         try:
-            result = function(latex, self.toolbox)
+            result = self._answers.get((function, latex))
+            if result is None:
+                result = self._answers[function, latex] = function(latex, self.toolbox)
         except MathCapabilityUnavailable as exc:
             logger.warning(
                 "{} unavailable; formulas keep their LaTeX ({})", exc.capability, exc
@@ -142,13 +146,13 @@ def build_canonical_document(
     if "math_enricher" not in kwargs:
         if toolbox is None:
             raise TypeError("building a canonical document needs the run's ToolboxConfig")
-        kwargs["math_enricher"] = _ToolboxMathEnricher(toolbox)
+        kwargs["math_enricher"] = ToolboxMathEnricher(toolbox)
     enricher = kwargs["math_enricher"]
     kwargs.setdefault("id_factory", _backend_id_factory)
     document = _lib_build(*args, **kwargs)
     document["source"].pop("path", None)
     # A caller-supplied enricher owns its warnings; only ours reports them here.
-    if isinstance(enricher, _ToolboxMathEnricher):
+    if isinstance(enricher, ToolboxMathEnricher):
         if warnings := enricher.warnings():
             document.setdefault("technical_warnings", []).extend(warnings)
     return document
@@ -167,4 +171,4 @@ def _enrich_math_blocks(sections: list[dict[str, Any]], toolbox: ToolboxConfig) 
     """
     from docstruct.canonical import _enrich_math_blocks as _lib_enrich
 
-    _lib_enrich(sections, _ToolboxMathEnricher(toolbox))
+    _lib_enrich(sections, ToolboxMathEnricher(toolbox))

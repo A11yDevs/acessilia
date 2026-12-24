@@ -354,7 +354,7 @@ def test_marking_leaves_the_conversion_to_the_payload_projection(recorder) -> No
     """ADR-0036: the handler never drops a conversion. The payload projection
     compares the delivered context with each result's provenance and drops
     only the one the final variables change."""
-    from acessilia_core.pipeline.payload import build_pddl_structured_payload
+    from assembly_support import delivered_payload
 
     manifest = _manifest()
     paragraph = _by_id(manifest, "p1")
@@ -374,7 +374,7 @@ def test_marking_leaves_the_conversion_to_the_payload_projection(recorder) -> No
     assert formula.metadata["mathml"] == "<math/>"
     assert formula.metadata["verbalization"] == "h doze"
 
-    build_pddl_structured_payload(
+    delivered_payload(
         file_path=Path("/tmp/doc.pdf"),
         manifest=manifest,
         plan=SimpleNamespace(plan_id="p", planner="internal", expected_total_cost=0),

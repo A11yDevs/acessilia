@@ -26,28 +26,25 @@ digest of what it produced, so the invalidation can tell apart:
 
 The policy is still a projection of the final manifest (ADR-0036): the
 ``verbalize-formula`` obligation stays satisfied, and the canonical build
-recomputes the dropped results with the final variables. The payload boundary
-uses :func:`project_payload_conversions`, which reads the variables from the
-same payload the canonical build reads.
+computes the dropped results again with the final variables. Those are the ones
+the Toolbox reads while it assembles the document, so it also answers which of
+the conversions in :func:`recorded_conversions` they change; the core drops them
+(:func:`drop_conversions`).
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable
 from typing import Any
 from xml.etree import ElementTree
 
 from acessilia_core.manifest.derived import (
     FORMULA_CONVERSION_CONTEXT,
-    FORMULA_CONVERSION_KEYS,
     content_revision,
     record_derived,
 )
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
-from acessilia_core.pipeline.elements import _element_to_block, _text_kept_by_picture
-from docstruct.canonical import payload_math_variables
 from docstruct.text.implicit_products import (
     implicit_product_variables,
     mark_implicit_products,
@@ -55,29 +52,57 @@ from docstruct.text.implicit_products import (
 from docstruct.text.math_spans import block_prose, inline_math_sources
 
 
+def _is_callout(element: ManifestElement) -> bool:
+    """Whether the assembly writes ``element`` as a note, whatever its own type."""
+    return (
+        bool(element.metadata.get("callout_id"))
+        and str(element.metadata.get("callout_role", "")).lower() != "title"
+        and element.metadata.get("slide_role") not in {"slide_heading", "deck_title"}
+    )
+
+
+def _variable_sources(element: ManifestElement) -> list[str]:
+    """The LaTeX of ``element`` that can show a letter used as a variable."""
+    text = element.text or ""
+    callout = _is_callout(element)
+    if element.type == "formula" and not callout:
+        return [text]
+    if element.type == "code":
+        return []
+    if element.type == "table" and not callout:
+        ast = element.metadata.get("table_ast")
+        texts = block_prose({"type": "table", "table_ast": ast}) if isinstance(ast, dict) else []
+        texts = texts or [text]
+    elif element.type == "picture":
+        texts = [*([text] if callout else []), *_undescribed_picture_text(element)]
+    else:
+        texts = [text]
+    return [source for item in texts for source in inline_math_sources(item)]
+
+
+def _undescribed_picture_text(element: ManifestElement) -> list[str]:
+    """The slide text a picture took, which returns to the page when nothing describes it."""
+    if element.metadata.get("vision_description_complete") and (element.text or "").strip():
+        return []
+    replaced = element.metadata.get("replaced_text")
+    if isinstance(replaced, str) and replaced.strip():
+        return replaced.splitlines()
+    return list(element.metadata.get("figure_labels") or [])
+
+
 def document_variables(manifest: ProcessingManifest) -> frozenset[str]:
     """The letters the document uses as variables, from all its formulas.
 
     Read from every formula element and every inline span of the manifest, so
-    the handlers mark products consistently during the plan. The canonical
-    build reads the delivered payload instead (``payload_math_variables`` in
-    :func:`project_payload_conversions`), which drops content the manifest
-    keeps (scene text, for example); the two contexts can differ, and the
-    causal pilot must settle which one it plans against before it is wired
-    (#1012).
+    the handlers mark products consistently during the plan. The delivered
+    document's variables come from its assembly instead, which drops content
+    the manifest keeps (scene text, for example); the two contexts can differ,
+    and the causal pilot must settle which one it plans against before it is
+    wired (#1012).
     """
-    sources: list[str] = []
-    for element in manifest.elements:
-        blocks = [
-            _element_to_block(item)
-            for item in [element, *_text_kept_by_picture(element)]
-        ]
-        for block in blocks:
-            if block.get("type") == "math":
-                sources.append(str(block.get("text") or ""))
-            for text in block_prose(block):
-                sources.extend(inline_math_sources(text))
-    return implicit_product_variables(sources)
+    return implicit_product_variables(
+        [source for element in manifest.elements for source in _variable_sources(element)]
+    )
 
 
 def marked_latex(element: ManifestElement, variables: frozenset[str]) -> str:
@@ -287,77 +312,46 @@ def _provenance_holds(element: ManifestElement, entry: dict[str, Any], *, strict
     return not strict or (isinstance(names, list) and all(isinstance(item, str) for item in names))
 
 
-def invalidate_affected_conversions(
-    manifest: ProcessingManifest,
-    *,
-    variables: frozenset[str] | None = None,
-) -> bool:
-    """Drop the formula conversions the new variables change (#871).
+#: The name ``document.canonical.prepare`` gives each recorded conversion.
+_CONVERSION_KINDS = {"mathml": "mathml", "verbalization": "speech"}
 
-    For each formula-produced ``mathml`` or ``verbalization``, compare the
-    marked LaTeX under the variables it used with the marked LaTeX under the
-    document's current variables. When they are the same, the conversion is
-    kept; when they differ, the result is dropped only if it is still the one
-    this core wrote (the digest matches). A result without provenance, or with
-    a digest that no longer matches, is preserved: its origin is unknown (the
-    extractor or a legacy checkpoint) or it was corrected outside the plan,
-    and the document's variables are not evidence against it.
 
-    ``variables`` is the context of the projection being delivered. It defaults
-    to the manifest's own variables; the payload boundary passes the variables
-    the canonical build reads from the payload (``project_payload_conversions``).
-    Returns whether any result was dropped.
+def recorded_conversions(manifest: ProcessingManifest) -> list[dict[str, Any]]:
+    """The conversions this core made and may have to redo, with their variables.
+
+    The Toolbox answers whether the document's final variables change the LaTeX
+    each was made from. One without provenance, corrected since, or recorded
+    without its variables is kept whatever the variables, so it is not asked about.
     """
-    if not getattr(manifest, "elements", None):
-        # The payload tests build a partial manifest for an unrelated branch.
-        return False
-    if variables is None:
-        variables = document_variables(manifest)
-    dropped = False
+    found: list[dict[str, Any]] = []
     for element in manifest.elements:
-        if element.type != "formula" or not (element.text or "").strip():
-            continue
         context = element.metadata.get(FORMULA_CONVERSION_CONTEXT)
-        if not isinstance(context, dict):
+        if element.type != "formula" or not (element.text or "").strip() or not isinstance(context, dict):
             continue
-        marked: dict[frozenset[str], str] = {}
-        for key in FORMULA_CONVERSION_KEYS:
-            if key not in element.metadata:
-                context.pop(key, None)
-                continue
-            if not _still_this_core(context, key, element.metadata[key]):
-                # Corrected outside this core (or a legacy value): keep it,
-                # and forget the provenance that would claim it as ours.
-                context.pop(key, None)
-                continue
-            old = _recorded_variables(context, key)
-            if not _affected_by(element, old, variables, marked):
-                continue
-            del element.metadata[key]
-            context.pop(key, None)
-            dropped = True
-        if not any(key in context for key in FORMULA_CONVERSION_KEYS):
-            element.metadata.pop(FORMULA_CONVERSION_CONTEXT, None)
-    return dropped
+        for key, kind in _CONVERSION_KINDS.items():
+            variables = _recorded_variables(context, key)
+            if variables is not None and _still_this_core(context, key, element.metadata.get(key)):
+                found.append({"element_id": element.id, "kind": kind, "variables": sorted(variables)})
+    return found
 
 
-def project_payload_conversions(
-    manifest: ProcessingManifest,
-    build_pages: Callable[[ProcessingManifest], list[dict[str, Any]]],
-) -> list[dict[str, Any]]:
-    """Project the pages with the final canonical math context (#871 review).
+def drop_conversions(manifest: ProcessingManifest, stale: set[tuple[str, str]]) -> None:
+    """Drop from ``manifest`` each ``(element id, kind)`` conversion and its provenance.
 
-    The variables are read from the built pages, not from the manifest alone:
-    the payload drops content the manifest still holds (scene text, for
-    example), and the canonical build reads the same pages. When a conversion
-    is dropped, the pages are built again so the delivered blocks no longer
-    carry its result.
+    A value corrected since this core wrote it stays, and only the provenance
+    that would claim it as the core's is forgotten.
     """
-    pages = build_pages(manifest)
-    variables = payload_math_variables({"pages": pages})
-    if not invalidate_affected_conversions(manifest, variables=variables):
-        return pages
-    return build_pages(manifest)
+    for element in manifest.elements:
+        context = element.metadata.get(FORMULA_CONVERSION_CONTEXT)
+        if element.type != "formula" or not isinstance(context, dict):
+            continue
+        for key, kind in _CONVERSION_KINDS.items():
+            if (element.id, kind) in stale:
+                element.metadata.pop(key, None)
+            if not _still_this_core(context, key, element.metadata.get(key)):
+                context.pop(key, None)
+        if not context.keys() & _CONVERSION_KINDS.keys():
+            element.metadata.pop(FORMULA_CONVERSION_CONTEXT, None)
 
 
 __all__ = [
@@ -366,8 +360,8 @@ __all__ = [
     "conversion_is_current",
     "is_mathml",
     "document_variables",
-    "invalidate_affected_conversions",
+    "drop_conversions",
     "marked_latex",
-    "project_payload_conversions",
     "record_conversion",
+    "recorded_conversions",
 ]

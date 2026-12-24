@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import pytest
 import unicode_repair_support
+from assembly_support import assembled_pages, delivered_payload, element_blocks
 from core_config_support import core_config
 from pddl_support import build_element, build_manifest, build_orchestrator
 
 from acessilia_core.manifest.builder import inspect_document_needs
 from acessilia_core.manifest.models import BoundingBox, Obligation, Provenance
-from acessilia_core.pipeline import payload as pipeline_payload
 from acessilia_core.pipeline.handlers import text as text_handlers
 from acessilia_core.pipeline.obligations import NON_CRITICAL_OBLIGATION_KINDS
 from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
@@ -424,9 +424,9 @@ class TestHandler:
             "host": "element-other-host",
         }
         assert "unicode_repair" not in slash.metadata
-        assert pipeline_payload._is_left_out_of_payload(slash)
+        assert element_blocks([slash]) == []
 
-        [page] = pipeline_payload._manifest_pages_to_payload(manifest)
+        [page] = assembled_pages(manifest)
         blocks_by_id = {block["id"]: block for block in page["blocks"]}
         assert "slash-non-target" not in blocks_by_id
         assert blocks_by_id["element-other-prose"]["text"] == SPACING_CALCULO
@@ -477,7 +477,7 @@ class TestDetectModeTechnicalWarning:
         manifest.observations = observations
         orchestrator = build_orchestrator()
         plan, _ = orchestrator._build_plan(manifest)
-        return pipeline_payload.build_pddl_structured_payload(
+        return delivered_payload(
             file_path=tmp_path / "legado.pdf", manifest=manifest, plan=plan,
             planner_backend="internal", execution_report=None, comparison=None,
         )
@@ -545,7 +545,7 @@ class TestNegationOverlays:
         assert "t = 2 e" in host.text and "t = 2 + h" in host.text
         assert host.metadata["negation_overlays"] == 1
         assert slash.metadata["negation_overlay"] == {"outcome": "composed", "host": "element-1"}
-        assert pipeline_payload._is_left_out_of_payload(slash)
+        assert element_blocks([slash]) == []
 
     def test_table_header_cell_is_composed(self):
         table = _placed("element-1", "table", (188, 430, 409, 286), metadata={"table_ast": {"body": [
@@ -567,7 +567,7 @@ class TestNegationOverlays:
 
         assert formula.text == r"h \neq 0"
         assert slash.metadata["negation_overlay"]["outcome"] == "host-is-latex"
-        assert pipeline_payload._is_left_out_of_payload(slash)
+        assert element_blocks([slash]) == []
 
     def test_an_ambiguous_slash_changes_nothing(self):
         host = _placed("element-1", "paragraph", (100, 112, 200, 100), text="a = b = c")
@@ -577,7 +577,7 @@ class TestNegationOverlays:
 
         assert host.text == "a = b = c"
         assert slash.metadata["negation_overlay"]["outcome"] == "ambiguous"
-        assert pipeline_payload._is_left_out_of_payload(slash)
+        assert element_blocks([slash]) == []
 
     def test_a_slash_outside_any_element_is_only_left_out(self):
         host = _placed("element-1", "paragraph", (100, 112, 200, 100), text="h = 0")
@@ -760,7 +760,7 @@ class TestNegationOverlayChain:
     def test_the_payload_delivers_the_negated_relation_without_the_slash(self):
         manifest, host, slash = self._composed()
 
-        [page] = pipeline_payload._manifest_pages_to_payload(manifest)
+        [page] = assembled_pages(manifest)
 
         assert [block["id"] for block in page["blocks"]] == ["element-1"]
         assert page["blocks"][0]["text"].startswith("para cada valor h ≠ 0,")
@@ -800,9 +800,9 @@ class TestNegationOverlayChain:
             "outcome": "composed",
             "host": "formula-1",
         }
-        assert pipeline_payload._is_left_out_of_payload(slash)
+        assert element_blocks([slash]) == []
 
-        [page] = pipeline_payload._manifest_pages_to_payload(manifest)
+        [page] = assembled_pages(manifest)
         assert [block["id"] for block in page["blocks"]] == ["element-1", "formula-1"]
         assert page["blocks"][1]["text"] == "h \u2260 0"
 
@@ -857,9 +857,9 @@ class TestNegationOverlayChain:
             "outcome": "composed",
             "host": "table-1",
         }
-        assert pipeline_payload._is_left_out_of_payload(slash)
+        assert element_blocks([slash]) == []
 
-        [page] = pipeline_payload._manifest_pages_to_payload(manifest)
+        [page] = assembled_pages(manifest)
         assert [block["id"] for block in page["blocks"]] == ["element-1", "table-1"]
         assert page["blocks"][1]["table_ast"]["body"][0]["cells"][0]["text"] == "h \u2260 0"
         assert page["blocks"][1]["rows"][0][0] == "h \u2260 0"

@@ -259,6 +259,25 @@ What the exception does not relax:
   cancellation and the sweep. An interrupted or cancelled job keeps all of them,
   and so does a job of the logical commitment pilot however it ends, until the sweep.
 
+*Note of 2026-12-24 (AEP-0002, task 12B): the delivery begins with the assembly.*
+The pages and the canonical document are assembled by
+`document.canonical.prepare@1`, after the plan and before the exports. The
+recovery mode now covers the pipeline (`execute()`) and ends with it, and the
+assembly is the first phase of the delivery, with the same reasons, the same
+journal and the same limits:
+
+- its input is the finished run, whose execution checkpoint is saved, or a
+  cached result; the plan, its effects and the pilot's acceptance are over, and
+  the assembly reopens none of them;
+- `document.canonical.prepare`, `math.convert` and `math.verbalize`, the three
+  capabilities it calls, are idempotent, and no model is called;
+- a job resumed during the plan still admits no new execution, and a refusal
+  there still suspends it.
+
+Before, this phase ran inside the recovery mode: a job restarted after its plan
+suspended whenever a formula still lacked a conversion. It now finishes, which
+`tests/test_assembly_in_recovery.py` checks.
+
 ## Consequences
 
 <!-- ADR-0041-PROPOSAL C14 -->

@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import assembled_pages
 from core_config_support import core_config, toolbox_config
 from pddl_support import build_element, build_manifest, build_orchestrator
 
@@ -23,10 +24,7 @@ from acessilia_core.export.messages import MSG_CANONICAL_SCHEMA_FAILED
 from acessilia_core.i18n import t
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.checkpointing import RunCheckpoints
-from acessilia_core.pipeline.formula_conversions import (
-    invalidate_affected_conversions,
-    record_conversion,
-)
+from acessilia_core.pipeline.formula_conversions import record_conversion
 from acessilia_core.pipeline.orchestrator import _RunContext
 from acessilia_core.planning.models import NominalPlan
 from acessilia_core.ports import PHASE_MANIFEST, PHASE_PLAN, RunPorts
@@ -169,7 +167,7 @@ def test_a_new_variable_invalidates_only_the_dependent_formula_not_satisfied_obl
     _converted(dependent)
     _converted(independent)
 
-    assert invalidate_affected_conversions(manifest) is True
+    assembled_pages(manifest)
 
     assert "mathml" not in dependent.metadata and "verbalization" not in dependent.metadata
     assert independent.metadata["mathml"] == "<math/>"
@@ -183,7 +181,7 @@ def test_invalidation_without_a_changed_input_drops_nothing():
         [],
     )
     _converted(manifest.elements[0])
-    assert invalidate_affected_conversions(manifest) is False
+    assembled_pages(manifest)
     assert manifest.elements[0].metadata["mathml"] == "<math/>"
 
 
@@ -247,11 +245,12 @@ def test_a_plan_without_a_review_step_never_calls_human_review():
 
 
 def _bootstrap_document():
+    from assembly_support import delivered_payload
+
     from acessilia_core.pipeline.canonical_builder import build_canonical_document
-    from acessilia_core.pipeline.payload import build_pddl_structured_payload
 
     manifest = build_manifest([build_element("p1", "paragraph", text="Texto inicial.")], [])
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/doc.pdf"), manifest=manifest,
         plan=SimpleNamespace(plan_id="p", planner="internal", expected_total_cost=0),
         planner_backend="internal",

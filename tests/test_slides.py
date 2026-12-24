@@ -10,6 +10,7 @@ import copy
 from datetime import UTC, datetime
 
 import pytest
+from assembly_support import delivered
 from structure_arrange_support import build_processing_manifest
 
 from acessilia_core.agents.model_calls import current_model_calls
@@ -426,7 +427,7 @@ async def test_media_inspection_decides_the_structure_before_extraction(
     monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", noop)
     monkeypatch.setattr(_table_method, "_enrich_table_structures", noop)
 
-    payload = await orchestrator.execute(source, tmp_path, structured_output=True, config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none())
+    payload = delivered(await orchestrator.execute(source, tmp_path, config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none())).payload
 
     assert calls == ["media.inspect", ("extract", True)]
     assert payload["canonical_metadata"]["pddl_media_inspection"] == {
@@ -575,8 +576,9 @@ def test_an_undescribed_picture_gives_its_labels_back_as_paragraphs(source):
     006.pdf v5 listed them as the picture's alt text ("Aquecedor para vaporizar
     a; amostra; ..."); they go back to the slide after the picture instead.
     """
-    from acessilia_core.pipeline.elements import MSG_UNDESCRIBED_PICTURE_ALT
-    from acessilia_core.pipeline.payload import _manifest_pages_to_payload
+    from assembly_support import assembled_pages
+
+    from acessilia_core.pipeline.assembly_messages import MSG_UNDESCRIBED_PICTURE_ALT
 
     manifest = _build_edited(
         source,
@@ -586,7 +588,7 @@ def test_an_undescribed_picture_gives_its_labels_back_as_paragraphs(source):
         ),
     )
 
-    [page] = [p for p in _manifest_pages_to_payload(manifest) if p["page_number"] == 2]
+    [page] = [p for p in assembled_pages(manifest) if p["page_number"] == 2]
     blocks = [(b["type"], b.get("alt_text") or b.get("text")) for b in page["blocks"]]
     image = blocks.index(("image", t(MSG_UNDESCRIBED_PICTURE_ALT)))
     assert blocks[image + 1 : image + 3] == [("paragraph", "1nm"), ("paragraph", "10nm")]
@@ -594,7 +596,7 @@ def test_an_undescribed_picture_gives_its_labels_back_as_paragraphs(source):
     [picture] = [e for e in manifest.elements if e.id == "e-6"]
     picture.text = "A scale from 1nm to 10nm."
     picture.metadata["vision_description_complete"] = True
-    [page] = [p for p in _manifest_pages_to_payload(manifest) if p["page_number"] == 2]
+    [page] = [p for p in assembled_pages(manifest) if p["page_number"] == 2]
     texts = [b.get("alt_text") or b.get("text") for b in page["blocks"]]
     assert "A scale from 1nm to 10nm." in texts and "1nm" not in texts
 
@@ -604,8 +606,9 @@ async def test_a_failed_description_gives_the_labels_back_past_the_extractor_alt
     source, monkeypatch
 ):
     """A failed vision call leaves the extractor's alt in place; it carries no labels."""
+    from assembly_support import assembled_pages
+
     from acessilia_core.pipeline.enrichment.pictures import _enrich_picture_descriptions
-    from acessilia_core.pipeline.payload import _manifest_pages_to_payload
 
     class FailingVision:
         def __init__(self, mode: str, *, region_cache, toolbox, models) -> None:
@@ -633,7 +636,7 @@ async def test_a_failed_description_gives_the_labels_back_past_the_extractor_alt
 
     [picture] = [e for e in manifest.elements if e.id == "e-6"]
     assert picture.metadata["vision_failure_reason"] == "model_failed"
-    [page] = [p for p in _manifest_pages_to_payload(manifest) if p["page_number"] == 2]
+    [page] = [p for p in assembled_pages(manifest) if p["page_number"] == 2]
     blocks = [(b["type"], b.get("alt_text") or b.get("text")) for b in page["blocks"]]
     image = blocks.index(("image", "Scale diagram"))
     assert blocks[image + 1 : image + 3] == [("paragraph", "1nm"), ("paragraph", "10nm")]
@@ -641,14 +644,15 @@ async def test_a_failed_description_gives_the_labels_back_past_the_extractor_alt
 
 def test_an_undescribed_slide_picture_gives_back_the_text_it_replaced(source):
     """A slide read as one picture keeps its text when the picture goes undescribed."""
-    from acessilia_core.pipeline.elements import MSG_UNDESCRIBED_PICTURE_ALT
-    from acessilia_core.pipeline.payload import _manifest_pages_to_payload
+    from assembly_support import assembled_pages
+
+    from acessilia_core.pipeline.assembly_messages import MSG_UNDESCRIBED_PICTURE_ALT
 
     manifest = _build(source)
     [picture] = [e for e in manifest.elements if e.metadata.get("slide_visual")]
 
     [page] = [
-        p for p in _manifest_pages_to_payload(manifest)
+        p for p in assembled_pages(manifest)
         if p["page_number"] == picture.page_number
     ]
     blocks = [(b["type"], b.get("alt_text") or b.get("text")) for b in page["blocks"]]
@@ -932,7 +936,7 @@ def test_text_read_across_two_slides_is_split_back_into_each(source):
 @pytest.mark.parametrize("top", [450, 510], ids=["on-picture", "beside-picture"])
 def test_split_labels_stay_as_text_when_the_picture_is_described(source, top):
     """006.pdf 26/37: a split part can name pictures in separate columns."""
-    from acessilia_core.pipeline.payload import _manifest_pages_to_payload
+    from assembly_support import assembled_pages
 
     labels = "Molecule macromolecule"
     exercise = "For vitamin C, calculate the following:"
@@ -954,7 +958,7 @@ def test_split_labels_stay_as_text_when_the_picture_is_described(source, top):
             element.text = "A chemical structure."
             element.metadata["vision_description_complete"] = True
 
-    page = next(p for p in _manifest_pages_to_payload(manifest) if p["page_number"] == 2)
+    page = next(p for p in assembled_pages(manifest) if p["page_number"] == 2)
     assert page["text"].count(labels) == 1
     assert exercise not in page["text"]
 

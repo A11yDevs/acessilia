@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from assembly_support import executed_run
 
 from acessilia_core import telemetry
 from backend import service
@@ -192,13 +193,11 @@ async def test_an_expired_entry_is_recorded_as_expired(
 async def test_a_processed_document_records_every_phase_of_the_job(
     sink: Sink, isolated_runtime, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    payload = {"text": "Conteudo simples.", "page_count": 4}
-
     async def cached(*args, **kwargs):
         return None
 
     async def execute(*args, **kwargs):
-        return payload
+        return executed_run("Conteudo simples.")
 
     async def ignore(*args, **kwargs):
         return None
@@ -219,12 +218,12 @@ async def test_a_processed_document_records_every_phase_of_the_job(
 
     stages = {record["stage"]: record for record in _only(sink.records(), "stage")}
     assert set(stages) == {"job", "cache_lookup", "pipeline", "canonical", "cache_store"}
-    assert stages["pipeline"]["page_count"] == 4
+    assert stages["pipeline"]["page_count"] == 1
     assert stages["pipeline"]["bytes"] == source.stat().st_size
     assert stages["pipeline"]["provider"] == core_config().models.ai_client
     assert stages["cache_lookup"]["cache_hit"] is False
     assert stages["job"]["cache_hit"] is False
-    assert stages["job"]["page_count"] == 4
+    assert stages["job"]["page_count"] == 1
     assert all(isinstance(record["duration_ms"], float) for record in stages.values())
     assert {record["task_id"] for record in stages.values()} == {"phases"}
 

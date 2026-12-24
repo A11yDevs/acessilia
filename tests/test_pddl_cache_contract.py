@@ -5,8 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import delivered_payload, executed_run
 
-from acessilia_core.pipeline import payload as pipeline_payload
 from acessilia_core.pipeline.enrichment import tables as table_stage
 from tests.core_config_support import (
     core_config,
@@ -112,7 +112,7 @@ async def test_degraded_processing_is_not_cached(
         return None
 
     async def execute(*args, **kwargs):
-        return {"text": "Live content", "cacheable": cacheable}
+        return executed_run("Live content", cacheable=cacheable)
 
     async def record(*args, **kwargs):
         cached.append(True)
@@ -145,7 +145,7 @@ async def test_cached_entry_with_failed_media_inspection_is_ignored(
 
     async def execute(*args, **kwargs):
         calls.append(True)
-        return {"text": "Live content"}
+        return executed_run("Live content")
 
     async def record(*args, **kwargs):
         pass
@@ -161,7 +161,7 @@ async def test_cached_entry_with_failed_media_inspection_is_ignored(
 def _payload(manifest):
 
     plan = SimpleNamespace(plan_id="p-1", planner="internal", expected_total_cost=0)
-    return pipeline_payload.build_pddl_structured_payload(
+    return delivered_payload(
         file_path=Path("deck.pdf"), manifest=manifest, plan=plan,
         planner_backend="internal",
         execution_report=SimpleNamespace(status="completed", execution_id="test"),
@@ -325,7 +325,7 @@ async def test_cached_degraded_entry_is_ignored(
 
     async def execute(*args, **kwargs):
         calls.append(True)
-        return {"text": "Live content", "cacheable": rerun_cacheable}
+        return executed_run("Live content", cacheable=rerun_cacheable)
 
     async def record(*args, **kwargs):
         cached.append(True)
@@ -366,7 +366,8 @@ def test_merged_cache_policy_requires_success_across_all_stages(
     fusion_degraded, visual_failed, execution_status
 ):
     """Visual recovery and fusion/execution recovery must both survive integration."""
-    from acessilia_core.pipeline.payload import build_pddl_structured_payload
+    from assembly_support import delivered_payload
+
     from tests.pddl_support import build_element, build_manifest
     from tests.test_pddl_orchestrator import _sample_plan
 
@@ -378,7 +379,7 @@ def test_merged_cache_policy_requires_success_across_all_stages(
     manifest.extractor.configuration["fusion"] = {
         "status": "degraded" if fusion_degraded else "completed",
     }
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("deck.pdf"), manifest=manifest, plan=_sample_plan(),
         planner_backend="internal",
         execution_report=(

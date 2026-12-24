@@ -381,9 +381,9 @@ class PhaseMeter:
     @contextlib.contextmanager
     def installed(self) -> Iterator[PhaseMeter]:
         from acessilia_core.execution.executor import ExecutorAgent
-        from acessilia_core.pipeline import canonical_builder, causal_runtime
+        from acessilia_core.pipeline import causal_runtime, delivery
 
-        execute, canonical, stage = (ExecutorAgent.execute, canonical_builder.build_canonical_document,
+        execute, canonical, stage = (ExecutorAgent.execute, delivery.deliver_run,
                                      causal_runtime.run_causal_formulas)
 
         def within(phase, function):
@@ -403,7 +403,7 @@ class PhaseMeter:
                 self._leave(previous)
 
         with patch.object(ExecutorAgent, "execute", within("executor", execute)), patch.object(
-            canonical_builder, "build_canonical_document", within("canonical", canonical)
+            delivery, "deliver_run", within("canonical", canonical)
         ), patch.object(causal_runtime, "run_causal_formulas", causal):
             yield self
 

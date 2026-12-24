@@ -8,6 +8,7 @@ describe-image warning; the reader gets one neutral alt text.
 from __future__ import annotations
 
 import pytest
+from assembly_support import element_block, element_blocks
 from core_config_support import model_config, toolbox_config, vision_config
 from pddl_support import (
     build_element as _element,
@@ -19,11 +20,7 @@ from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.agents.provider_breaker import ProviderBreaker
 from acessilia_core.capability_records import CAPABILITY_FAILURE_KIND
 from acessilia_core.i18n import t
-from acessilia_core.pipeline.elements import (
-    MSG_UNDESCRIBED_PICTURE_ALT,
-    _element_to_block,
-    _text_kept_by_picture,
-)
+from acessilia_core.pipeline.assembly_messages import MSG_UNDESCRIBED_PICTURE_ALT
 from acessilia_core.pipeline.enrichment.pictures import (
     VisualContextUnavailable,
     _enrich_picture_descriptions,
@@ -113,7 +110,7 @@ async def test_a_failed_call_records_the_reason_and_the_error(monkeypatch, tmp_p
     assert picture.metadata["vision_failure_reason"] == "model_failed"
     assert picture.metadata["vision_failure_detail"] == "TimeoutError: provider gave up"
     assert "vision_description_complete" not in picture.metadata
-    assert _element_to_block(picture)["alt_text"] == t(MSG_UNDESCRIBED_PICTURE_ALT)
+    assert element_block(picture)["alt_text"] == t(MSG_UNDESCRIBED_PICTURE_ALT)
     result = _handle_vision_description_method(manifest, "o-1")
     assert not result.success
     assert "pic-1 (model_failed)" in result.message
@@ -155,7 +152,7 @@ async def test_a_picture_that_cannot_be_cropped_is_reported(monkeypatch, tmp_pat
 
     assert calls == []
     assert picture.metadata["vision_failure_reason"] == "crop_unavailable"
-    assert _element_to_block(picture)["alt_text"] == t(MSG_UNDESCRIBED_PICTURE_ALT)
+    assert element_block(picture)["alt_text"] == t(MSG_UNDESCRIBED_PICTURE_ALT)
 
 
 @pytest.mark.asyncio
@@ -200,7 +197,7 @@ async def test_a_failed_re_description_leaves_an_answered_picture_as_it_was(
         )
     }
     assert picture.metadata["vision_description_complete"] is True
-    assert _text_kept_by_picture(picture) == []
+    assert len(element_blocks([picture])) == 1
 
     # What an older manifest or a hand edit can leave: no completion flag.
     picture.metadata.pop("vision_description_complete")
@@ -213,8 +210,8 @@ async def test_a_failed_re_description_leaves_an_answered_picture_as_it_was(
     assert picture.metadata["vision_description_complete"] is True
     assert "vision_failure_reason" not in picture.metadata
     assert "vision_failure_detail" not in picture.metadata
-    assert _element_to_block(picture)["alt_text"] == "An illustrated periodic table."
-    assert _text_kept_by_picture(picture) == []
+    assert element_block(picture)["alt_text"] == "An illustrated periodic table."
+    assert len(element_blocks([picture])) == 1
 
 
 @pytest.mark.asyncio
@@ -232,7 +229,7 @@ async def test_a_failed_call_keeps_the_text_the_extractor_had(monkeypatch, tmp_p
     picture = await _enrich(manifest, tmp_path)
 
     assert picture.text == "Periodic table of the elements"
-    assert _element_to_block(picture)["alt_text"] == "Periodic table of the elements"
+    assert element_block(picture)["alt_text"] == "Periodic table of the elements"
     assert "vision_description_complete" not in picture.metadata
     assert picture.metadata["vision_failure_reason"] == "model_failed"
 

@@ -71,14 +71,6 @@
       "libs/core/src/acessilia_core/planning/schema.py:planning_comparison_schema"
     ],
     [
-      "libs/core/src/acessilia_core/pipeline/canonical_builder.py:latex_to_mathml",
-      "libs/core/src/acessilia_core/pipeline/payload.py:_render_text_from_blocks"
-    ],
-    [
-      "libs/core/src/acessilia_core/pipeline/elements.py:_table_ast_from_metadata",
-      "libs/docstruct/src/docstruct/fusion/payload.py:_has_id"
-    ],
-    [
       "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py:_FormulaEnrichment.enrich_and_notify",
       "libs/core/src/acessilia_core/pipeline/enrichment/pictures.py:_PictureEnrichment.describe_one"
     ],
@@ -190,7 +182,7 @@
     ]
   ],
   "totals": {
-    "groups": 42,
-    "functions_in_groups": 103
+    "groups": 40,
+    "functions_in_groups": 99
   }
 }

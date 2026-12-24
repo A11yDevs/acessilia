@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from assembly_support import assembled_pages
 from structure_arrange_support import build_processing_manifest
 
 from acessilia_core.export.exporters.docx_exporter import export_docx
@@ -17,7 +18,6 @@ from acessilia_core.export.exporters.txt_exporter import export_txt
 from acessilia_core.manifest.schema import validate_manifest
 from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
 from acessilia_core.pipeline.canonical_builder import build_canonical_document
-from acessilia_core.pipeline.payload import _manifest_pages_to_payload
 from acessilia_core.pipeline.validators import validate_canonical_document
 from docstruct.tables.ast import rows_from_table_ast
 from tests.core_config_support import export_config, toolbox_config
@@ -46,7 +46,7 @@ def test_toolbox_contract_retains_order_tables_and_math_through_exports(tmp_path
         "paragraph",
         "formula",
     ]
-    pages = _manifest_pages_to_payload(manifest)
+    pages = assembled_pages(manifest)
     canonical = build_canonical_document(
         {"pages": pages, "text": "synthetic"}, language="en-US",
         toolbox=toolbox_config(),

@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 import httpx
 import pytest
+from assembly_support import element_blocks
 
 from acessilia_core.formula_tools import label_spoken_formula
 from acessilia_core.pipeline.handlers import formula as formula_handlers
@@ -813,15 +814,16 @@ def test_canonical_build_strips_nested_and_mixed_wrappers_once_under_math_v2(
 def test_canonical_reenrichment_after_adr0036_invalidation_strips_once_under_math_v2(
     raw, expected_display, expected_wire, expected_engine
 ):
-    """#1128: after ADR-0036 project_payload_conversions invalidates stale
+    """#1128: after ADR-0036 the assembly invalidates stale
     conversions, canonical re-enrichment sends raw marked LaTeX to @2 once."""
     from pathlib import Path
     from types import SimpleNamespace
 
+    from assembly_support import delivered_payload
+
     from acessilia_core.manifest.models import ManifestElement
     from acessilia_core.pipeline.canonical_builder import build_canonical_document
     from acessilia_core.pipeline.formula_conversions import record_conversion
-    from acessilia_core.pipeline.payload import build_pddl_structured_payload
     from tests.differential.fake_toolbox import BASE_URL, installed
     from tests.differential.math_v2_fake import MathV2FakeToolbox
 
@@ -844,7 +846,7 @@ def test_canonical_reenrichment_after_adr0036_invalidation_strips_once_under_mat
     )
     manifest.pages[0].element_ids = ["el-f1", "el-var"]
 
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/f.pdf"),
         manifest=manifest,
         plan=SimpleNamespace(plan_id="p", planner="internal", expected_total_cost=0),
@@ -1014,10 +1016,6 @@ def test_plan_and_canonical_use_the_same_variable_sources(toolbox_math, kind, ha
     from copy import deepcopy
 
     from acessilia_core.manifest.models import ManifestElement
-    from acessilia_core.pipeline.elements import (
-        _element_to_block,
-        _text_kept_by_picture,
-    )
     from acessilia_core.pipeline.formula_conversions import document_variables
     from docstruct.canonical import _math_sources
     from docstruct.text.implicit_products import implicit_product_variables
@@ -1048,11 +1046,7 @@ def test_plan_and_canonical_use_the_same_variable_sources(toolbox_math, kind, ha
         page_number=1, metadata=metadata,
     ))
     before = deepcopy(manifest)
-    blocks = []
-    for element in manifest.elements:
-        blocks.append(_element_to_block(element))
-        blocks.extend(_element_to_block(kept)
-                      for kept in _text_kept_by_picture(element))
+    blocks = element_blocks(manifest.elements)
     expected = frozenset() if kind in {'described_picture', 'code'} else frozenset({'h'})
     assert implicit_product_variables(_math_sources([{'blocks': blocks}])) == expected
     assert document_variables(manifest) == expected
@@ -1079,6 +1073,8 @@ def test_a_late_inline_mark_invalidates_the_planned_formula_conversion(
     from pathlib import Path
     from types import SimpleNamespace
 
+    from assembly_support import delivered_payload
+
     from acessilia_core.manifest.models import (
         BoundingBox,
         ManifestElement,
@@ -1086,7 +1082,6 @@ def test_a_late_inline_mark_invalidates_the_planned_formula_conversion(
         Provenance,
     )
     from acessilia_core.pipeline import canonical_builder
-    from acessilia_core.pipeline.payload import build_pddl_structured_payload
     from acessilia_core.ports import RunPorts
 
     manifest = _manifest_with_formulas('h(12+h)')
@@ -1141,7 +1136,7 @@ def test_a_late_inline_mark_invalidates_the_planned_formula_conversion(
     formula = manifest.elements[0]
     assert restored.text == r'$h\neq0$'
 
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path('/tmp/f.pdf'), manifest=manifest,
         plan=SimpleNamespace(plan_id='p', planner='internal', expected_total_cost=0),
         planner_backend='internal',
