@@ -41,6 +41,7 @@ from acessilia_core.execution.executor import ExecutorAgent, MethodRegistry
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.checkpointing import RunCheckpoints
+from acessilia_core.pipeline.dual_extraction import DualFusionUnavailable
 from acessilia_core.pipeline.obligations import replan_roots
 from acessilia_core.pipeline.orchestrator import (
     DEFAULT_MAX_DISCOVERY_REPLANS,
@@ -51,7 +52,6 @@ from acessilia_core.planning.catalogue_refresh import refresh_trigger
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.planner_agent import PlannerAgent
 from acessilia_core.ports import PHASE_PLAN, NoRegionCache, RunPorts
-from acessilia_sdk.operations.fusion import DualFusionUnavailable
 from acessilia_sdk.toolbox import (
     ToolboxCapabilityNotFound,
     ToolboxContractViolation,

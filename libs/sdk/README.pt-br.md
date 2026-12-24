@@ -58,98 +58,44 @@ O `__all__` de cada módulo é a API pública do SDK ([ADR-0018](../../docs/adr/
 | `acessilia_sdk.toolbox.catalog` | `fetch_catalog`, `read_catalog`, `CatalogSnapshot`, `Requirement`, `missing_requirements`, `CatalogCache` — o catálogo publicado, as verificações contra ele (que só restringem) e o cache do último snapshot válido |
 | `acessilia_sdk.toolbox.vlm` | `vlm_gateway_base_url`, `vlm_provider_healthy`, `VLM_GATEWAY_PATH` — o gateway VLM da Toolbox, uma rota de chat compatível com OpenAI que não é capacidade, e a saúde do seu provider ([ADR-0012](../../docs/adr/0012-agents-reach-the-vlm-through-the-toolbox.pt-br.md)) |
 | `acessilia_sdk.toolbox.errors` | `ToolboxError` e subclasses, incluindo `ToolboxUnavailable` (todos os endpoints falharam; `causes` lista cada falha) |
-| `acessilia_sdk.operations.formula` | **Alias descontinuado** ([veja abaixo](#alias-descontinuado-da-cadeia-de-fórmulas)). `formula_chain` — recorta a caixa de uma fórmula (raw_clip do `pdf.render@3` com clip_min_side, nunca a página inteira), reconhece (`math.recognize@2` por referência de artefato, candidatos ordenados pela Toolbox), converte e verbaliza o candidato escolhido; cada passo é uma função própria (`crop_formula_region`, `recognize_formula`, `convert_formula`, `verbalize_formula`, e `speak_formula` para os dois) que informa um `Step` (capacidade, provider, parâmetros) e levanta os erros tipados sem alteração; `FormulaCrop`, `FormulaRecognition`, `FormulaText`, `FormulaSpeech`, `FormulaChain`, `raw_clip`, `FORMULA_CROP_DPI`, `FORMULA_CROP_MIN_SIDE` ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) |
-| `acessilia_sdk.operations.page_judge` | **Alias descontinuado** ([veja abaixo](#alias-descontinuado-do-juiz-de-página)). `page_judgement` — renderiza uma página inteira para o juiz (`pdf.render`, 144 dpi, lado maior de 1600 px) e pergunta ao `document.adjudicate.page` qual de duas transcrições ela contém, lendo a resposta; cada passo é uma função própria (`render_judge_page`, `judge_page`) que informa um passo (capacidade, provider, parâmetros) e levanta os erros tipados sem alteração; uma resposta sem probabilidade válida é um julgamento cujo `p_b` é None, não uma decisão; `JudgePage`, `PageJudgement`, `PageJudgementChain`, `JUDGE_PAGE_DPI`, `JUDGE_PAGE_MAX_SIDE` ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) |
 | `acessilia_sdk.toolbox.clients.fusion_candidate` | `ToolboxFusionCandidateClient` -- o cliente de `document.fusion.candidate@1`, usado pela fusão dual |
-| `acessilia_sdk.operations.fusion` | `extract_dual_payloads` — executa dois clientes `document.structure.extract` em paralelo (reutilizando id de artefato com fallback para upload quando ausente) e devolve os dois payloads sem fusão (`DualExtraction`); `extract_dual_fused` é um alias descontinuado que os envia a `document.fusion.candidate@1` por um cliente de candidato de fusão e devolve `DualFusionResult` (`payload`, `fused`, `failures`, `artifact_fallbacks`, `steps`) ou levanta `DualFusionUnavailable` com os erros dos dois provedores quando nenhum tem sucesso. Um cancelamento de qualquer provedor nunca degrada nem se combina em `DualFusionUnavailable`: sempre se propaga inalterado, cancelando ou aguardando antes a tarefa da chamada irmã ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md), #1003) |
 | `acessilia_sdk.runtime` | `run_sync` — executa uma coroutine a partir de código síncrono, dentro ou fora de um event loop, preservando contextvars na worker thread |
 | `acessilia_sdk.i18n` | `parse_locales`, `normalize_locale` — parsing e normalização de listas de locales compartilhados entre componentes; o core mantém catálogos e políticas (#712) |
 | `acessilia_sdk.i18n.context` | `request_locale`, `set_request_locale`, `reset_request_locale` — override de locale por tarefa compartilhado entre componentes; o core o compõe com o locale do servidor (#712) |
 | `acessilia_sdk.i18n.negotiation` | `expand_locale_candidates`, `shell_locale_candidates`, `negotiate_locale`, `negotiate_server_locale` — negociação genérica de ambiente/candidatos; quem chama fornece os locales disponíveis e o default (#712) |
 | `acessilia_sdk.i18n.translation` | `compile_catalog`, `catalog_for`, `gettext`, `ngettext` — compila um `.po` em memória, cai para o locale default/identidade em inglês e faz lookup gettext/plural; o dono fornece o diretório de catálogos e a política de locale (#712); `resolve_findings` formata findings estruturados `(msgid, kwargs)` por um lookup de locale fornecido pelo chamador (#656) |
-| `acessilia_sdk.cli` | `main` — a linha de comando, `python -m acessilia_sdk` (veja [Linha de comando](#linha-de-comando)); `formula_document`, o JSON que o comando formula imprime; `judge_document`, o JSON que o comando judge imprime |
-
-### Alias descontinuado do juiz de página
-
-`acessilia_sdk.operations.page_judge` é um alias descontinuado sobre duas
-capacidades publicadas (#1136, decisão D-F3-5, opção A). `render_judge_page`,
-`judge_page` e `page_judgement` se comportam como antes e emitem um
-`DeprecationWarning` quando aguardadas (`await`). Nenhuma capacidade composta
-as substitui.
-
-| Descontinuada | Chame no lugar |
-|---|---|
-| `render_judge_page` | `ToolboxPdfClient.render` (`pdf.render@2`), com `dpi=144` e `max_side=1600` |
-| `judge_page` | `ToolboxAdjudicateClient.judge_page` (`document.adjudicate.page`) com a imagem em um arquivo, lendo `pB` com `page_judgement_probability` |
-| `page_judgement` | as duas chamadas acima, nessa ordem |
-
-- **Consumidores conhecidos:** `python -m acessilia_sdk judge`, que roda a mesma
-  composição e imprime o próprio aviso de descontinuação, e os testes do alias
-  neste repositório. O core chama
-  os dois clientes por conta própria. Não se conhecem consumidores fora do
-  repositório.
-- **Critério de saída:** o alias é removido quando não restar nenhum chamador do
-  próprio projeto e pelo menos uma versão minor do SDK tiver sido lançada com a
-  descontinuação, ou na próxima versão major do SDK, o que ocorrer primeiro. A
-  remoção é anunciada no [changelog](CHANGELOG.pt-br.md).
-
-### Alias descontinuado da cadeia de fórmulas
-
-`acessilia_sdk.operations.formula` é um alias descontinuado sobre quatro
-capacidades publicadas (#1136, decisão D-F3-5, opção A). As seis funções se
-comportam como antes e emitem um `DeprecationWarning` quando aguardadas
-(`await`). Nenhuma capacidade composta as substitui.
-
-| Descontinuada | Chame no lugar |
-|---|---|
-| `crop_formula_region` | `ToolboxPdfClient.render` (`pdf.render@3`), com a caixa como `raw_clip`, `clip_min_side` e `clip_policy="best_effort"` |
-| `recognize_formula` | `ToolboxMathClient.recognize_v2_result` (`math.recognize@2`) |
-| `convert_formula` | `ToolboxMathClient.convert` (`math.convert`), lida com `conversion_text` |
-| `verbalize_formula` | `ToolboxMathClient.verbalize` (`math.verbalize`), lida com `verbalization_text` |
-| `speak_formula` | `convert_formula` e depois `verbalize_formula` |
-| `formula_chain` | as quatro chamadas acima, nessa ordem |
-
-- **Consumidores conhecidos:** `python -m acessilia_sdk formula`, que roda a
-  mesma composição e imprime o próprio aviso de descontinuação, e os testes do
-  alias neste repositório. O
-  harness de benchmark (`scripts/bench/formula_chain.py`) e o core chamam os
-  clientes e leitores por conta própria, cada um com os próprios tipos de
-  resultado. Não se conhecem consumidores fora do repositório.
-- **Critério de saída:** o alias é removido quando não restar nenhum chamador do
-  próprio projeto e pelo menos uma versão minor do SDK tiver sido lançada com a
-  descontinuação, ou na próxima versão major do SDK, o que ocorrer primeiro.
-  `FormulaCrop` e `Step` são removidos com ele. A remoção é anunciada
-  no [changelog](CHANGELOG.pt-br.md).
+| `acessilia_sdk.cli` | `main` — a linha de comando, `python -m acessilia_sdk` (veja [Linha de comando](#linha-de-comando)) |
 
 ### Comandos descontinuados
 
-Os comandos `formula` e `judge` do `python -m acessilia_sdk` estão
-descontinuados (#639, #804). Cada um mantém a saída JSON e os códigos de saída e
-imprime na saída de erro uma linha com as capacidades a chamar no lugar, também
-quando os argumentos são inválidos.
-
-| Descontinuado | Capacidades | Clientes a chamar |
-|---|---|---|
-| `formula` | `pdf.render@3`, `math.recognize@2`, `math.convert`, `math.verbalize` | as quatro chamadas em [Alias descontinuado da cadeia de fórmulas](#alias-descontinuado-da-cadeia-de-fórmulas) |
-| `judge` | `pdf.render@2`, `document.adjudicate.page` | as duas chamadas em [Alias descontinuado do juiz de página](#alias-descontinuado-do-juiz-de-página) |
+O SDK não compõe operação sobre o documento: chama uma capacidade por vez
+([ADR-0028](../../docs/adr/0028-operational-execution-in-the-toolbox.pt-br.md),
+#639). Os comandos `formula` e `judge` do `python -m acessilia_sdk` não são mais
+executados. Quaisquer que sejam os argumentos, eles não chamam a Toolbox, não
+escrevem na saída padrão, informam na saída de erro o que chamar no lugar e
+terminam com o código 3, para que nenhum script tome o aviso por resultado. Os
+nomes são removidos na próxima versão principal do SDK.
 
 Migre para os clientes Python. O comando `run` não os substitui: ele recebe o id
 da capacidade sem versão e chama a versão do registro do SDK, que é
-`pdf.render@2` e `math.recognize@1`, enquanto o `formula` precisa de
+`pdf.render@2` e `math.recognize@1`, enquanto uma fórmula precisa de
 `pdf.render@3` e `math.recognize@2`.
 
-Eles saem em dois passos, que não precisam acontecer na mesma versão:
+| Comando removido | Clientes a chamar, nesta ordem |
+|---|---|
+| `formula` | `ToolboxPdfClient.render` (`pdf.render@3`), com a caixa como `raw_clip`, `clip_min_side` e `clip_policy="best_effort"`; `ToolboxMathClient.recognize_v2_result` (`math.recognize@2`); `ToolboxMathClient.convert` (`math.convert`), lida com `conversion_text`; `ToolboxMathClient.verbalize` (`math.verbalize`), lida com `verbalization_text` |
+| `judge` | `ToolboxPdfClient.render` (`pdf.render@2`), com `dpi=144` e `max_side=1600`; `ToolboxAdjudicateClient.judge_page` (`document.adjudicate.page`) com a imagem em um arquivo, lendo `pB` com `page_judgement_probability` |
 
-1. **A composição local.** Os dois comandos ainda compõem as chamadas dentro do
-   SDK. Nenhuma composição operacional de `acessilia_sdk.operations`, essas duas
-   ou a de `fusion`, pode restar no SDK distribuído quando o gate G04 da release
-   0.3.0 do Core for aceito ([AEP-0001](../../docs/aep/AEP-0001-client-sdk.md)).
-   Ela sai depois que ao menos uma versão minor do SDK tiver sido lançada com a
-   descontinuação, e antes dessa release do Core. O G04 fica aberto até lá.
-2. **Os comandos.** Os nomes são removidos na próxima versão principal do SDK.
-   Entre os dois passos, os comandos não chamam a Toolbox: informam o que chamar
-   no lugar e terminam com código diferente de zero, para que nenhum script tome
-   o aviso por resultado.
+O pacote `acessilia_sdk.operations` é removido com eles. As funções dele
+correspondem às mesmas chamadas:
+
+| Função removida | Chame no lugar |
+|---|---|
+| `crop_formula_region`, `recognize_formula`, `convert_formula`, `verbalize_formula` | as quatro chamadas do `formula`, uma cada |
+| `speak_formula`, `formula_chain` | as duas últimas, e as quatro, nessa ordem |
+| `render_judge_page`, `judge_page`, `page_judgement` | as duas chamadas do `judge`, uma cada e ambas |
+| `extract_dual_payloads` | com o Core instalado, a função de mesmo nome em `acessilia_core.pipeline.dual_extraction`, que mantém o fallback de artefato, o cancelamento e a classificação das falhas; sem ele, `ToolboxStructureClient.extract_structure` uma vez por provider, e a coordenação dos três passa a ser de quem chama |
+| `extract_dual_fused` | a extração acima e depois `ToolboxFusionCandidateClient.candidate` (`document.fusion.candidate@1`) |
 
 A linha de comando imprime em inglês: não há opção para outro idioma, e um
 programa que chama `acessilia_sdk.cli.main` o define com
@@ -295,44 +241,10 @@ python -m acessilia_sdk $TB download sha256:<64 hex> out.pdf
 python -m acessilia_sdk $TB dataset list
 python -m acessilia_sdk $TB dataset items dr-docbench dev --all --limit 50
 python -m acessilia_sdk $TB dataset artifact dr-docbench dev <item> images/page_1.jpg page_1.jpg
-
-# A cadeia de fórmula numa caixa da página 3: recorte, reconhecimento, conversão, verbalização
-python -m acessilia_sdk $TB formula --file doc.pdf --page 3 --box 72,410,310,438 --crop-output crop.png
-
-# O juiz de página na página 2: renderiza a página e compara duas transcrições
-python -m acessilia_sdk $TB judge --file doc.pdf --page 2 --candidate-a-file a.md --candidate-b-file b.md --page-output page2.png
 ```
 
-**O `formula` e o `judge` estão descontinuados** e serão removidos na próxima
-versão principal do SDK. Até lá, os dois ainda rodam a composição aqui, mantêm a
-saída JSON e os códigos de saída e imprimem na saída de erro uma linha com as
-capacidades a chamar no lugar: `pdf.render@3`, `math.recognize@2`,
-`math.convert` e `math.verbalize` para o `formula`; `pdf.render@2` e
-`document.adjudicate.page` para o `judge`.
-
-**O `formula` roda a composição do `acessilia_sdk.operations.formula`**
-(`formula_chain`, descontinuada como função)
-([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) e
-imprime cada passo em JSON: o recorte (página, recorte aplicado, tamanho, ou
-por que não há recorte), os candidatos ordenados, o LaTeX escolhido
-(`--candidate`, a partir de 1), o MathML e o texto falado dele, e a
-capacidade, o provider e os parâmetros de cada passo. O `--box` é
-`ESQUERDA,TOPO,DIREITA,BASE` em unidades da página, com `--origin` ou uma
-origem inferida das bordas. Uma caixa inutilizável não gera recorte nem
-requisição, e nunca vira a página inteira. `--recognize-provider` e
-`--transform-provider` substituem os providers do registro.
-
-**O `judge` roda a composição do `acessilia_sdk.operations.page_judge.page_judgement`**
-([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) e
-imprime o resumo da página renderizada (número da página e tamanho do PNG),
-`p_b` (probabilidade de o candidato B ser mais fiel, ou `null` quando ausente
-ou fora de `[0, 1]`), `p_b_ab`, `p_a_ba`, `model`, o objeto `document` bruto e
-a capacidade, o provider e os parâmetros de cada passo. Cada candidato vem de texto direto (`--candidate-a`,
-`--candidate-b`) ou de arquivo UTF-8 (`--candidate-a-file`,
-`--candidate-b-file`). `--provider` e `--render-provider` substituem os
-providers do registro, `--prompt` escolhe a variante de prompt, `--dpi` e
-`--max-side` limitam a renderização e `--page-output` grava o PNG renderizado.
-O comando informa `p_b` sem aplicar um limiar de decisão.
+**O `formula` e o `judge` não são mais executados**: veja
+[Comandos descontinuados](#comandos-descontinuados).
 
 **`run` despacha pelo transporte.** Chama as capacidades `execute` do registro
 por `POST /v1/capabilities/{id}:execute`, com o provider e a versão de contrato

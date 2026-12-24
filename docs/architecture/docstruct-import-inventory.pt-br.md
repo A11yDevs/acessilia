@@ -222,17 +222,10 @@ indicadores da #735, agora em um:
 - `docstruct.manifest` (contrato), em `toolbox/results/layout`;
 - `docstruct.imaging`, em `toolbox/clients/pdf`.
 
-O `operations/fusion` importava `docstruct.fusion.payload` e
-`docstruct.policy`; desde a #1136 o `extract_dual_fused` é um alias
-descontinuado sobre `document.fusion.candidate@1` e o módulo não importa
-docstruct. O `extract_fused` do core usa o `extract_dual_payloads` dele para as
-duas extrações e pede a fusão à mesma capacidade (#804): o Core não tem fusão
-local.
-
-O `operations/formula` importava `docstruct.geometry.boxes` e
-`docstruct.text.latex`; desde a #1136 ele é um alias descontinuado que não
-importa docstruct (a transferência das decisões restantes é trabalho da #735,
-e o core mantém seus próprios usos de `docstruct`).
+O `operations/fusion` e o `operations/formula` também importavam o docstruct até
+a #1136 e foram removidos com o pacote `operations` (#639). O `extract_fused` do
+core faz as duas extrações com o próprio `extract_dual_payloads` e pede a fusão a
+`document.fusion.candidate@1` (#804): o Core não tem fusão local.
 
 Suas operações vão com o runtime operacional para a Toolbox (#735 fase 1,
 ADR-0028). O `tests/test_purity.py` do próprio SDK guarda suas dependências,

@@ -1,4 +1,4 @@
-"""Offline tests for dual-provider structure extraction and fusion (acessilia_sdk.operations.fusion)."""
+"""Offline tests of the dual-provider extraction, moved here with it from the SDK (#639, #804)."""
 
 from __future__ import annotations
 
@@ -10,11 +10,9 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
-from acessilia_sdk.operations.formula import Step
-from acessilia_sdk.operations.fusion import (
-    DualFusionResult,
+from acessilia_core.pipeline.dual_extraction import (
+    DualExtraction,
     DualFusionUnavailable,
-    extract_dual_fused as _extract_dual_fused,
     extract_dual_payloads,
 )
 from acessilia_sdk.toolbox import (
@@ -88,39 +86,6 @@ def _envelope(elements: list[dict]) -> dict:
     return {"status": "succeeded", "document": {"elements": elements}}
 
 
-pytestmark = pytest.mark.filterwarnings("ignore:.*is deprecated:DeprecationWarning")
-
-
-class _FakeCandidateClient:
-    """A ``document.fusion.candidate@1`` client answering one canned dual result."""
-
-    provider = None
-
-    def __init__(self, result: Any = None) -> None:
-        self.requests: list[dict[str, Any]] = []
-        self.use_remote_cache: list[bool] = []
-        self._result = result if result is not None else {
-            "contract": "fusion-candidate@1",
-            "mode": "dual",
-            "candidate": {
-                "status": "fused",
-                "document": {"elements": [{"type": "paragraph", "text": "fused"}]},
-                "fusion_stats": {"pair-text-auto->mineru": 1},
-                "fusion_evidence": {"pages": []},
-            },
-        }
-
-    async def candidate(self, request: dict[str, Any], *, use_remote_cache: bool = True) -> Any:
-        self.requests.append(request)
-        self.use_remote_cache.append(use_remote_cache)
-        return {"status": "succeeded", "document": self._result}
-
-
-async def extract_dual_fused(*args: Any, **kwargs: Any) -> DualFusionResult:
-    kwargs.setdefault("candidate", _FakeCandidateClient())
-    return await _extract_dual_fused(*args, **kwargs)
-
-
 class _FakeStructureClient:
     """A structure client that answers with each of ``answers`` in turn (or raises it)."""
 
@@ -141,7 +106,7 @@ class _FakeStructureClient:
 
 
 @pytest.mark.asyncio
-async def test_fuses_both_providers_and_reports_steps(respx_mock, tmp_path) -> None:
+async def test_both_providers_are_asked_with_the_same_options(respx_mock, tmp_path) -> None:
     doc = tmp_path / "sample.pdf"
     doc.write_bytes(b"%PDF-1.4")
 
@@ -188,46 +153,25 @@ async def test_fuses_both_providers_and_reports_steps(respx_mock, tmp_path) -> N
     )
 
     primary, secondary = _clients()
-    candidate = _FakeCandidateClient()
     try:
-        result = await extract_dual_fused(
+        result = await extract_dual_payloads(
             primary,
             secondary,
             doc,
             language="en-US",
             use_remote_cache=False,
-            candidate=candidate,
         )
     finally:
         await primary.close()
         await secondary.close()
 
-    assert isinstance(result, DualFusionResult)
-    assert result.fused is True
-    assert result.primary_provider == "docling"
-    assert result.secondary_provider == "mineru"
+    assert isinstance(result, DualExtraction)
+    assert (result.primary_provider, result.secondary_provider) == ("docling", "mineru")
+    assert result.primary is not None and result.secondary is not None
+    assert len(result.primary["document"]["elements"]) == 2
+    assert len(result.secondary["document"]["elements"]) == 1
     assert result.failures == {}
     assert result.artifact_fallbacks == ()
-    assert result.payload["provider"] == "docling+mineru"
-    assert result.payload["status"] == "succeeded"
-    assert result.payload["document"]["elements"] == [{"type": "paragraph", "text": "fused"}]
-    assert result.payload["fusion_stats"] == {"pair-text-auto->mineru": 1}
-    assert result.payload["fusion_evidence"] == {"pages": []}
-    assert result.steps == (
-        Step("document.structure.extract", "docling", {"language": "en-US", "source": "file"}),
-        Step("document.structure.extract", "mineru", {"language": "en-US", "source": "file"}),
-        Step("document.fusion.candidate", None, {"strategy": "default", "mode": "dual"}),
-    )
-    (request,) = candidate.requests
-    assert request["contract"] == "fusion-candidate@1"
-    assert request["context"]["mode"] == "dual"
-    assert request["context"]["strategy"] == "default"
-    assert [p["provider"] for p in (request["primary"], request["secondary"])] == [
-        "docling",
-        "mineru",
-    ]
-    assert len(request["primary"]["structure"]["elements"]) == 2
-    assert candidate.use_remote_cache == [False]
     assert len(route.calls) == 2
     assert all(_no_cache(call.request) and _language(call.request) == "en-US" for call in route.calls)
 
@@ -260,18 +204,13 @@ async def test_reuses_artifact_id_and_falls_back_to_upload_when_missing(respx_mo
 
     primary, secondary = _clients()
     try:
-        result = await extract_dual_fused(primary, secondary, doc, artifact_id=SOURCE_ID)
+        result = await extract_dual_payloads(primary, secondary, doc, artifact_id=SOURCE_ID)
     finally:
         await primary.close()
         await secondary.close()
 
-    assert result.fused is True
+    assert result.primary is not None and result.secondary is not None
     assert result.artifact_fallbacks == ("mineru",)
-    assert result.steps == (
-        Step("document.structure.extract", "docling", {"language": "pt-BR", "source": "artifact"}),
-        Step("document.structure.extract", "mineru", {"language": "pt-BR", "source": "file"}),
-        Step("document.fusion.candidate", None, {"strategy": "default", "mode": "dual"}),
-    )
 
 
 @pytest.mark.asyncio
@@ -296,18 +235,16 @@ async def test_primary_failure_returns_secondary_payload_and_records_failure(res
 
     primary, secondary = _clients()
     try:
-        result = await extract_dual_fused(primary, secondary, doc)
+        result = await extract_dual_payloads(primary, secondary, doc)
     finally:
         await primary.close()
         await secondary.close()
 
-    assert result.fused is False
-    assert result.payload["document"]["elements"][0]["text"] == "Secondary survives"
+    assert result.primary is None
+    assert result.secondary is not None
+    assert result.secondary["document"]["elements"][0]["text"] == "Secondary survives"
     assert set(result.failures) == {"docling"}
     assert isinstance(result.failures["docling"], ToolboxProviderUnavailable)
-    assert result.steps == (
-        Step("document.structure.extract", "mineru", {"language": "pt-BR", "source": "file"}),
-    )
 
 
 @pytest.mark.asyncio
@@ -332,13 +269,14 @@ async def test_secondary_failure_returns_primary_payload_and_records_failure(res
 
     primary, secondary = _clients()
     try:
-        result = await extract_dual_fused(primary, secondary, doc)
+        result = await extract_dual_payloads(primary, secondary, doc)
     finally:
         await primary.close()
         await secondary.close()
 
-    assert result.fused is False
-    assert result.payload["document"]["elements"][0]["text"] == "Primary survives"
+    assert result.secondary is None
+    assert result.primary is not None
+    assert result.primary["document"]["elements"][0]["text"] == "Primary survives"
     assert set(result.failures) == {"mineru"}
     assert isinstance(result.failures["mineru"], ToolboxError)
 
@@ -364,12 +302,12 @@ async def test_missing_artifact_without_file_path_records_failure_instead_of_upl
 
     primary, secondary = _clients()
     try:
-        result = await extract_dual_fused(primary, secondary, artifact_id=SOURCE_ID)
+        result = await extract_dual_payloads(primary, secondary, artifact_id=SOURCE_ID)
     finally:
         await primary.close()
         await secondary.close()
 
-    assert result.fused is False
+    assert result.secondary is None
     assert result.artifact_fallbacks == ()
     assert isinstance(result.failures["mineru"], ToolboxArtifactNotFound)
 
@@ -398,16 +336,13 @@ async def test_a_payload_outside_the_contract_is_a_recorded_contract_violation(
         _envelope([{"type": "paragraph", "text": "Secondary survives", "page_number": 1}]),
     )
 
-    result = await extract_dual_fused(primary, secondary, "doc.pdf")
+    result = await extract_dual_payloads(primary, secondary, "doc.pdf")
 
-    assert result.fused is False
+    assert result.primary is None
     assert isinstance(result.failures["docling"], ToolboxContractViolation)
     assert set(result.failures) == {"docling"}
-    assert result.payload["document"]["elements"][0]["text"] == "Secondary survives"
-    # No step for the provider whose answer violated the contract.
-    assert result.steps == (
-        Step("document.structure.extract", "mineru", {"language": "pt-BR", "source": "file"}),
-    )
+    assert result.secondary is not None
+    assert result.secondary["document"]["elements"][0]["text"] == "Secondary survives"
 
 
 @pytest.mark.asyncio
@@ -415,7 +350,7 @@ async def test_an_invalid_artifact_payload_is_not_retried_as_an_upload() -> None
     primary = _FakeStructureClient("docling", None)
     secondary = _FakeStructureClient("mineru", _envelope([]))
 
-    result = await extract_dual_fused(primary, secondary, "doc.pdf", artifact_id=SOURCE_ID)
+    result = await extract_dual_payloads(primary, secondary, "doc.pdf", artifact_id=SOURCE_ID)
 
     assert isinstance(result.failures["docling"], ToolboxContractViolation)
     assert result.artifact_fallbacks == ()
@@ -428,7 +363,7 @@ async def test_an_invalid_upload_after_a_missing_artifact_keeps_both_diagnostics
     primary = _FakeStructureClient("docling", ToolboxArtifactNotFound("gone"), None)
     secondary = _FakeStructureClient("mineru", _envelope([]))
 
-    result = await extract_dual_fused(primary, secondary, "doc.pdf", artifact_id=SOURCE_ID)
+    result = await extract_dual_payloads(primary, secondary, "doc.pdf", artifact_id=SOURCE_ID)
 
     assert isinstance(result.failures["docling"], ToolboxContractViolation)
     assert result.artifact_fallbacks == ("docling",)
@@ -440,7 +375,7 @@ async def test_a_typed_non_artifact_404_still_falls_back_to_the_source_file() ->
     primary = _FakeStructureClient("docling", ToolboxItemNotFound("item gone"), _envelope([]))
     secondary = _FakeStructureClient("mineru", _envelope([]))
 
-    result = await extract_dual_fused(primary, secondary, "doc.pdf", artifact_id=SOURCE_ID)
+    result = await extract_dual_payloads(primary, secondary, "doc.pdf", artifact_id=SOURCE_ID)
 
     assert "docling" not in result.failures
     assert result.artifact_fallbacks == ("docling",)
@@ -468,20 +403,13 @@ async def test_the_real_client_records_a_non_object_answer_without_reuploading(
 
     primary, secondary = _clients()
     try:
-        result = await extract_dual_fused(primary, secondary, doc, artifact_id=SOURCE_ID)
+        result = await extract_dual_payloads(primary, secondary, doc, artifact_id=SOURCE_ID)
     finally:
         await primary.close()
         await secondary.close()
 
     assert isinstance(result.failures["docling"], ToolboxContractViolation)
     assert result.artifact_fallbacks == ()
-    assert result.steps == (
-        Step(
-            "document.structure.extract",
-            "mineru",
-            {"language": "pt-BR", "source": "artifact"},
-        ),
-    )
     docling_calls = [
         call for call in route.calls if _provider_of(call.request) == "docling"
     ]
@@ -495,7 +423,7 @@ async def test_both_providers_answering_none_record_each_contract_violation() ->
     secondary = _FakeStructureClient("mineru", None)
 
     with pytest.raises(DualFusionUnavailable) as caught:
-        await extract_dual_fused(primary, secondary, "doc.pdf")
+        await extract_dual_payloads(primary, secondary, "doc.pdf")
 
     assert set(caught.value.failures) == {"docling", "mineru"}
     assert all(
@@ -510,7 +438,7 @@ async def test_unavailable_message_names_each_provider_and_failure_type() -> Non
     secondary = _FakeStructureClient("mineru", None)
 
     with pytest.raises(DualFusionUnavailable) as caught:
-        await extract_dual_fused(primary, secondary, "doc.pdf")
+        await extract_dual_payloads(primary, secondary, "doc.pdf")
 
     assert isinstance(caught.value.failures["docling"], ToolboxProviderUnavailable)
     assert isinstance(caught.value.failures["mineru"], ToolboxContractViolation)
@@ -553,15 +481,13 @@ async def test_a_failed_status_secondary_keeps_the_primary_and_records_the_viola
         "mineru", {"status": "failed", "document": {"elements": []}}
     )
 
-    result = await extract_dual_fused(primary, secondary, "doc.pdf")
+    result = await extract_dual_payloads(primary, secondary, "doc.pdf")
 
-    assert result.fused is False
-    assert result.payload["document"]["elements"][0]["text"] == "Primary survives"
+    assert result.secondary is None
+    assert result.primary is not None
+    assert result.primary["document"]["elements"][0]["text"] == "Primary survives"
     assert set(result.failures) == {"mineru"}
     assert isinstance(result.failures["mineru"], ToolboxContractViolation)
-    assert result.steps == (
-        Step("document.structure.extract", "docling", {"language": "pt-BR", "source": "file"}),
-    )
 
 
 @pytest.mark.asyncio
@@ -571,7 +497,7 @@ async def test_both_providers_answering_a_failed_status_record_each_contract_vio
     secondary = _FakeStructureClient("mineru", failed)
 
     with pytest.raises(DualFusionUnavailable) as caught:
-        await extract_dual_fused(primary, secondary, "doc.pdf")
+        await extract_dual_payloads(primary, secondary, "doc.pdf")
 
     assert set(caught.value.failures) == {"docling", "mineru"}
     assert all(
@@ -595,7 +521,7 @@ async def test_both_providers_failing_raises_provider_unavailable(respx_mock, tm
     primary, secondary = _clients()
     try:
         with pytest.raises(ToolboxProviderUnavailable, match="No provider available") as caught:
-            await extract_dual_fused(primary, secondary, doc)
+            await extract_dual_payloads(primary, secondary, doc)
     finally:
         await primary.close()
         await secondary.close()
@@ -633,7 +559,7 @@ async def test_both_providers_failing_after_artifact_fallback_preserves_diagnost
     primary, secondary = _clients()
     try:
         with pytest.raises(DualFusionUnavailable) as caught:
-            await extract_dual_fused(primary, secondary, doc, artifact_id=SOURCE_ID)
+            await extract_dual_payloads(primary, secondary, doc, artifact_id=SOURCE_ID)
     finally:
         await primary.close()
         await secondary.close()
@@ -676,7 +602,7 @@ async def test_a_cancelled_primary_is_not_degraded_to_the_surviving_secondary(
     primary, secondary = _clients()
     try:
         with pytest.raises(ToolboxOperationCancelled):
-            await extract_dual_fused(primary, secondary, doc)
+            await extract_dual_payloads(primary, secondary, doc)
     finally:
         await primary.close()
         await secondary.close()
@@ -699,7 +625,7 @@ async def test_both_providers_cancelled_raises_a_single_cancellation(
     primary, secondary = _clients()
     try:
         with pytest.raises(ToolboxOperationCancelled) as caught:
-            await extract_dual_fused(primary, secondary, doc)
+            await extract_dual_payloads(primary, secondary, doc)
     finally:
         await primary.close()
         await secondary.close()
@@ -738,7 +664,7 @@ async def test_a_cancellation_cancels_the_still_running_sibling_call(tmp_path) -
     secondary = _SlowStructureClient("mineru")
 
     with pytest.raises(ToolboxOperationCancelled):
-        await extract_dual_fused(primary, secondary, doc)
+        await extract_dual_payloads(primary, secondary, doc)
 
     assert secondary.cancelled is True
     assert secondary.completed is False
@@ -756,7 +682,7 @@ async def test_a_cancelled_secondary_is_not_degraded_to_the_surviving_primary(tm
     secondary = _FakeStructureClient("mineru", ToolboxOperationCancelled("cancelled"))
 
     with pytest.raises(ToolboxOperationCancelled):
-        await extract_dual_fused(primary, secondary, doc)
+        await extract_dual_payloads(primary, secondary, doc)
 
 
 @pytest.mark.asyncio
@@ -778,7 +704,7 @@ async def test_a_provider_output_invalid_primary_is_not_degraded_to_the_secondar
     )
 
     with pytest.raises(ToolboxProviderOutputInvalid) as caught:
-        await extract_dual_fused(primary, secondary, doc)
+        await extract_dual_payloads(primary, secondary, doc)
 
     assert not isinstance(caught.value, DualFusionUnavailable)
 
@@ -800,7 +726,7 @@ async def test_a_provider_output_invalid_secondary_is_not_degraded_to_the_primar
     )
 
     with pytest.raises(ToolboxProviderOutputInvalid):
-        await extract_dual_fused(primary, secondary, doc)
+        await extract_dual_payloads(primary, secondary, doc)
 
 
 @pytest.mark.asyncio
@@ -809,7 +735,7 @@ async def test_unexpected_exception_propagates_unchanged(tmp_path) -> None:
     primary, secondary = _clients()
     try:
         with pytest.raises(FileNotFoundError):
-            await extract_dual_fused(primary, secondary, missing_file)
+            await extract_dual_payloads(primary, secondary, missing_file)
     finally:
         await primary.close()
         await secondary.close()
@@ -820,39 +746,10 @@ async def test_requires_file_path_or_artifact_id() -> None:
     primary, secondary = _clients()
     try:
         with pytest.raises(ValueError, match="file_path or artifact_id"):
-            await extract_dual_fused(primary, secondary)
+            await extract_dual_payloads(primary, secondary)
     finally:
         await primary.close()
         await secondary.close()
-
-
-@pytest.mark.asyncio
-async def test_the_alias_warns_and_a_survivor_makes_no_candidate_call() -> None:
-    primary = _FakeStructureClient("docling", _payload("a"))
-    secondary = _FakeStructureClient("mineru", ToolboxProviderUnavailable("down"))
-    candidate = _FakeCandidateClient()
-    with pytest.warns(DeprecationWarning, match="extract_dual_fused is deprecated"):
-        result = await _extract_dual_fused(primary, secondary, "doc.pdf", candidate=candidate)
-    assert result.fused is False
-    assert candidate.requests == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "answer",
-    [
-        None,
-        {"contract": "other@1", "mode": "dual", "candidate": {}},
-        {"contract": "fusion-candidate@1", "mode": "mono", "candidate": {}},
-        {"contract": "fusion-candidate@1", "mode": "dual", "candidate": {"document": {}}},
-    ],
-)
-async def test_a_candidate_answer_outside_the_contract_is_refused(answer: Any) -> None:
-    primary = _FakeStructureClient("docling", _payload("a"))
-    secondary = _FakeStructureClient("mineru", _payload("b"))
-    candidate = _FakeCandidateClient(answer if answer is not None else 5)
-    with pytest.raises(ToolboxContractViolation):
-        await _extract_dual_fused(primary, secondary, "doc.pdf", candidate=candidate)
 
 
 @pytest.mark.asyncio

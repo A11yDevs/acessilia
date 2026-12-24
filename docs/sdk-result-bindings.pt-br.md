@@ -66,14 +66,14 @@ família de resultados nesta mudança.
 |---|---|---|---|
 | `document.structure.extract@1` | `structured-document@1` | [Cliente de estrutura](../libs/sdk/src/acessilia_sdk/toolbox/clients/structure.py) retorna envelope; [extração do core](../libs/core/src/acessilia_core/manifest/toolbox_extractor.py), [fusão](../libs/core/src/acessilia_core/pipeline/fusion.py) e [benchmark](../scripts/bench/toolbox.py) o leem | **Reutilizar docstruct**, incluindo `StructuredDocument` e adaptadores de payload; não gerar outro modelo canônico de manifesto/elementos |
 | `document.layout.analyze@1` | `layout-analysis@1` | [Cliente de layout](../libs/sdk/src/acessilia_sdk/toolbox/clients/layout.py) retorna envelope; helpers existentes toleram listas/mapas de páginas, mas não extraem classificações do MinerU | **Publicado, selecionado para o PR 2**: binding do SDK que distingue variantes; definições operacionais geradas e reuso da docstruct no ramo de manifesto, conforme detalhado abaixo |
-| `math.recognize@1` | `latex@1` | [Cliente matemático](../libs/sdk/src/acessilia_sdk/toolbox/clients/math.py), `recognized_formulas`, [operações de fórmulas](../libs/sdk/src/acessilia_sdk/operations/formula.py), [binding matemático do core](../libs/core/src/acessilia_core/toolbox/toolbox_math_tools.py) | **Selecionado**: `LatexResult`; preservar o adaptador de listas de fórmulas legadas e os resultados de expressão única |
-| `math.convert@1` | `mathml@1` | Cliente matemático retorna envelope; operações de fórmulas e bindings do core leem `mathml` ou `latex`, conforme a direção | **Selecionado**: `MathmlResult`; caracterizar primeiro as duas direções de conversão e o comportamento quando falta texto |
-| `math.verbalize@1` | `verbalized@1` | Cliente matemático retorna envelope; operações de fórmulas e bindings do core leem `verbalized` | **Selecionado**: `VerbalizedResult` |
+| `math.recognize@1` | `latex@1` | [Cliente matemático](../libs/sdk/src/acessilia_sdk/toolbox/clients/math.py), `recognized_formulas`, [binding matemático do core](../libs/core/src/acessilia_core/toolbox/toolbox_math_tools.py) | **Selecionado**: `LatexResult`; preservar o adaptador de listas de fórmulas legadas e os resultados de expressão única |
+| `math.convert@1` | `mathml@1` | Cliente matemático retorna envelope; `conversion_text` e bindings do core leem `mathml` ou `latex`, conforme a direção | **Selecionado**: `MathmlResult`; caracterizar primeiro as duas direções de conversão e o comportamento quando falta texto |
+| `math.verbalize@1` | `verbalized@1` | Cliente matemático retorna envelope; `verbalization_text` e bindings do core leem `verbalized` | **Selecionado**: `VerbalizedResult` |
 | `document.adjudicate.page@1` | `page-judgement@1` | [Cliente de adjudicação](../libs/sdk/src/acessilia_sdk/toolbox/clients/adjudicate.py), `page_judgement_probability`, [juiz do core](../libs/core/src/acessilia_core/pipeline/judge.py) | **Selecionado**: `PageJudgement`; manter o comportamento de coerção/falha do adaptador de probabilidades |
 | `document.adjudicate.region@1` | `region-transcription@1` | `transcribe_region` do cliente de adjudicação retorna envelope com `text`/`model` | **Selecionado**: `RegionTranscription`, pequeno resultado complementar do mesmo cliente do SDK |
 | `pdf.validate.pdf_ua@1` | `pdf-validation-report@1` | [Cliente de validação](../libs/sdk/src/acessilia_sdk/toolbox/clients/pdf_validate.py) retorna o documento; [auditoria do core](../libs/core/src/acessilia_core/toolbox/pdf_ua_audit.py) lê conformidade, falhas e contagens | **Selecionado**: `PdfValidationReport`; não conformidade continua sendo um relatório bem-sucedido |
 | `media.inspect@1` | `media-inspection@1` | [Cliente de mídia](../libs/sdk/src/acessilia_sdk/toolbox/clients/media_inspect.py) retorna o documento; [binding do core](../libs/core/src/acessilia_core/toolbox/media_inspect.py) lê dimensões, natureza, contagem e sinal de inspeção visual | **Selecionado**: `MediaInspection`; distinguir medidas desconhecidas/nulas de valores medidos |
-| `pdf.render@2` | `image@2` | [Cliente de PDF](../libs/sdk/src/acessilia_sdk/toolbox/clients/pdf.py) retorna `RenderedPage(image, clip, document)`, do SDK; [binding de renderização do core](../libs/core/src/acessilia_core/pipeline/toolbox.py) e operações de fórmulas o leem | **Selecionado**: `RenderedPageMetadata` apenas para o documento; preservar a leitura verificada do PNG e as verificações do recorte aplicado |
+| `pdf.render@2` | `image@2` | [Cliente de PDF](../libs/sdk/src/acessilia_sdk/toolbox/clients/pdf.py) retorna `RenderedPage(image, clip, document)`, do SDK; [binding de renderização do core](../libs/core/src/acessilia_core/pipeline/toolbox.py) o lê | **Selecionado**: `RenderedPageMetadata` apenas para o documento; preservar a leitura verificada do PNG e as verificações do recorte aplicado |
 | `document.text.spans@1` | `text-spans@1` | `text_spans` do cliente de PDF retorna o documento, `text_spans_by_page` o indexa; [binding do core](../libs/core/src/acessilia_core/toolbox/text_spans.py) alimenta leitores de matemática inline | **Selecionado**: `TextSpansResult`; preservar lotes de páginas, coordenadas e validação dos spans |
 | `document.ocr@1` | `ocr-result@1` | [Cliente de OCR](../libs/sdk/src/acessilia_sdk/toolbox/clients/ocr.py) retorna envelope; SDK/CLI o expõem | **Publicado, adiado**: itens de OCR aninhados e caixas de tamanho fixo |
 | `document.ocr.page@1` | `page-transcription@1` | [Cliente de OCR de página](../libs/sdk/src/acessilia_sdk/toolbox/clients/page_ocr.py) retorna envelope; SDK/CLI o expõem | **Publicado, adiado**: schema plano já representável pelo gerador atual |
@@ -245,7 +245,7 @@ Em particular:
   Estas não correspondem ao schema plano publicado `latex@1`. Preservar o
   adaptador de normalização; a conformidade da saída dos providers permanece
   na [Toolbox #117][provider-followup].
-- As [operações de fórmulas](../libs/sdk/src/acessilia_sdk/operations/formula.py)
+- `conversion_text` e `verbalization_text`, no cliente matemático,
   distinguem uma chave de texto ausente de um valor não textual e suportam
   as duas direções de conversão. Um leitor gerado não deve transformar esses
   casos silenciosamente em outra política de retry/degradação.
@@ -354,7 +354,7 @@ bytes verificados. O reconhecimento normaliza expressões e listas legadas antes
 de ler cada registro LaTeX.
 
 Os leitores validam a forma publicada e lançam `ToolboxContractViolation`.
-Os métodos existentes, operações de fórmulas e normalização de probabilidades
+Os métodos existentes e a normalização de probabilidades
 preservam sua compatibilidade. Atributos opcionais ausentes retornam `None`, mas
 `to_dict()` preserva ausência, null explícito, metadados abertos e extensões.
 A construção direta da dataclass não valida: use `from_dict` para entradas

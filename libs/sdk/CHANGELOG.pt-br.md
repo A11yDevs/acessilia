@@ -7,6 +7,14 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
 ## Não lançado
 
+- **Removido** `acessilia_sdk.operations` (`formula`, `page_judge` e `fusion`,
+  com `Step`, `FormulaCrop` e os demais tipos de resultado) e a execução por trás
+  dos comandos `formula` e `judge` (#639, #804). O SDK não compõe mais operação
+  sobre o documento. Os dois comandos não chamam a Toolbox, informam na saída de
+  erro as capacidades a chamar no lugar e terminam com o código 3; os nomes saem
+  na próxima versão principal. `formula_document` e `judge_document` saem do
+  `acessilia_sdk.cli`. Os clientes atômicos não mudam, e "Comandos
+  descontinuados", no README, liga cada nome removido às chamadas dele.
 - **Adicionado** `ToolboxCanonicalExportClient` para `document.export.canonical@1`
   (AEP-0002, tarefa 12A-2): envia um documento canônico com o perfil que o
   chamador autoriza, recusa a resposta de outra capacidade ou provider, ou que não

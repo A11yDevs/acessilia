@@ -1,7 +1,7 @@
 """Multi-provider fusion adapter binding ``ToolboxConfig`` and logging to the SDK.
 
 Dual-provider structure extraction runs through
-:func:`acessilia_sdk.operations.fusion.extract_dual_payloads` and the fusion
+:func:`acessilia_core.pipeline.dual_extraction.extract_dual_payloads` and the fusion
 through the Toolbox's ``document.fusion.candidate@1`` (#804): the Core never
 fuses two extractions itself, and ``document.structure.arrange@1`` routes the
 pages (#804). The core owns ``ToolboxConfig`` client lifecycle and operational
@@ -29,9 +29,12 @@ from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
 from acessilia_core.manifest.toolbox_fusion_candidate_records import (
     persist_fusion_candidate,
 )
+from acessilia_core.pipeline.dual_extraction import (
+    DualFusionUnavailable,
+    extract_dual_payloads,
+)
 from acessilia_core.ports import RemoteOperations
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
-from acessilia_sdk.operations.fusion import DualFusionUnavailable, extract_dual_payloads
 from acessilia_sdk.toolbox import ToolboxContractViolation
 from acessilia_sdk.toolbox.clients import ToolboxStructureClient
 
@@ -72,7 +75,7 @@ async def extract_fused(
     """Extract with the primary + secondary providers and fuse in the Toolbox.
 
     Delegates the dual-provider extraction to
-    :func:`acessilia_sdk.operations.fusion.extract_dual_payloads` and the
+    :func:`acessilia_core.pipeline.dual_extraction.extract_dual_payloads` and the
     fusion to ``document.fusion.candidate@1``, keeping ``ToolboxConfig`` client
     construction/teardown and operational logs in the core. There is no local
     fusion behind the capability (#804): its failure propagates typed.
@@ -92,7 +95,7 @@ async def extract_fused(
     Verified pilot: with ``toolbox.verify_authority`` the source file is never
     sent. The extraction has to reference the artifact the structure extractor
     stored, and a missing artifact becomes a provider error instead of a
-    re-upload -- the SDK only falls back when it receives ``file_path``
+    re-upload -- the extraction only falls back when it receives ``file_path``
     (#1202), the same contract the single extraction keeps in
     ``toolbox_extractor_fallback``. Without an artifact id there is nothing to
     reference, so the call is refused before any client is built, like the
@@ -104,7 +107,7 @@ async def extract_fused(
         )
     primary = primary_provider or toolbox.providers["toolbox_provider"]
     secondary = secondary_provider
-    # The SDK re-sends the source on artifact-not-found whenever it has one;
+    # The extraction re-sends the source on artifact-not-found whenever it has one;
     # under verification the stored artifact is the only accepted input.
     source = None if toolbox.verify_authority else file_path
 

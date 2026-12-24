@@ -2,9 +2,8 @@
 
 :func:`run_steps` crops one formula region (``pdf.render@3``), recognizes it
 (``math.recognize@2``), then converts and verbalizes the chosen candidate
-(``math.convert``, ``math.verbalize``). It replaces the deprecated SDK alias
-the harness used before (#1136); ``tests/test_bench_formula_chain.py`` holds
-both to the same requests and the same result while the alias exists.
+(``math.convert``, ``math.verbalize``). ``tests/test_bench_formula_chain.py``
+pins its requests and results.
 
 The clients' typed errors are raised unchanged. The Toolbox applies the crop
 and ranks the candidates; nothing here computes on the document.

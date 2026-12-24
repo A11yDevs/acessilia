@@ -2,6 +2,16 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.72 — a extração com dois provedores pertence ao core (#639, #804)
+
+`extract_dual_payloads`, `DualExtraction` e `DualFusionUnavailable` passam de
+`acessilia_sdk.operations.fusion` para `acessilia_core.pipeline.dual_extraction`:
+pedir a dois provedores e decidir o que fazer quando um falha é coordenação. As
+chamadas em paralelo, o envio de um artefato ausente, o cancelamento e a
+classificação de falhas não mudam. `DualExtraction.steps`, que o core nunca leu,
+deixa de existir. O core não importa nada das operações do SDK, que foram
+removidas.
+
 ## 0.3.71 — TXT e HTML são renderizados pela Toolbox (AEP-0002, tarefa 12A-2)
 
 O `export_accessible_document` não renderiza mais TXT e HTML em processo: depois

@@ -61,14 +61,14 @@ reader justifies generating its whole result family in this change.
 |---|---|---|---|
 | `document.structure.extract@1` | `structured-document@1` | [structure client](../libs/sdk/src/acessilia_sdk/toolbox/clients/structure.py) returns an envelope; [core extraction](../libs/core/src/acessilia_core/manifest/toolbox_extractor.py), [fusion](../libs/core/src/acessilia_core/pipeline/fusion.py) and [benchmark](../scripts/bench/toolbox.py) read it | **Reuse docstruct**, including `StructuredDocument` and payload adapters; do not generate another canonical manifest/element model |
 | `document.layout.analyze@1` | `layout-analysis@1` | [layout client](../libs/sdk/src/acessilia_sdk/toolbox/clients/layout.py) returns an envelope; existing helpers tolerate page lists/maps but do not extract MinerU classifications | **Published, selected for PR 2**: a variant-aware SDK binding; generated operational definitions plus reused docstruct for the manifest branch, as detailed below |
-| `math.recognize@1` | `latex@1` | [math client](../libs/sdk/src/acessilia_sdk/toolbox/clients/math.py), `recognized_formulas`, [formula operations](../libs/sdk/src/acessilia_sdk/operations/formula.py), [core math binding](../libs/core/src/acessilia_core/toolbox/toolbox_math_tools.py) | **Selected**: `LatexResult`; preserve the legacy formula-list adapter as well as single-expression results |
-| `math.convert@1` | `mathml@1` | Math client returns an envelope; formula operations and core bindings read `mathml` or `latex`, according to direction | **Selected**: `MathmlResult`; characterize both conversion directions and missing-text behavior first |
-| `math.verbalize@1` | `verbalized@1` | Math client returns an envelope; formula operations and core bindings read `verbalized` | **Selected**: `VerbalizedResult` |
+| `math.recognize@1` | `latex@1` | [math client](../libs/sdk/src/acessilia_sdk/toolbox/clients/math.py), `recognized_formulas`, [core math binding](../libs/core/src/acessilia_core/toolbox/toolbox_math_tools.py) | **Selected**: `LatexResult`; preserve the legacy formula-list adapter as well as single-expression results |
+| `math.convert@1` | `mathml@1` | Math client returns an envelope; `conversion_text` and core bindings read `mathml` or `latex`, according to direction | **Selected**: `MathmlResult`; characterize both conversion directions and missing-text behavior first |
+| `math.verbalize@1` | `verbalized@1` | Math client returns an envelope; `verbalization_text` and core bindings read `verbalized` | **Selected**: `VerbalizedResult` |
 | `document.adjudicate.page@1` | `page-judgement@1` | [adjudication client](../libs/sdk/src/acessilia_sdk/toolbox/clients/adjudicate.py), `page_judgement_probability`, [core judge](../libs/core/src/acessilia_core/pipeline/judge.py) | **Selected**: `PageJudgement`; retain the probability adapter's existing coercion/failure behavior |
 | `document.adjudicate.region@1` | `region-transcription@1` | Adjudication client's `transcribe_region` returns an envelope containing `text`/`model` | **Selected**: `RegionTranscription`, the small companion result of the same SDK client |
 | `pdf.validate.pdf_ua@1` | `pdf-validation-report@1` | [validation client](../libs/sdk/src/acessilia_sdk/toolbox/clients/pdf_validate.py) returns the document; [core audit](../libs/core/src/acessilia_core/toolbox/pdf_ua_audit.py) reads compliance, failures and counts | **Selected**: `PdfValidationReport`; non-compliance remains a successful report |
 | `media.inspect@1` | `media-inspection@1` | [media client](../libs/sdk/src/acessilia_sdk/toolbox/clients/media_inspect.py) returns the document; [core binding](../libs/core/src/acessilia_core/toolbox/media_inspect.py) reads dimensions, nature, count and visual-inspection flag | **Selected**: `MediaInspection`; distinguish unknown/null measurements from measured values |
-| `pdf.render@2` | `image@2` | [PDF client](../libs/sdk/src/acessilia_sdk/toolbox/clients/pdf.py) returns SDK-owned `RenderedPage(image, clip, document)`; [core render binding](../libs/core/src/acessilia_core/pipeline/toolbox.py) and formula operations read it | **Selected**: `RenderedPageMetadata` for the document only; preserve verified PNG retrieval and applied-clip checks |
+| `pdf.render@2` | `image@2` | [PDF client](../libs/sdk/src/acessilia_sdk/toolbox/clients/pdf.py) returns SDK-owned `RenderedPage(image, clip, document)`; [core render binding](../libs/core/src/acessilia_core/pipeline/toolbox.py) reads it | **Selected**: `RenderedPageMetadata` for the document only; preserve verified PNG retrieval and applied-clip checks |
 | `document.text.spans@1` | `text-spans@1` | PDF client's `text_spans` returns the document, `text_spans_by_page` indexes it; [core binding](../libs/core/src/acessilia_core/toolbox/text_spans.py) feeds inline-math readers | **Selected**: `TextSpansResult`; preserve page batching, coordinates and span validation |
 | `document.ocr@1` | `ocr-result@1` | [OCR client](../libs/sdk/src/acessilia_sdk/toolbox/clients/ocr.py) returns the envelope; SDK/CLI expose it | **Published, deferred**: nested OCR items and fixed-size boxes |
 | `document.ocr.page@1` | `page-transcription@1` | [page OCR client](../libs/sdk/src/acessilia_sdk/toolbox/clients/page_ocr.py) returns the envelope; SDK/CLI expose it | **Published, deferred**: a flat schema already expressible by the current generator |
@@ -232,9 +232,9 @@ In particular:
   both single-expression documents and legacy `formulas` lists. The latter is
   not the published flat `latex@1` schema. Preserve the normalization adapter;
   provider output conformance remains [Toolbox #117][provider-followup].
-- [Formula operations](../libs/sdk/src/acessilia_sdk/operations/formula.py)
-  distinguish an absent text key from a non-string value and support both
-  conversion directions. A generated reader must not silently turn those
+- `conversion_text` and `verbalization_text`, in the math client, distinguish an
+  absent text key from a non-string value and support both conversion
+  directions. A generated reader must not silently turn those
   cases into a different retry/degradation policy.
 - `page_judgement_probability` currently accepts coercible probabilities,
   including numeric strings, and returns `None` for unusable answers. Its
@@ -335,7 +335,7 @@ without replacing verified image bytes. Recognition normalizes single expression
 and legacy formula lists before reading individual LaTeX records.
 
 These readers enforce the published shape and raise `ToolboxContractViolation`.
-Existing raw methods, formula operations and probability normalization keep their
+Existing raw methods and probability normalization keep their
 compatibility behavior. Optional attributes read as `None` when absent, while
 `to_dict()` preserves absence, explicit nulls, open metadata and extension fields.
 Direct dataclass construction is not validation; use `from_dict` for untrusted

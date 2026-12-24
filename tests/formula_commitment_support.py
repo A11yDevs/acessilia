@@ -29,11 +29,11 @@ from acessilia_core.pipeline.checkpointing import (
 )
 from acessilia_core.pipeline.document_obligations import reconcile_document_steps
 from acessilia_core.pipeline.enrichment import formula_commitment
+from acessilia_core.pipeline.formula_crop import FormulaCrop
 from acessilia_core.pipeline.handlers.registry import bind_run, build_method_registry
 from acessilia_core.planning.commitment import JobCommitments
 from acessilia_core.planning.models import NominalPlan
 from acessilia_core.planning.planner_agent import PlannerAgent
-from acessilia_sdk.operations.formula import FormulaCrop
 from acessilia_sdk.toolbox.recovery import automatic_recovery
 from backend.config.settings import settings
 from backend.services import operation_journal as journal

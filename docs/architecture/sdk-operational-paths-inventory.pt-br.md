@@ -6,7 +6,12 @@ Este é o inventário estático de [#639, SDK-05 item 1](https://github.com/A11y
 
 **Atualização, 2026-12-22.** As linhas B1 e C2–C5 descrevem o estado depois que o harness de benchmark e o Core deixaram de usar `acessilia_sdk.operations.formula` (#639, #804). As demais linhas, números de linha e afirmações abaixo conservam a revisão examinada, inclusive as menções a esses antigos consumidores.
 
-**Atualização, 2026-12-23.** Os comandos das linhas E1 e E2 estão obsoletos: imprimem um aviso na saída de erro e saem na próxima versão principal do SDK. Eles ainda executam as composições localmente, e G04 continua aberto enquanto for assim. Por isso, essas composições e as demais de `acessilia_sdk.operations` precisam sair do SDK distribuído antes que G04 possa ser aceito para o Core 0.3.0, tenha ou não saído até lá a próxima versão principal do SDK, que remove os nomes dos comandos.
+**Atualização, 2026-12-23.** Os caminhos operacionais deste inventário saíram do SDK (#639, #804), em dois marcos:
+
+1. **Sem execução local.** `acessilia_sdk.operations` foi removido, com as linhas O0–O3 e A1–A9. A extração dupla da linha C1 passou para `Core/pipeline/dual_extraction.py`, porque pedir a dois provedores e tratar a falha de um é coordenação. Os comandos das linhas E1 e E2 não chamam a Toolbox: informam as capacidades a chamar no lugar e terminam com o código 3. Os testes da linha B2 saíram com os aliases; `libs/sdk/tests/test_distribution_boundary.py` confere a distribuição instalada, e `libs/core/tests/test_formula_calls.py`, `test_page_judge_calls.py`, `test_dual_extraction.py` e `tests/test_bench_formula_chain.py` mantêm as chamadas dos consumidores restantes.
+2. **Sem os nomes dos comandos.** `formula` e `judge` saem da linha de comando na próxima versão principal do SDK.
+
+Isto não aceita o G04, que também exige a evidência de recuperação e o registro em #735. As linhas abaixo conservam a revisão examinada.
 
 ## Evidência e escopo
 
