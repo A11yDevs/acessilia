@@ -8,6 +8,9 @@ import httpx
 class ToolboxError(Exception):
     """Erro base para falhas de comunicação com a Acessilia Toolbox."""
 
+    #: The capability whose call failed, when the caller recorded it.
+    capability: str | None = None
+
 
 class ToolboxProviderUnavailable(ToolboxError):
     """Provedor da Toolbox está offline ou não respondeu.

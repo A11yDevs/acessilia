@@ -417,6 +417,13 @@ class Settings:
             provider_default("toolbox_structure_repair_provider"),
         )
     )
+    # The arrangement of the extracted structure before planning (#804 F1a).
+    toolbox_structure_arrange_provider: str = field(
+        default_factory=lambda: os.getenv(
+            "TOOLBOX_STRUCTURE_ARRANGE_PROVIDER",
+            provider_default("toolbox_structure_arrange_provider"),
+        )
+    )
     # The visual-text analysis and the table computations the Core used to run
     # locally (#1135, document.visual.context@1 and document.table.normalize@1).
     # Their own keys: the docstruct compositions are not the extraction's.

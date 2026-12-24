@@ -54,6 +54,7 @@ import hashlib
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from acessilia_core.capability_records import (
@@ -71,6 +72,7 @@ from acessilia_core.manifest.models import (
 from acessilia_core.manifest.toolbox_docstruct_capabilities import (
     PROPAGATING_ERRORS,
     UNKNOWN_OUTCOME_ERRORS,
+    invalid_answer,
     journal_identity,
     open_client,
     request_digest,
@@ -83,10 +85,7 @@ from acessilia_sdk.toolbox.clients.inline_math import (
     CONTRACT as INLINE_MATH_CONTRACT,
     ToolboxInlineMathClient,
 )
-from acessilia_sdk.toolbox.errors import (
-    ToolboxOperationCancelled,
-    ToolboxProviderOutputInvalid,
-)
+from acessilia_sdk.toolbox.errors import ToolboxOperationCancelled
 
 #: The capability id and the request contract this seam speaks.
 CAPABILITY = INLINE_MATH_CAPABILITY
@@ -361,10 +360,7 @@ class InlineMathAnswer:
         return any(result.get("changed") for result in self.results)
 
 
-def _invalid(message: str) -> ToolboxProviderOutputInvalid:
-    return ToolboxProviderOutputInvalid(
-        f"The Toolbox {LABEL} capability {message}"
-    )
+_invalid = partial(invalid_answer, f"{LABEL} capability")
 
 
 def _fingerprint(value: Any, what: str) -> str:

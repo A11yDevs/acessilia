@@ -13,9 +13,9 @@ import unicode_repair_support
 from core_config_support import core_config
 from jsonschema import Draft202012Validator
 from pddl_support import build_element, build_manifest
+from structure_arrange_support import build_processing_manifest
 
 from acessilia_core.manifest import toolbox_unicode_repair as tur
-from acessilia_core.manifest.builder import build_processing_manifest
 from acessilia_core.manifest.detectors.text import detect_legacy_unicode_needs
 from acessilia_core.manifest.models import (
     Artifact,

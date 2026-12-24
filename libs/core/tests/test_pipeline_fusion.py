@@ -9,7 +9,7 @@ import pytest
 from core_config_support import toolbox_config
 from fusion_candidate_support import as_extraction
 
-from acessilia_core.pipeline.fusion import apply_page_routes, extract_fused
+from acessilia_core.pipeline.fusion import extract_fused
 from acessilia_sdk.toolbox import ToolboxProviderUnavailable
 from docstruct.fusion.payload import group_payload_by_page as _group_by_page
 
@@ -537,32 +537,6 @@ async def test_extract_fused_logs_both_failures_and_artifact_fallbacks_when_both
     assert "artifact art-9 not in the Toolbox; uploading for mineru" in joined
     assert "provider docling failed (ToolboxProviderUnavailable)" in joined
     assert "provider mineru failed (ToolboxProviderUnavailable)" in joined
-
-
-def test_apply_page_routes_warns_when_secondary_misses_routed_page():
-    from acessilia_core.logger import logger
-
-    primary = {
-        "document": {
-            "pages": [{"page_number": 1, "width": 100.0, "height": 200.0, "element_ids": ["p1"]}],
-            "elements": [{"id": "p1", "type": "paragraph", "text": "p1", "page_number": 1, "reading_order": 1}],
-        }
-    }
-    secondary = {"document": {"pages": [], "elements": []}}
-    evidence = [{"page_number": 1, "stats": {"route": "mineru"}}]
-
-    warnings: list[str] = []
-    sink_id = logger.add(lambda message: warnings.append(str(message)), level="WARNING")
-    try:
-        payload, replaced = apply_page_routes(
-            primary, secondary, evidence, secondary_provider="mineru"
-        )
-    finally:
-        logger.remove(sink_id)
-
-    assert payload is primary
-    assert replaced == {}
-    assert any("has no elements on pages [1]" in msg for msg in warnings)
 
 
 @pytest.mark.asyncio

@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from core_config_support import fusion_config, toolbox_config
 from pddl_support import NOW, build_element, build_manifest, build_obligation
+from slide_structure_reference import _absorb_near_pictures
 
 from acessilia_core.execution.executor import ExecutorAgent, MethodRegistry
 from acessilia_core.execution.models import MethodResult
@@ -26,15 +27,14 @@ from acessilia_core.manifest.models import (
     ManifestElement,
     Provenance,
 )
-from acessilia_core.manifest.slides import _absorb_near_pictures
 from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
-from acessilia_core.pipeline.fusion import apply_page_routes
 from acessilia_core.planning.models import DomainIdentity, NominalPlan, PlanStep
 from acessilia_sdk.toolbox import (
     ToolboxProviderUnavailable,
     ToolboxTimeout,
     ToolboxUnavailable,
 )
+from docstruct.fusion.payload import route_pages
 
 # ---------------------------------------------------------------------------
 # 1. ToolboxManifestExtractor._extract_with
@@ -264,11 +264,11 @@ async def test_extract_with_identical_dual_providers_skips_fusion(
 
 
 # ---------------------------------------------------------------------------
-# 2. apply_page_routes
+# 2. page routing (in the Toolbox since #804)
 # ---------------------------------------------------------------------------
 
 
-def test_apply_page_routes_merges_routed_pages_unpaged_elements_and_summary() -> None:
+def test_page_routing_merges_routed_pages_unpaged_elements_and_summary() -> None:
     primary_res = {
         "status": "succeeded",
         "document": {
@@ -304,10 +304,8 @@ def test_apply_page_routes_merges_routed_pages_unpaged_elements_and_summary() ->
         {"page_number": 3, "stats": {"route": "mineru"}},
     ]
 
-    routed_res, replaced = apply_page_routes(
-        primary_res, secondary_res, evidence, secondary_provider="mineru"
-    )
-    doc = routed_res["document"]
+    routed = route_pages(primary_res, secondary_res, evidence, secondary_provider="mineru")
+    doc, replaced, evidence = routed.payload["document"], routed.replaced, routed.page_evidence
 
     assert set(replaced) == {2}
     assert [e["id"] for e in replaced[2]] == ["p-2"]
@@ -473,7 +471,7 @@ def test_absorb_near_pictures_takes_label_keeps_single_caption_and_merges_side_b
         "cap-solo", "caption", text="Figure 1: System overview", box=(10, 41, 40, 45), reading_order=3
     )
 
-    kept_solo = _absorb_near_pictures([solo, solo_label, solo_caption], fractions)
+    kept_solo = _absorb_near_pictures([solo, solo_label, solo_caption], fractions, lambda: None)
     assert [e.id for e in kept_solo] == ["pic-solo", "cap-solo"]
     assert solo.metadata["figure_labels"] == ["Input"]
     assert solo.metadata["figure_label_ids"] == ["lbl-solo"]
@@ -486,7 +484,7 @@ def test_absorb_near_pictures_takes_label_keeps_single_caption_and_merges_side_b
         "cap-row", "caption", text="Left | Right", box=(12, 76, 88, 80), reading_order=3
     )
 
-    kept_merged = _absorb_near_pictures([left_pic, right_pic, spanning_caption], fractions)
+    kept_merged = _absorb_near_pictures([left_pic, right_pic, spanning_caption], fractions, lambda: None)
     assert [e.id for e in kept_merged] == ["pic-a"]
     assert left_pic.metadata["merged_picture_ids"] == ["pic-b"]
     assert "Left | Right" in left_pic.metadata["figure_labels"]

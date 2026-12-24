@@ -16,15 +16,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from structure_arrange_support import build_processing_manifest, refined_reading_order
 
 from acessilia_core import i18n
-from acessilia_core.manifest.builder import (
-    _element_bbox,
-    _normalized_element_bbox,
-    _refine_reading_order,
-    build_processing_manifest,
-    is_unstructured_page_placeholder,
-)
+from acessilia_core.manifest.builder import is_unstructured_page_placeholder
+from acessilia_core.manifest.detectors import normalized_element_bbox, oriented_bbox
 from acessilia_core.manifest.models import (
     BoundingBox,
     ManifestElement,
@@ -283,7 +279,7 @@ CASES: dict[str, tuple[list[ManifestElement], list[str]]] = {
 def test_reading_order_matches_the_current_builder(case: str) -> None:
     elements, expected = CASES[case]
 
-    refined = _refine_reading_order(elements)
+    refined = refined_reading_order(elements)
 
     assert [element.id for element in refined] == expected
     assert [element.reading_order for element in refined] == list(
@@ -292,14 +288,14 @@ def test_reading_order_matches_the_current_builder(case: str) -> None:
 
 
 def test_reading_order_of_nothing_is_nothing() -> None:
-    assert _refine_reading_order([]) == []
+    assert refined_reading_order([]) == []
 
 
 def test_refinement_returns_the_same_element_objects() -> None:
     elements, _ = CASES["two columns with banners, top-left"]
     before = {id(element) for element in elements}
 
-    refined = _refine_reading_order(elements)
+    refined = refined_reading_order(elements)
 
     assert {id(element) for element in refined} == before
 
@@ -307,7 +303,7 @@ def test_refinement_returns_the_same_element_objects() -> None:
 # --- Box geometry -------------------------------------------------------------
 
 BOX_CASES = {
-    # origin: (stored box, screen box from _element_bbox, page fractions)
+    # origin: (stored box, screen box (y down), page fractions)
     "TOPLEFT": ((60, 80, 300, 160), (60, 80, 300, 160), (0.1, 0.1, 0.5, 0.2)),
     "BOTTOMLEFT": ((60, 720, 300, 640), (60, -720, 300, -640), (0.1, 0.1, 0.5, 0.2)),
     "UNKNOWN, y up": ((60, 720, 300, 640), (60, -720, 300, -640), (0.1, 0.1, 0.5, 0.2)),
@@ -340,8 +336,8 @@ def test_element_boxes_keep_their_origin(case: str) -> None:
         ],
     )
 
-    assert _element_bbox(element) == screen
-    assert _normalized_element_bbox(element, {1: (600.0, 800.0)}) == pytest.approx(
+    assert oriented_bbox(element).top_down() == screen
+    assert normalized_element_bbox(element, {1: (600.0, 800.0)}) == pytest.approx(
         fractions
     )
 
@@ -351,13 +347,13 @@ def test_boxes_are_missing_without_provenance_or_page_size() -> None:
     unboxed = _element("unboxed", None)
     no_page = _element("no-page", (60, 80, 300, 160), page=None)
 
-    assert _element_bbox(unboxed) is None
-    assert _normalized_element_bbox(unboxed, {1: (600.0, 800.0)}) is None
-    assert _normalized_element_bbox(no_page, {1: (600.0, 800.0)}) is None
-    assert _normalized_element_bbox(boxed, None) is None
-    assert _normalized_element_bbox(boxed, {2: (600.0, 800.0)}) is None
-    assert _normalized_element_bbox(boxed, {1: (None, 800.0)}) is None
-    assert _normalized_element_bbox(boxed, {1: (600.0, 0.0)}) is None
+    assert oriented_bbox(unboxed) is None
+    assert normalized_element_bbox(unboxed, {1: (600.0, 800.0)}) is None
+    assert normalized_element_bbox(no_page, {1: (600.0, 800.0)}) is None
+    assert normalized_element_bbox(boxed, None) is None
+    assert normalized_element_bbox(boxed, {2: (600.0, 800.0)}) is None
+    assert normalized_element_bbox(boxed, {1: (None, 800.0)}) is None
+    assert normalized_element_bbox(boxed, {1: (600.0, 0.0)}) is None
 
 
 @pytest.mark.parametrize(

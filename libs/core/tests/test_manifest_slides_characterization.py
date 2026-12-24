@@ -1,4 +1,4 @@
-"""Characterization tests for manifest/models.py, manifest/builder.py, and manifest/slides.py (#612, PR 8).
+"""Characterization tests for manifest/models.py, manifest/builder.py, and the slide structure (#612, PR 8).
 
 Pins the key branches of ``ProcessingManifest.validate_references``,
 ``reconcile_reclassified_element_processing_needs``, ``_build_from_toolbox_json``,
@@ -16,10 +16,15 @@ from pathlib import Path
 import pytest
 from pddl_support import NOW, build_element, build_manifest, build_obligation
 from pydantic import ValidationError
+from slide_structure_reference import (
+    SlideOptions,
+    _split_across_slides,
+    structure_as_slides,
+)
+from structure_arrange_support import build_processing_manifest
 
 from acessilia_core.manifest.builder import (
     SECONDARY_EXTRACTION_ARTIFACT_ID,
-    build_processing_manifest,
     reconcile_reclassified_element_processing_needs,
 )
 from acessilia_core.manifest.models import (
@@ -32,10 +37,26 @@ from acessilia_core.manifest.models import (
     ProcessingManifest,
     Provenance,
 )
-from acessilia_core.manifest.slides import _split_across_slides, structure_as_slides
 from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
 
 TOOLBOX_FIXTURE = Path(__file__).parent / "fixtures" / "toolbox-v2-contract.json"
+
+
+def _as_slides(manifest: ProcessingManifest, page_fractions) -> None:
+    """The slide structure the Toolbox applies (#804), on a manifest's elements."""
+    manifest.elements = structure_as_slides(
+        manifest.pages,
+        manifest.elements,
+        SlideOptions(
+            visual_coverage=0.5,
+            fold_figure_labels=True,
+            fallback_title=manifest.source.filename.rsplit(".", 1)[0],
+            heading="Slide {number} of {total}",
+            heading_with_title="Slide {number} of {total}: {title}",
+        ),
+        check_deadline=lambda: None,
+        page_fractions=page_fractions,
+    )
 
 
 def _manifest_dict() -> dict:
@@ -523,7 +544,7 @@ class TestSlidesCharacterization:
         ]
         manifest.summary.page_count = 1
 
-        structure_as_slides(
+        _as_slides(
             manifest,
             page_fractions=lambda _: None,
         )
@@ -563,7 +584,7 @@ class TestSlidesCharacterization:
             "s1-pic": (0.05, 0.05, 0.90, 0.85),
             "s1-cap": (0.05, 0.88, 0.25, 0.93),
         }
-        structure_as_slides(
+        _as_slides(
             manifest,
             page_fractions=lambda el: boxes.get(el.id),
         )
