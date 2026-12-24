@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 import respx
 
+from acessilia_core.ports import PHASE_MANIFEST
 from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 from backend.api.worker import ApiJob, _job_from_record, durable_request
 from backend.config.settings import Settings, settings
@@ -27,6 +28,7 @@ from backend.services.logical_commitment import SqliteLogicalCommitments
 from backend.services.run_ports import service_run_ports
 from tests.core_config_support import core_config
 from tests.identified_toolbox_support import URL, Toolbox
+from tests.test_job_resume import isolated_worker  # noqa: F401
 
 PROFILE = "obligations@2.4"
 TASK = "service-task"
@@ -93,6 +95,35 @@ def test_the_option_refuses_a_dry_run_even_by_default(monkeypatch, dry_run):
         Settings()
     monkeypatch.setenv("PDDL_EXECUTE_DRY_RUN", "false")
     assert Settings().logical_commitment_pilot is True
+
+
+@pytest.mark.parametrize("pilot", ["true", "false"])
+@pytest.mark.parametrize("value", ["", " ", "tru", "falsee", "2"])
+@pytest.mark.parametrize("name", ["PDDL_EXECUTE_DRY_RUN", "PMV_EXECUTE_DRY_RUN"])
+def test_an_unknown_dry_run_value_is_refused_and_not_read_as_false(monkeypatch, name, value, pilot):
+    monkeypatch.setenv("LOGICAL_COMMITMENT_PILOT", pilot)
+    monkeypatch.setenv("PDDL_PLANNING_PROFILE", PROFILE)
+    monkeypatch.delenv("PDDL_EXECUTE_DRY_RUN", raising=False)
+    monkeypatch.setenv("PMV_EXECUTE_DRY_RUN", "false")
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValueError, match=f"{name} must be true or false"):
+        Settings()
+
+
+@pytest.mark.parametrize(("current", "legacy", "expected"), [
+    ("true", None, True), (" SIM ", None, True), ("1", None, True),
+    ("False", None, False), ("n\u00e3o", None, False), ("0", None, False), ("off", None, False), ("no", None, False),
+    (None, "true", True), (None, "false", False), (None, None, True),
+    ("true", "false", True), ("false", "true", False), ("false", "tru", False),
+])
+def test_the_dry_run_reads_the_current_name_before_the_legacy_one(monkeypatch, current, legacy, expected):
+    monkeypatch.delenv("LOGICAL_COMMITMENT_PILOT", raising=False)
+    for name, value in (("PDDL_EXECUTE_DRY_RUN", current), ("PMV_EXECUTE_DRY_RUN", legacy)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    assert Settings().pddl_execute_dry_run is expected
 
 
 def test_a_dry_run_without_the_option_still_starts(monkeypatch):
@@ -234,39 +265,43 @@ async def test_a_pilot_job_that_stopped_keeps_its_journal(toolbox, monkeypatch, 
 @pytest.mark.parametrize(("profile", "dry_run", "reason"), [
     ("causal@1", False, "commitment_planning_profile"), (PROFILE, True, "commitment_dry_run"),
 ])
-async def test_a_job_resumed_under_another_configuration_never_reaches_the_pipeline(
-    toolbox, monkeypatch, source, profile, dry_run, reason
+async def test_a_job_resumed_under_another_configuration_suspends_for_good(
+    toolbox, isolated_worker, monkeypatch, source, profile, dry_run, reason  # noqa: F811
 ):
     """The option is off by then, so only the job itself can ask for its configuration."""
     from backend import service
-    from backend.api.worker import JobExecutor
+    from backend.api import worker
 
-    monkeypatch.setattr(settings, "logical_commitment_pilot", True)
-    job = ApiJob(TASK, source, "doc.pdf", commitment_scope=commitment_pilot.new_commitment_scope())
-    record = json.loads(json.dumps(durable_request(job)))
-    await process(monkeypatch, source, scope=job.commitment_scope, failure=ToolboxRecoveryRequired("uncertain"))
-    kept = SqliteLogicalCommitments().lineage(TASK)
+    job = ApiJob(TASK, source, "doc.pdf", commitment_scope="scope-1")
+    job_store.save_request(TASK, "token", durable_request(job), {"task_id": TASK, "status": "processing"})
+    await process(monkeypatch, source, scope="scope-1", failure=ToolboxRecoveryRequired("uncertain"))
+    job_checkpoint.save(TASK, PHASE_MANIFEST, {"manifest": {}})
+    lineage_id = SqliteLogicalCommitments().lineage(TASK).lineage_id
 
     async def never(*_args, **_kwargs):
         pytest.fail("a pilot job reached a pipeline it cannot run")
 
-    monkeypatch.setattr(settings, "logical_commitment_pilot", False)
-    monkeypatch.setattr(settings, "pddl_planning_profile", profile)
-    monkeypatch.setattr(service, "agente", SimpleNamespace(
-        execute=never, planning_profile=profile, execute_dry_run=dry_run))
-    suspended = []
+    def run_with(profile, dry_run):
+        monkeypatch.setattr(service, "agente", SimpleNamespace(
+            execute=never, planning_profile=profile, execute_dry_run=dry_run))
 
-    async def suspend(_self, _task_id, _attempt_id, _outcome, error):
-        suspended.append(error.reason)
+    run_with(profile, dry_run)
+    await worker.recover_pending_jobs()
+    item = isolated_worker._queue.popleft()
+    assert await item.callback(**item.callback_args) == "interrupted"
 
-    monkeypatch.setattr(JobExecutor, "_suspend_recovery", suspend)
-    assert await JobExecutor().run(_job_from_record({"request": record})) == "interrupted"
-    assert suspended == [reason] and toolbox.submissions == []
+    status = job_store.load_record(TASK)["status"]
+    assert (status["status"], status["recovery_required"]) == ("error", reason)
+    assert job_store.load_latest_attempt(TASK)["state"] == "interrupted"
+    assert toolbox.submissions == []
+    assert source.exists() and job_checkpoint.load(TASK, PHASE_MANIFEST) == {"manifest": {}}
     assert [entry.slot for entry in journal.list_task_entries(TASK)] == ["primary"]
+    assert SqliteLogicalCommitments().lineage(TASK).lineage_id == lineage_id
 
-    seen = await process(monkeypatch, source, scope=job.commitment_scope, resumed=True)
-    assert seen.ports.logical_commitments.task_id == TASK
-    assert SqliteLogicalCommitments().lineage(TASK).lineage_id == kept.lineage_id
+    # The right configuration at the next startup does not queue the job again (F9).
+    run_with(PROFILE, False)
+    await worker.recover_pending_jobs()
+    assert isolated_worker.qsize() == 0
 
 
 @pytest.mark.asyncio

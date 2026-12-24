@@ -644,7 +644,7 @@ class Settings:
         default_factory=lambda: os.getenv("TTS_VOICE", "pt-BR-FranciscaNeural")
     )
     pddl_execute_dry_run: bool = field(
-        default_factory=lambda: _bool_from_env_alias(
+        default_factory=lambda: _strict_bool_from_env_alias(
             ("PDDL_EXECUTE_DRY_RUN", "PMV_EXECUTE_DRY_RUN"),
             True,
         )
@@ -1032,10 +1032,14 @@ DEPRECATED_ENV_ALIASES: dict[str, str] = {
 }
 
 
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on", "sim"})
+_FALSE_VALUES = frozenset({"0", "false", "no", "off", "nao", "n\u00e3o"})
+
+
 def _is_off(value: str | None) -> bool:
     """Whether a switch is set, and to anything the settings do not read as on."""
     switch = (value or "").strip().lower()
-    return bool(switch) and switch not in {"1", "true", "yes", "on", "sim"}
+    return bool(switch) and switch not in _TRUE_VALUES
 
 
 def deprecated_configuration(environ: Mapping[str, str], pipeline_engine: str) -> list[str]:
@@ -1100,13 +1104,26 @@ def _bool_from_env_alias(env_vars: tuple[str, ...], default: bool) -> bool:
     for env_var in env_vars:
         raw_value = os.getenv(env_var)
         if raw_value is not None:
-            return raw_value.strip().lower() in {
-                "1",
-                "true",
-                "yes",
-                "on",
-                "sim",
-            }
+            return raw_value.strip().lower() in _TRUE_VALUES
+    return default
+
+
+def _strict_bool_from_env_alias(env_vars: tuple[str, ...], default: bool) -> bool:
+    """Read a switch whose misspelling must not count as ``false``.
+
+    The first variable that is set decides, as in ``_bool_from_env_alias``; an
+    empty or unknown value there is refused instead of read as off.
+    """
+    for env_var in env_vars:
+        raw_value = os.getenv(env_var)
+        if raw_value is None:
+            continue
+        value = raw_value.strip().lower()
+        if value in _TRUE_VALUES:
+            return True
+        if value in _FALSE_VALUES:
+            return False
+        raise ValueError(f"{env_var} must be true or false, not {raw_value!r}")
     return default
 
 

@@ -24,7 +24,8 @@ Do not turn it on in production.
   option and another profile.
 - `PDDL_EXECUTE_DRY_RUN=false`. The default is `true`, which only simulates the plan:
   the job would end as done with no formula recognized. The service does not start
-  with the option and a dry run.
+  with the option and a dry run, nor with an empty or unknown value here, with or
+  without the pilot.
 
 ## When the option counts
 
@@ -37,7 +38,16 @@ It is read once, when the job is created. The job's record then keeps its mode.
   starts (`commitment_planning_profile`), because that profile writes LaTeX without
   a commitment.
 - It also needs `PDDL_EXECUTE_DRY_RUN=false` until it ends. Resumed under a dry run,
-  it suspends before the pipeline starts (`commitment_dry_run`) and writes nothing.
+  it suspends before the pipeline starts (`commitment_dry_run`): no new Toolbox
+  operation and no new effect.
+- Correcting the configuration does not bring a suspended job back. It keeps the
+  upload, the checkpoints and the journal for their usual time, and ends in the
+  `error` status. A new execution is a
+  [new submission](f9-automatic-recovery.md#recovery-and-a-new-execution). Before a
+  restart, check both options if a pilot job is in progress.
+- The reason of a suspension is in the service log and in the job's record, in the
+  `recovery_required` field. The jobs API does not show it. The suspension also
+  records the job's status and the interrupted attempt.
 - A pilot job that cannot go on fails or suspends, with a reason. It never moves
   to the ordinary path.
 
