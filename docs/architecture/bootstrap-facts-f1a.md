@@ -76,10 +76,30 @@ whole pipeline up to that point to check it:
 | Capability | Allowed requests |
 | --- | --- |
 | `media.inspect`, `document.fusion.candidate`, `document.structure.arrange` | any of version 1 |
-| `document.structure.extract` | only the source, language, provider, version and cache option; no provider parameters, which could ask for recognition |
+| `document.structure.extract` | only the source, language, provider, version and cache option; `docling` or `mineru` as the provider; no provider parameters, which could ask for recognition |
 | `document.structure.repair` | `dry_run: true`, for `chunk_verse`, `extract_line_numbers`, `join_tail` and `xycut_order` |
 | `document.text.repair_unicode` | `mode: detect` |
 | `document.visual.context` | `operation: analyze_ownership` |
+
+`nougat`, `teleocr` and `mineru-hyb` transcribe the page with a model, so they
+need a plan. The Core refuses them when it runs, before it sends anything
+(`EXTRACTION_PROVIDERS` in `acessilia_core/config.py`), whoever built its
+`CoreConfig`. The service applies the same list to `TOOLBOX_PROVIDER` and
+`FUSION_SECONDARY_PROVIDER` and does not start with another provider. The OCR of a
+scanned page by `docling` or `mineru` is allowed: without it there is no original
+text.
+
+**Accepted exception: formulas in MinerU.** Its `basic` tier recognizes formulas
+while it runs, and the Toolbox has no switch for that step. The maintainer decided
+to keep the provider (A11yDevs/acessilia-toolbox#354), so for MinerU the rule is
+about what comes back. The Toolbox returns a block-level formula as a region
+without its LaTeX, and recognizing it takes a plan. A formula inside a sentence
+keeps its LaTeX: without it the sentence would lose part of the original, and it
+has no region of its own to be recognized later. Docling has no such exception:
+the Toolbox asks it not to recognize. The exception ends when MinerU can run
+without recognizing formulas, or when a formula inside a sentence has a region of
+its own to be recognized after the plan. It is reviewed at every change of the
+MinerU version.
 
 Every request must name version 1 of its contract. Another version, a new
 operation, or a value of another type (`dry_run: 1`) is refused until the list is
@@ -110,8 +130,9 @@ content takes a plan.
 - It is a test, not a barrier at run time.
 - It checks what the Core sends, not the options a provider runs with. The
   Toolbox merges each provider's own configuration into a request without
-  parameters, so Docling's `do_formula_enrichment`, `pipeline` and `vlm_engine`,
-  or MinerU's `formula_enable`, could turn recognition on there. The Toolbox's
+  parameters, so Docling's `do_formula_enrichment`, `pipeline` and `vlm_engine`
+  could turn recognition on there, and MinerU's `formula_enable` could return the
+  LaTeX of block-level formulas. The Toolbox's
   published configuration (`providers-config.yaml`) sets none of them for the
   extraction. Whether a deployment keeps it so is an operational check. The Core
   must not learn those options: qualifying a provider's profile for this phase

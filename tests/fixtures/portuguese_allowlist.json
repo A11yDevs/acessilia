@@ -2,7 +2,7 @@
   "_comment": "Portuguese lines that predate the repository-wide scan (#187), counted per file. A count may only go down: lower it when you clean its file, and remove the entry at 0. Intentional Portuguese gets an exemption in tests/test_no_portuguese.py instead.",
   "files": {
     ".env.example": 36,
-    "backend/config/settings.py": 2,
+    "backend/config/settings.py": 1,
     "backend/services/cleanup_service.py": 3,
     "docker-compose.yml": 1,
     "docs/README.md": 4,
@@ -143,7 +143,7 @@
     "tests/test_telegram_upload_paths.py": 1,
     "tests/test_toolbox_e2e.py": 1,
     "tests/test_toolbox_manifest_extractor.py": 9,
-    "tests/test_toolbox_pr125_config.py": 4,
+    "tests/test_toolbox_pr125_config.py": 2,
     "tests/test_unstructured_pages.py": 1,
     "tests/test_web_panel.py": 2
   }

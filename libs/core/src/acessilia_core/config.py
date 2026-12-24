@@ -27,6 +27,30 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
+#: The providers a run may extract the document with, primary or secondary. The
+#: extraction comes before the first plan, when content may be obtained but not
+#: recognized (constitution, section 4.7). Their OCR of a scanned page gives the
+#: original text. MinerU recognizes formulas inside its own run, an accepted
+#: exception (``docs/architecture/bootstrap-facts-f1a.md``). A provider that
+#: transcribes the page with a model (``nougat``, ``teleocr``, ``mineru-hyb``)
+#: needs a plan. Adding one is an architecture decision
+#: (``planning.preparation``).
+EXTRACTION_PROVIDERS: tuple[str, ...] = ("docling", "mineru")
+
+
+def check_extraction_provider(setting: str, provider: str | None) -> None:
+    """Refuse a provider outside :data:`EXTRACTION_PROVIDERS` (#1262).
+
+    ``setting`` names where the choice was made, for the message. An empty
+    value names no provider: the SDK's default, an accepted one, applies.
+    """
+    if provider and provider not in EXTRACTION_PROVIDERS:
+        raise ValueError(
+            f"{setting} must be one of {', '.join(EXTRACTION_PROVIDERS)}, got "
+            f"{provider!r}: the extraction runs before the first plan, when "
+            "content may not be recognized by a model"
+        )
+
 
 @dataclass(frozen=True)
 class ToolboxConfig:
@@ -171,10 +195,12 @@ class CoreConfig:
 __all__ = [
     "CoreConfig",
     "DocumentConfig",
+    "EXTRACTION_PROVIDERS",
     "ExportConfig",
     "FusionConfig",
     "ModelConfig",
     "PathsConfig",
     "ToolboxConfig",
+    "check_extraction_provider",
     "VisionConfig",
 ]

@@ -6,7 +6,7 @@ Brazilian Portuguese: [português brasileiro](0025-format-catalogue-ownership.pt
 - **Date:** 2026-11-17
 - **Components:** docstruct, Core, service, web frontend
 - **Issue:** [#371, E1.9](https://github.com/A11yDevs/acessilia/issues/371)
-- **Update (Core 0.3.73, AEP-0002 task 12A-4):** the job no longer writes the
+- **Update (Core 0.3.74, AEP-0002 task 12A-4):** the job no longer writes the
   benchmark Markdown, so the catalogue has no `internal` entry today. The
   `internal` status and its rule below stay.
 

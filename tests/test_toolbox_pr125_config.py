@@ -86,12 +86,3 @@ def test_mineru_hyb_provider_is_registered():
     hyb = providers["mineru-hyb"]
     assert hyb["config"]["backend"] == "hybrid-engine"
     assert "document.structure.extract" in hyb["capabilities"]
-
-
-def test_mineru_hyb_is_usable_as_the_fusion_secondary_provider():
-    from backend.config.settings import settings
-
-    assert settings.fusion_hybrid_provider == "mineru-hyb"
-    # O default da fusão dual continua sendo o mineru clássico; adotar o híbrido
-    # é uma escolha explícita via FUSION_SECONDARY_PROVIDER.
-    assert settings.fusion_secondary_provider == "mineru"

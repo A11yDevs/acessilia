@@ -57,7 +57,7 @@ that the existing sanitizer already converts to text.
   type plus metadata. No content is silently discarded to obtain compliance.
 - Pure docstruct serializers retain their public fallback behavior and E1.0
   goldens. Internal benchmark Markdown bypasses the Core gate as before
-  (retired in Core 0.3.73). Audio
+  (retired in Core 0.3.74). Audio
   and ZIP consume the worker's already validated outputs. The schema, SDK
   contracts, profile policy and export suffixes remain unchanged. This ADR
   implements the separate activation anticipated by ADR 0023; its packaging

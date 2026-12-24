@@ -169,11 +169,16 @@ VISUAL, UNICODE = "document.visual.context", "document.text.repair_unicode"
         (VISUAL, {"operation": "analyze_ownership"}, True),
         (VISUAL, {"operation": "deduplicate_description"}, False),
         (EXTRACT, {"artifact_id": "a", "provider": "docling"}, True),
-        (EXTRACT, {"do_formula_enrichment": "true"}, False),
-        (EXTRACT, {"pipeline": "vlm"}, False),
-        (EXTRACT, {"vlm_engine": "granitedocling"}, False),
-        (EXTRACT, {"parameters": '{"pipeline": "vlm"}'}, False),
-        (EXTRACT, {"parameters": {"vlm_engine": "x"}}, False),
+        (EXTRACT, {"artifact_id": "a", "provider": "mineru"}, True),
+        (EXTRACT, {"artifact_id": "a"}, False),
+        (EXTRACT, {"provider": "nougat"}, False),
+        (EXTRACT, {"provider": "teleocr"}, False),
+        (EXTRACT, {"provider": "mineru-hyb"}, False),
+        (EXTRACT, {"provider": "docling", "do_formula_enrichment": "true"}, False),
+        (EXTRACT, {"provider": "docling", "pipeline": "vlm"}, False),
+        (EXTRACT, {"provider": "docling", "vlm_engine": "granitedocling"}, False),
+        (EXTRACT, {"provider": "docling", "parameters": '{"pipeline": "vlm"}'}, False),
+        (EXTRACT, {"provider": "docling", "parameters": {"vlm_engine": "x"}}, False),
         ("math.recognize", {}, False),
     ],
 )
@@ -186,6 +191,7 @@ def test_an_allowed_capability_is_allowed_only_to_obtain_or_detect(capability, r
 #: One accepted request of each capability, without its version.
 ACCEPTED: dict[str, dict[str, Any]] = {
     **{capability: {} for capability in PREPARATION_CAPABILITIES},
+    EXTRACT: {"provider": "docling"},
     REPAIR: {"operation": "join_tail", "dry_run": True},
     UNICODE: {"mode": "detect"},
     VISUAL: {"operation": "analyze_ownership"},
@@ -266,6 +272,7 @@ def _execute(capability: str, body: dict[str, Any]) -> Callable[[], Any]:
         ("math.recognize", {}),
         ("document.structure.repair", {"operation": "join_tail", "dry_run": False}),
         ("document.visual.context", {"operation": "deduplicate_description"}),
+        ("document.structure.extract", {"provider": "nougat"}),
     ],
 )
 def test_the_guard_refuses_a_call_outside_the_list(monkeypatch, capability, body):
