@@ -27,7 +27,9 @@ the run recorded in the manifest (``region_inspection_mode``).
 
 **The step can change obligations.** A formula the vision fallback reads as
 a picture becomes one: its formula obligations are replaced by a
-``describe-image``, which the executor skips and the replan plans (M0).
+``describe-image``, which the executor skips and the replan plans (M0). A
+formula left without a reading keeps only ``human-review``
+(``unread_formulas.send_unread_to_review``): its text is not LaTeX to convert.
 
 **What the result means.** ``success`` and ``validated`` say that the step
 ran for every formula of the obligation, not that each one now has LaTeX: a
@@ -90,6 +92,7 @@ from acessilia_core.pipeline.handlers.messages import (
     MSG_FORMULAS_RECOGNIZED,
     MSG_MATH_NO_FORMULA,
 )
+from acessilia_core.pipeline.unread_formulas import send_unread_to_review
 from acessilia_core.ports import (
     FormulaRecognitionDelivery,
     RemoteOperations,
@@ -208,7 +211,12 @@ def _handle_formula_recognizer_method(
     delivery = ports.formula_recognition_delivery
     if delivery is not None:
         return _deliver_formula_observations(delivery, ports.operations, obligation_id)
-    return _recognize_formula_obligation(manifest, obligation_id, config=config, ports=ports, step=step)
+    result = _recognize_formula_obligation(manifest, obligation_id, config=config, ports=ports, step=step)
+    if result.validated and not result.replan:
+        # The step is over: a formula it left without a reading gets none in this run.
+        obligation = next(item for item in manifest.obligations if item.id == obligation_id)
+        send_unread_to_review(manifest, frozenset(obligation.target_ids))
+    return result
 
 
 def _recognize_formula_obligation(

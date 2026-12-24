@@ -89,6 +89,7 @@ from acessilia_core.pipeline.retired_checkpoints import (
     migrate_plan_checkpoint,
     resumed_without_retired,
 )
+from acessilia_core.pipeline.unread_formulas import send_unread_to_review
 from acessilia_core.planning import toolbox_gate
 from acessilia_core.planning.catalogue_refresh import refresh_for_replan
 from acessilia_core.planning.domain_bundle import DomainBundle
@@ -401,6 +402,7 @@ class PddlAccessibilityOrchestrator:
             executor=executor,
         )
         causal_formulas = await causal_runtime.profile_stage(self.planning_profile, manifest, ctx, fast_downward=self.fast_downward, dry_run=self.execute_dry_run, plan_catalog_revision=availability.catalog_revision)
+        send_unread_to_review(manifest)
         self._check_unsatisfied(manifest, execution_report)
 
         payload = build_pddl_structured_payload(

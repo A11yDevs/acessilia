@@ -67,13 +67,12 @@ from pathlib import Path
 from types import MappingProxyType
 
 from acessilia_core.hashing import json_sha256
-from acessilia_core.manifest.builder import formula_has_latex
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import formula_region_evidence
 from acessilia_core.pipeline.enrichment.formula_evidence import (
     RENDERER,
     FormulaEvidence,
-    accepted_reading_is_current,
+    has_read_latex,
 )
 from acessilia_core.pipeline.formula_conversions import (
     conversion_is_current,
@@ -221,37 +220,10 @@ def _unread(element: ManifestElement, source_sha256: str, *, strict: bool = Fals
     crop) is read again. A reading that was produced is never this, whatever
     its markup.
     """
-    if _has_latex(element, strict=strict):
+    if has_read_latex(element, strict=strict):
         return False
     evidence = FormulaEvidence.of(element, source_sha256)
     return "vision.formula" in evidence.refusals or (evidence.crop is None and RENDERER in evidence.refusals)
-
-
-#: The readings a recorded recognition accepted (the legacy step's and the
-#: pilot's readers'); ``text-layer`` is a refusal, not one of them.
-_ACCEPTED_READINGS = frozenset({"math.recognize", "vision"})
-
-
-def _has_latex(element: ManifestElement, *, strict: bool = False) -> bool:
-    """Non-empty text that is LaTeX: because a recorded recognition accepted it
-    as the formula's reading, or by its markup or flag (``formula_has_latex``).
-
-    ``x = 1`` read and accepted is LaTeX whatever its markup. The pilot's
-    readers record the revision the reading left, so an accepted reading
-    stops being evidence once the content is edited (it is LaTeX again only
-    by its markup); a legacy record without a revision is read as before
-    (``formula_evidence.accepted_reading_is_current``). Under the strict
-    evidence mode, neither that legacy record nor the ``latex_markup`` flag
-    is evidence: only a current reading or the text's own markup is.
-    """
-    if not (isinstance(element.text, str) and element.text.strip()):
-        return False
-    recognition = element.metadata.get("formula_recognition")
-    if (isinstance(recognition, dict) and recognition.get("method") in _ACCEPTED_READINGS
-            and (recognition.get("revision") is not None or not strict)
-            and accepted_reading_is_current(recognition, element)):
-        return True
-    return formula_has_latex(element, flag=not strict)
 
 
 def formula_facts(
@@ -268,7 +240,7 @@ def formula_facts(
     ``strict`` is the manifest's evidence mode (:func:`strict_evidence`).
     """
     facts = []
-    if _has_latex(element, strict=strict):
+    if has_read_latex(element, strict=strict):
         facts.append("has-latex")
     else:
         facts.extend(_reading_facts(element, renderable=renderable, source_sha256=source_sha256))

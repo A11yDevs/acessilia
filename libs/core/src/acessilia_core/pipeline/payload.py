@@ -32,6 +32,11 @@ from acessilia_core.pipeline.obligations import (
     _unsatisfied_obligations,
     _unsatisfied_summary,
 )
+from acessilia_core.pipeline.unread_formulas import (
+    MSG_FORMULAS_NOT_READ,
+    UNREAD_FORMULA,
+    with_unread_as_text,
+)
 from acessilia_core.pipeline.visual_failures import (
     _visual_failures,
     records_visual_failures,
@@ -310,6 +315,10 @@ def build_pddl_structured_payload(
         execution_report=execution_report,
         comparison=comparison,
     )
+    if unread := sum(
+        bool(block["metadata"].get(UNREAD_FORMULA)) for page in pages_payload for block in page["blocks"]
+    ):
+        technical_warnings.append(n(*MSG_FORMULAS_NOT_READ, unread).format(count=unread))
     canonical_metadata = _build_canonical_metadata(
         manifest=manifest,
         plan=plan,
@@ -783,7 +792,7 @@ def _manifest_pages_to_payload(manifest: ProcessingManifest) -> list[dict[str, A
     return [
         _build_page_payload(
             page_number,
-            page_elements,
+            with_unread_as_text(page_elements, manifest),
             letterhead_blocks,
             ownership,
             residues,
