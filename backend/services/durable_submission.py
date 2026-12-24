@@ -117,5 +117,6 @@ async def _guarded_submit(
 __all__ = [
     "CORRELATION_NOT_PERSISTED",
     "IDENTITY_UNRECOVERABLE",
+    "NOTHING_SENT",
     "submit_with_journal",
 ]
