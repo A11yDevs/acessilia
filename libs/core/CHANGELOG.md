@@ -13,6 +13,9 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   secondary when the run is dual, in `ToolboxManifestExtractor.extract` and in
   `pipeline.fusion.extract_fused`. A caller that builds its own `CoreConfig` gets
   the same rule as the service.
+- MinerU stays accepted although it recognizes formulas inside its own run: the
+  Toolbox drops the LaTeX of block-level formulas, and the one inside a sentence
+  stays. `docs/architecture/bootstrap-facts-f1a.md` records this exception.
 - **Breaking** the service does not start with another provider in
   `TOOLBOX_PROVIDER` or `FUSION_SECONDARY_PROVIDER`, whatever `FUSION_MODE` is. A
   deployment that uses `nougat`, `teleocr` or `mineru-hyb` has to change it. An

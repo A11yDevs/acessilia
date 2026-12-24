@@ -13,6 +13,9 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   dois provedores, o secundário, em `ToolboxManifestExtractor.extract` e em
   `pipeline.fusion.extract_fused`. Quem monta o próprio `CoreConfig` segue a mesma
   regra do serviço.
+- O MinerU continua aceito, embora reconheça fórmulas dentro da própria execução:
+  a Toolbox descarta o LaTeX das fórmulas em bloco, e o que está no meio de uma
+  frase fica. `docs/architecture/bootstrap-facts-f1a.md` registra essa exceção.
 - **Quebra** o serviço não inicia com outro provedor em `TOOLBOX_PROVIDER` ou
   `FUSION_SECONDARY_PROVIDER`, seja qual for o `FUSION_MODE`. Uma instalação que
   usa `nougat`, `teleocr` ou `mineru-hyb` precisa trocá-lo. Um valor vazio
