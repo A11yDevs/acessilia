@@ -2071,8 +2071,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "usando o modelo de visão"
         ),
         LOG_PDDL_FORMULA_RECOGNIZE_FAILED: (
-            "Fórmula {element_id} (página {page}): o provider do math.recognize falhou neste recorte ({error}); "
-            "usando outro leitor"
+            "Fórmula {element_id} (página {page}): o provider do math.recognize falhou neste recorte ({error}); nenhuma leitura foi feita"
         ),
         LOG_PDDL_FORMULA_RECOGNIZE_EMPTY: (
             "Fórmula {element_id} (página {page}): math.recognize ({provider}) não retornou LaTeX; "
