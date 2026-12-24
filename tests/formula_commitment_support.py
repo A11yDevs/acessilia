@@ -22,6 +22,7 @@ from acessilia_core.execution.models import MethodResult
 from acessilia_core.manifest.models import BoundingBox, ProcessingManifest, Provenance
 from acessilia_core.pipeline.checkpointing import (
     RunCheckpoints,
+    checkpoint_manifest,
     execution_resume,
     load_execution_state,
     resumed_manifest,
@@ -86,10 +87,11 @@ class Job:
         self.source = settings.data_dir / "upload.pdf"
         self.kept = settings.data_dir / "plan.json"
         self.verbalized: list[str] = []
+        self.checkpoints = RunCheckpoints(service_run_ports(TASK).checkpoints, self.config)
         if not self.kept.exists():
             settings.data_dir.mkdir(parents=True, exist_ok=True)
             self.source.write_bytes(b"%PDF-pilot")
-            manifest = document(formulas, verbalize=verbalize)
+            manifest = self.checkpoints.start_manifest(document(formulas, verbalize=verbalize))
             if roots is not None:  # a plan of some goals; the others stay goals of the job (#883)
                 for obligation in manifest.obligations:
                     obligation.selected = True
@@ -101,9 +103,8 @@ class Job:
             # The job's extraction already used the journal: the table exists.
             journal.reserve(TASK, "primary", candidate_operation_id="extraction")
         kept = json.loads(self.kept.read_text())
-        self.manifest = ProcessingManifest.model_validate(kept["manifest"])
+        self.manifest = checkpoint_manifest(kept["manifest"], None)
         self.plan = NominalPlan.model_validate(kept["plan"])
-        self.checkpoints = RunCheckpoints(service_run_ports(TASK).checkpoints, self.config)
 
     def enroll(self, *, resumed: bool = False, scope: str | None = SCOPE) -> PilotPorts | None:
         return asyncio.run(enroll_job(TASK, scope, self.source, self.config.toolbox,
@@ -135,7 +136,7 @@ class Job:
         resume = None
         if state is not None:
             resume = execution_resume(
-                state, ProcessingManifest.model_validate(resumed_manifest(state, self.plan))
+                state, checkpoint_manifest(resumed_manifest(state, self.plan), self.manifest)
             )
         return self.executor(pilot or self.pilot()).execute(
             self.plan, self.manifest, resume=resume, replan_budget=budget,

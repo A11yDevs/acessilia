@@ -131,6 +131,10 @@ class DocumentConfig:
     formula_text_agreement_min: float
     slide_visual_coverage: float
     slide_fold_figure_labels: bool
+    #: A job that starts now writes its planning manifest under the Core's own
+    #: contract, ``core-planning-manifest:1.0.0`` (#908). A job that already
+    #: has a manifest keeps its own, whatever this says.
+    core_planning_manifest: bool = False
 
 
 @dataclass(frozen=True)
