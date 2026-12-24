@@ -300,9 +300,11 @@ retains them. If both manifests already lost a goal, it cannot be inferred.
 ### 5.1 `dual-provider-fusion` method
 
 The `dual-provider-fusion` method (Phase 5) represents extraction fused from
-two toolbox providers (default `docling` + `mineru`) via `docstruct.fusion`.
+two toolbox providers (default `docling` + `mineru`) by the Toolbox's
+`document.fusion.candidate@1` (#804).
 The handler registered in `METHOD_HANDLERS` (`libs/core/src/acessilia_core/pipeline/handlers/registry.py`)
-reuses `acessilia_core.pipeline.fusion.extract_fused`, persists the fused payload to
+adopts the candidate the bootstrap recorded, or asks for a new one through
+`acessilia_core.pipeline.fusion.extract_fused`, persists the fused payload to
 `data_dir/artifacts/fusion/<obligation_id>.json`, and returns it in
 `MethodResult.artifacts`. The `ExecutorAgent` then incorporates the artifact
 into the manifest and associates its `artifact_id` with the executed attempt

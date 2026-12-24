@@ -70,7 +70,7 @@ from acessilia_core.manifest.models import (
     reset_structural_remaps,
     structural_remaps,
 )
-from acessilia_core.manifest.toolbox_fusion_candidate import FusionCandidateBindingError
+from acessilia_core.manifest.toolbox_fusion_candidate import FusionCandidateError
 from acessilia_core.planning.commitment import CommitmentRefused
 from acessilia_core.planning.domain_bundle import DomainBundle
 from acessilia_core.planning.models import NominalPlan, PlanStep
@@ -735,7 +735,7 @@ class ExecutorAgent:
             if isinstance(exc, (
                 ToolboxAuthorityMismatch, ToolboxAuthoritySubstituted,
                 ToolboxAuthorityUnconfirmed, ToolboxOperationCancelled,
-                ToolboxProviderOutputInvalid, FusionCandidateBindingError, CommitmentRefused,
+                ToolboxProviderOutputInvalid, FusionCandidateError, CommitmentRefused,
             )):
                 # An authority refusal cannot authorize another method under
                 # an independent authority; preserve it without a replan.

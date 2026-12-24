@@ -38,6 +38,8 @@ UNDOCUMENTED_SETTINGS = frozenset(
         "PMV_FAST_DOWNWARD_ALIAS",
         "PMV_FAST_DOWNWARD_SEARCH",
         "PMV_MAX_REPLANS",
+        # Deprecated, without effect (#804).
+        "FUSION_CANDIDATE_TOOLBOX_ENABLED",
     }
 )
 

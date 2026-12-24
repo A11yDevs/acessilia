@@ -406,6 +406,7 @@ async def _execute_pipeline(
         )
         # The journal is what lets a pilot job that stopped recover its operations,
         # so only a finished pipeline forgets it; the sweep retires the others.
+        # Any other job keeps it when it suspends (see below).
         keep_journal = pilot is not None
         try:
             resultado = await agente.execute(
@@ -432,6 +433,9 @@ async def _execute_pipeline(
             if isinstance(error, TaskCancelledError) or state_manager.foi_cancelada(task_id):
                 pipeline.finish(outcome="cancelled")
             state_manager.verificar_cancelamento(task_id)
+            # A suspended job is recovered through its journal, even when every
+            # operation already finished and only the local evidence is missing.
+            keep_journal = keep_journal or isinstance(error, ToolboxRecoveryRequired)
             raise
         finally:
             if keep_journal or is_automatic_recovery():

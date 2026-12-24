@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import json
 from contextlib import nullcontext
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
@@ -30,9 +30,9 @@ from acessilia_core.manifest.toolbox_extractor_outcomes import (
 )
 from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
     acquire_fusion_candidate,
+    effective_fusion_candidate_provider,
 )
 from acessilia_core.manifest.toolbox_fusion_candidate_records import (
-    CANDIDATE_NOT_ACQUIRED as _CANDIDATE_NOT_ACQUIRED,
     produce_dual_fusion as _produce_dual_fusion_record,
 )
 from acessilia_core.ports import (
@@ -58,8 +58,9 @@ from acessilia_sdk.toolbox import (
 from acessilia_sdk.toolbox.clients import ToolboxArtifactClient, ToolboxStructureClient
 
 if TYPE_CHECKING:
-    from acessilia_core.pipeline.fusion import FusionCandidateProvider
-    from docstruct.policy import FusionPolicy
+    from acessilia_core.manifest.toolbox_fusion_candidate_exchange import (
+        FusionCandidateProvider,
+    )
 
 
 @dataclass(frozen=True)
@@ -175,7 +176,6 @@ class ToolboxManifestExtractor:
         client: ToolboxStructureClient | None = None,
         artifact_client: ToolboxArtifactClient | None = None,
         enable_ocr: bool = True,
-        fusion_policy: FusionPolicy | None = None,
         fusion_candidate_provider: FusionCandidateProvider | None = None,
     ) -> None:
         # Clients passed in are reused and left open. Otherwise each extraction
@@ -184,12 +184,8 @@ class ToolboxManifestExtractor:
         self._client = client
         self._artifact_client = artifact_client
         self.enable_ocr = enable_ocr
-        # Policy for FUSION_MODE=dual; None keeps the fusion stack's default.
-        self.fusion_policy = fusion_policy
         # The ``fusion-candidate@1`` seam (#804 F1b/C-01, #1117). An explicit
-        # value always wins (tests, advanced callers); otherwise the per-call
-        # ``fusion_config.candidate_enabled`` decides, via
-        # ``effective_fusion_candidate_provider`` (same-named module).
+        # value wins (tests, advanced callers); otherwise the Toolbox fuses.
         self.fusion_candidate_provider = fusion_candidate_provider
 
     def extract(
@@ -548,9 +544,12 @@ class ToolboxManifestExtractor:
                 secondary_result,
                 primary_provider,
                 secondary_provider,
-                fusion_config,
                 toolbox_config,
-                budget=_secondary_budget(toolbox_config, started_clock),
+                # The fusion spends the reserve the secondary left: a secondary
+                # that answers at the end of its budget is still fused (#804).
+                budget=_time_left(
+                    toolbox_config, started_clock, reserve=FUSION_RESERVE_SECONDS, share=0.01
+                ),
                 operations=operations,
             ),
         )
@@ -693,14 +692,11 @@ class ToolboxManifestExtractor:
         toolbox_config: ToolboxConfig,
         data_dir: Path,
         operations: RemoteOperations | None = None,
-        candidate_exchange: Any = _CANDIDATE_NOT_ACQUIRED,
+        candidate_exchange: Any = None,
     ) -> dict[str, Any]:
-        from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
-            effective_fusion_candidate_provider,
-        )
-        from acessilia_core.pipeline.fusion import apply_page_routes, fusion_policy_dict
+        from acessilia_core.pipeline.fusion import apply_page_routes
 
-        fusion, reuse, candidate, candidate_ref = _produce_dual_fusion_record(
+        fusion, reuse, candidate = _produce_dual_fusion_record(
             primary_result,
             secondary_result,
             source_path=source_path,
@@ -709,11 +705,8 @@ class ToolboxManifestExtractor:
             fusion_config=fusion_config,
             toolbox_config=toolbox_config,
             data_dir=data_dir,
-            fusion_policy=self.fusion_policy,
-            fusion_policy_record=fusion_policy_dict(self.fusion_policy),
             fusion_candidate_provider=effective_fusion_candidate_provider(
                 self.fusion_candidate_provider,
-                fusion_config,
                 toolbox_config,
                 operations,
             ),
@@ -731,6 +724,7 @@ class ToolboxManifestExtractor:
         envelope = {
             **result,
             "fusion_reuse": reuse,
+            "fusion_candidate": candidate,
             "fusion": {
                 "status": "complete",
                 "providers": [primary_provider, secondary_provider],
@@ -745,15 +739,6 @@ class ToolboxManifestExtractor:
                 data_dir=data_dir,
             ),
         }
-        if candidate is not None:
-            from acessilia_core.manifest.toolbox_fusion_candidate import (
-                fusion_candidate_evidence,
-            )
-
-            envelope["fusion_candidate"] = {
-                **fusion_candidate_evidence(candidate),
-                "record": candidate_ref,
-            }
         return envelope
 
     def _build_extraction_configuration(
@@ -773,7 +758,9 @@ class ToolboxManifestExtractor:
         config: dict[str, Any] = {
             "fusion": result.get("fusion"),
             "fusion_reuse": result.get("fusion_reuse"),
-            "fusion_policy": asdict(self.fusion_policy) if self.fusion_policy else None,
+            # The contract runs only its default strategy; the key stays for
+            # the readers of older manifests.
+            "fusion_policy": None,
             "ocr": self.enable_ocr,
             "table_structure": True,
             "remote_services": True,
@@ -798,12 +785,16 @@ class ToolboxManifestExtractor:
         return config
 
 
-#: Time kept back from the extraction-wide deadline, when a later step has a
-#: complete result to fall back on, for the work after that step answers:
-#: fusing the payloads, routing pages and writing the evidence. That work is
-#: synchronous, so the deadline cannot interrupt it; at most this many seconds,
-#: and at most a tenth of the deadline.
+#: Time the secondary extraction leaves before the extraction-wide deadline for
+#: the fusion that follows it: at most this many seconds, and at most a tenth of
+#: the deadline.
 SECONDARY_RESERVE_SECONDS = 60.0
+
+#: Time the fusion leaves before the same deadline for verifying the candidate,
+#: routing pages and writing the evidence. That work is synchronous, so the
+#: deadline cannot interrupt it; at most this many seconds, and at most a
+#: hundredth of the deadline.
+FUSION_RESERVE_SECONDS = 5.0
 
 
 def _dual_enabled(fusion_config: FusionConfig, primary_provider: str, dual_fusion: bool) -> bool:
@@ -814,19 +805,22 @@ def _dual_enabled(fusion_config: FusionConfig, primary_provider: str, dual_fusio
     )
 
 
-def _secondary_budget(toolbox: ToolboxConfig, started_clock: float) -> float:
-    """Seconds left, now, for a step after the primary extraction (#603, #1123).
+def _time_left(
+    toolbox: ToolboxConfig, started_clock: float, *, reserve: float, share: float
+) -> float:
+    """Seconds left, now, before the deadline less what a later step needs.
 
-    The time left before the extraction-wide deadline, which counts from
-    ``started_clock``, minus the reserve for the fusion that follows. The name
-    predates #1123: the secondary extraction and the fusion candidate both read
-    it, each when it starts, so each must answer or time out before the
-    extraction-wide deadline, never after it. Zero or less means the time is
-    already spent.
+    The deadline counts from ``started_clock``. The part kept back is ``reserve``
+    seconds, and at most ``share`` of the deadline. Zero or less means the time
+    is already spent.
     """
     deadline = max(1, toolbox.extraction_timeout_seconds)
-    reserve = min(SECONDARY_RESERVE_SECONDS, deadline / 10)
-    return deadline - (perf_counter() - started_clock) - reserve
+    return deadline - (perf_counter() - started_clock) - min(reserve, deadline * share)
+
+
+def _secondary_budget(toolbox: ToolboxConfig, started_clock: float) -> float:
+    """Seconds the secondary extraction may take from now, with a primary (#603)."""
+    return _time_left(toolbox, started_clock, reserve=SECONDARY_RESERVE_SECONDS, share=0.1)
 
 
 def _provider_failure(exc: ToolboxError) -> bool:

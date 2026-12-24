@@ -22,6 +22,9 @@ from acessilia_sdk.toolbox import ToolboxContractViolation, ToolboxError, Toolbo
 from acessilia_sdk.toolbox.clients import ToolboxArtifactClient, ToolboxStructureClient
 from tests.core_config_support import fusion_config, paths_config, toolbox_config
 
+#: The Toolbox fuses every dual extraction (#804): its in-process stand-in.
+pytestmark = pytest.mark.usefixtures("fusion_candidate")
+
 FIXTURE_PDF = Path(__file__).parent / "fixtures" / "tutorials" / "java-oo-3pgs.pdf"
 
 
@@ -296,37 +299,6 @@ def test_dual_mode_takes_the_page_the_router_sends_to_mineru(
         assert result.document["document"] == SAMPLE_TOOLBOX_RESPONSE["document"]
         assert "replaced_primary_pages" not in stored
 
-
-def test_dual_mode_passes_configured_fusion_policy(mock_client, monkeypatch):
-    from docstruct.policy import FusionPolicy
-
-    mock_client.extract_structure = AsyncMock(return_value=SAMPLE_TOOLBOX_RESPONSE)
-    secondary_client = AsyncMock(spec=ToolboxStructureClient)
-    secondary_client.provider = "mineru"
-    secondary_client.extract_structure.return_value = deepcopy(
-        SAMPLE_TOOLBOX_RESPONSE
-    )
-    monkeypatch.setattr(
-        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
-        lambda client_cls, _toolbox, **kwargs: secondary_client,
-    )
-    seen: dict = {}
-
-    def fake_fuse(*args, **kwargs):
-        seen["policy"] = kwargs.get("policy")
-        return {"fusion_stats": {}, "fusion_evidence": {"pages": []}}
-
-    monkeypatch.setattr(
-        "acessilia_core.pipeline.fusion.fuse_extraction_payloads", fake_fuse
-    )
-    policy = FusionPolicy(text_pick="mineru")
-
-    ToolboxManifestExtractor(
-        client=mock_client,
-        fusion_policy=policy,
-    ).extract(FIXTURE_PDF, fusion=fusion_config(mode="dual", secondary_provider="mineru"), toolbox=toolbox_config(use_artifact_store=False), paths=paths_config(), operations=None)
-
-    assert seen["policy"] is policy
 
 
 def test_matching_dual_providers_do_not_create_fusion_obligations(
@@ -1380,7 +1352,6 @@ def _dual_extraction_with_hung_candidate(mock_client, monkeypatch):
     hiding it (#804 MG-07).
     """
     from acessilia_core.manifest import toolbox_extractor as extractor_module
-    from acessilia_core.pipeline import fusion as fusion_module
     from acessilia_sdk.toolbox.clients import ToolboxFusionCandidateClient
 
     mock_client.extract_structure = AsyncMock(return_value=SAMPLE_TOOLBOX_RESPONSE)
@@ -1410,7 +1381,7 @@ def _dual_extraction_with_hung_candidate(mock_client, monkeypatch):
     def forbidden(*_args, **_kwargs):
         pytest.fail("local fusion ran after the candidate deadline")
 
-    monkeypatch.setattr(fusion_module, "fuse_extraction_payloads", forbidden)
+    monkeypatch.setattr("docstruct.fusion.payload.fuse_extraction_payloads", forbidden)
     return started
 
 
@@ -1430,7 +1401,7 @@ def test_candidate_deadline_bounds_a_blocked_fusion_candidate(mock_client, monke
         ToolboxManifestExtractor(client=mock_client).extract(
             FIXTURE_PDF,
             fusion=fusion_config(
-                mode="dual", secondary_provider="mineru", candidate_enabled=True
+                mode="dual", secondary_provider="mineru"
             ),
             toolbox=toolbox_config(
                 use_artifact_store=False, extraction_timeout_seconds=1
@@ -1453,7 +1424,7 @@ def test_cancelling_the_extraction_cancels_a_blocked_fusion_candidate(
     """
     started_candidate = _dual_extraction_with_hung_candidate(mock_client, monkeypatch)
     fusion = fusion_config(
-        mode="dual", secondary_provider="mineru", candidate_enabled=True
+        mode="dual", secondary_provider="mineru"
     )
     toolbox = toolbox_config(use_artifact_store=False, extraction_timeout_seconds=5)
     paths = paths_config()

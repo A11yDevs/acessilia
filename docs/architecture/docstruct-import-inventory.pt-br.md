@@ -46,7 +46,7 @@ plano de redução ao SDK).
 |---|---|---|---|
 | contrato | 2 | Modelos, mensagens e schemas de interoperabilidade | Importável em qualquer lugar, até a ADR de contratos decidir onde ficam |
 | validação | 1 | Verificação de um documento contra um schema ou regras | Transitória, fixada: a validação de schema fica perto da camada de interoperabilidade; a auditoria do documento vira capacidade |
-| política | 2 | Regras de decisão que o Core usa para coordenar | Transitória, fixada: a parte estratégica vai para o Core (ADR-0029); os parâmetros dos algoritmos ficam com a Toolbox |
+| política | 1 | Regras de decisão que o Core usa para coordenar | Transitória, fixada: a parte estratégica vai para o Core (ADR-0029); os parâmetros dos algoritmos ficam com a Toolbox |
 | operação | 9 | Composições: montagem canônica, renderização de exportação, fusão de payloads | Uma capacidade composta da Toolbox, por trás de uma ação planejada |
 | algoritmo | 36 | Algoritmos estruturais sobre o conteúdo do documento e os tipos internos a eles | Uma capacidade atômica da Toolbox, migrada com o método do plano ou o agente que a usa |
 
@@ -87,7 +87,8 @@ contrato no próprio teste, então ampliá-lo é uma mudança revisada no teste.
   O módulo inteiro não recebe uma allowlist permanente.
 - **Política.** Regras de decisão, **transitórias** e fixadas:
   - `profiles.verbosity_for_mode`, o exemplo da ADR-0028;
-  - `policy.FusionPolicy`, que mistura política de workflow com os
+  - `policy.FusionPolicy`, que deixou de ser importada quando toda fusão passou
+    para a Toolbox (#804) e mistura política de workflow com os
     parâmetros dos algoritmos (veja [Política estratégica e configuração operacional](#política-estratégica-e-configuração-operacional)).
 - **Operação.** Uma composição de algoritmos com um resultado no nível do
   documento:
@@ -165,7 +166,7 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | Montagem do payload e do documento canônico | `pipeline/payload`, `pipeline/canonical_builder`, `pipeline/elements`, `pipeline/obligations` | Montagem canônica e texto das páginas: a composição por trás da exportação acessível |
 | Exportação acessível (`export/*`) | renderers, exporters, exportador Pandoc, markers, catalog | Renderização, por trás da capacidade de exportação (`document.export.*`) |
 | Construção do manifesto (`manifest/*`) | builder, detectores de layout e texto, slides | Normalização, identidades e lacunas de título durante a construção do manifesto; as detecções de layout (ordem XY-cut, junção da cauda, versos, números de linha marginais) e o reparo de títulos são chamadas a `document.structure.repair@1` desde a #1119 |
-| Coordenação e fronteira | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Fusão de payloads, recorte de regiões e o limiar do juiz; a política de fusão é política |
+| Coordenação e fronteira | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Roteamento de páginas, recorte de regiões e o limiar do juiz |
 | Shims de compatibilidade | `pipeline/table_ast`, `formula_tools`, `pipeline/validators` | Reexportações mantidas para imports antigos (`import docstruct.x`); saem quando seus chamadores saírem |
 | Serviço (`backend/service.py`) | `backend/service` | `merge_broken_paragraphs` (algoritmo) e `verbosity_for_mode` (política) |
 
@@ -175,7 +176,6 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.export.formats` | contrato | `FormatSpec` | `export/catalog` |
 | `docstruct.manifest` | contrato | `MSG_CHAR_RANGE_REVERSED`, `MSG_DUPLICATE_ELEMENT_IDS`, `MSG_DUPLICATE_PAGE_NUMBERS`, `MSG_ELEMENT_UNKNOWN_PAGE`, `MSG_PAGE_DUPLICATE_ELEMENT_IDS`, `MSG_PAGE_UNKNOWN_ELEMENTS`, `MSG_PARENT_CYCLE`, `MSG_PARENT_REF_MISMATCH`, `MSG_PROVENANCE_UNKNOWN_PAGE`, `MSG_SELF_PARENT`, `MSG_UNKNOWN_PARENT`, `StructuredDocument`, `document_invariant_findings`, `structured_document_from_payload`, `structured_document_to_payload` | `manifest/document_adapter`, `manifest/models` |
 | `docstruct.validation` | validação | módulo, `audit_canonical_document`, `validate_against_schema` | `export/pandoc_exporter`, `pipeline/validators` |
-| `docstruct.policy` | política | `FusionPolicy` | `manifest/toolbox_extractor`, `pipeline/fusion`, `pipeline/handlers/fusion` |
 | `docstruct.profiles` | política | `verbosity_for_mode` | `backend/service` |
 | `docstruct.canonical` | operação | `MathEnricher`, `_enrich_math_blocks`, `build_canonical_document`, `payload_math_variables`, `sanitize_canonical_document` | `pipeline/canonical_builder` (`_ToolboxMathEnricher` ativa `MathEnricher.handles_wire_preparation = True` para que o envio `@2` não aplique `bare_latex` nem `named_operators` localmente, #1128), `pipeline/formula_conversions` |
 | `docstruct.export.filters` | operação | `strip_internal_audit_blocks` | `export/pandoc_exporter` |
@@ -185,7 +185,7 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.export.page_text` | operação | `blocks_text`, `pages_text` | `pipeline/payload` |
 | `docstruct.export.pandoc_ast` | operação | `build_pandoc_ast`, `count_math_nodes`, `degrade_math_to_text`, `unconverted_math_indices` | `export/pandoc_exporter` |
 | `docstruct.export.txt` | operação | `_render_block`, `_render_section`, `document_to_txt_lines` | `export/renderers/txt_renderer` |
-| `docstruct.fusion.payload` | operação | `fuse_extraction_payloads`, `normalize_element_ids`, `route_pages` | `manifest/builder`, `pipeline/fusion` |
+| `docstruct.fusion.payload` | operação | `normalize_element_ids`, `route_pages` | `manifest/builder`, `pipeline/fusion` (deixou de importar `fuse_extraction_payloads` quando toda fusão entre dois provedores passou para `document.fusion.candidate@1`, #804) |
 | `docstruct.blocks.callouts` | algoritmo | `callout_titles`, `dedupe_callout_titles` | `pipeline/payload` |
 | `docstruct.blocks.lists` | algoritmo | `marker_numbering`, `merge_list_blocks`, `recover_empty_lettered_list_items` | `pipeline/elements`, `pipeline/payload` |
 | `docstruct.data_uri` | algoritmo | `decode_data_uri` | `pipeline/enrichment/common` |
@@ -221,8 +221,9 @@ indicadores da #735, agora em um:
 O `operations/fusion` importava `docstruct.fusion.payload` e
 `docstruct.policy`; desde a #1136 o `extract_dual_fused` é um alias
 descontinuado sobre `document.fusion.candidate@1` e o módulo não importa
-docstruct. O `extract_fused` do core mantém a fusão local por meio de
-`extract_dual_payloads`, como produtor transitório.
+docstruct. O `extract_fused` do core usa o `extract_dual_payloads` dele para as
+duas extrações e pede a fusão à mesma capacidade (#804): o Core não tem fusão
+local.
 
 O `operations/formula` importava `docstruct.geometry.boxes` e
 `docstruct.text.latex`; desde a #1136 ele é um alias descontinuado que não
