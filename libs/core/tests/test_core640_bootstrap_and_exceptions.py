@@ -15,7 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from core_config_support import core_config
+from core_config_support import core_config, toolbox_config
 from pddl_support import build_element, build_manifest, build_orchestrator
 
 from acessilia_core.export import pandoc_exporter
@@ -269,7 +269,9 @@ def _bootstrap_document():
 
 def test_a_bootstrap_only_document_exports_through_the_gate(tmp_path):
     output = tmp_path / "result.txt"
-    assert pandoc_exporter.export_accessible_document(_bootstrap_document(), output, format_name="txt") == output
+    assert pandoc_exporter.export_accessible_document(
+        _bootstrap_document(), output, format_name="txt", toolbox=toolbox_config()
+    ) == output
     assert "Texto inicial." in output.read_text(encoding="utf-8")
 
 
@@ -278,7 +280,7 @@ def test_a_schema_invalid_bootstrap_document_is_rejected_before_any_serializer(t
     document["sections"][0]["blocks"][0]["type"] = "not-a-canonical-type"
     reached = []
     monkeypatch.setattr(pandoc_exporter, "build_pandoc_ast", lambda *a, **k: reached.append("ast"))
-    monkeypatch.setattr("acessilia_core.export.renderers.txt_renderer.render_txt", lambda *a, **k: reached.append("txt"))
+    monkeypatch.setattr(pandoc_exporter, "export_canonical", lambda *a, **k: reached.append("txt"))
     output = tmp_path / "out" / "result.txt"
     expected = t(MSG_CANONICAL_SCHEMA_FAILED).format(path="/sections/0/blocks/0/type", rule="enum")
 

@@ -33,7 +33,7 @@ package "Core (Docker container)" {
   package "Canonical pipeline and exporters" {
     component "Canonical builder and sanitizer\nlibs/core/src/acessilia_core/pipeline\nschema-defined dictionaries" as Pipeline
     component "Renderers and exporters\n(TXT/DOCX/PDF/HTML/MP3)\nlibs/core/src/acessilia_core/export" as Exporters
-    component "Pure serializers\nTXT / HTML / Pandoc AST / Markdown\nlibs/docstruct/export\nshared walker + format visitors" as PureExports
+    component "Pure serializers\nPandoc AST / Markdown\nlibs/docstruct/export\nshared walker + format visitors" as PureExports
     artifact "Normative canonical JSON Schema\ndocstruct/schemas/accessible_document.schema.json" as CanonicalSchema
     artifact "Generated compatibility copy\nschemas/accessible_document.schema.json" as SchemaCopy
   }
@@ -90,8 +90,8 @@ note right of Exporters
   Worker plan owns order, flags, progress and failure policy.
   Legacy PDF, internal Markdown and ZIP keep distinct roles.
 end note
-Exporters --> PureExports : labels, profile/target\npure serialization
-Exporters --> Toolbox : PDF/UA render
+Exporters --> PureExports : profile/target\npure serialization
+Exporters --> Toolbox : TXT, HTML, DOCX, PDF/UA render
 Exporters --> User : 6. Accessible document
 
 @enduml

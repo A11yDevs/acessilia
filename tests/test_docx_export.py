@@ -133,8 +133,7 @@ def test_toolbox_docx_enabled_is_parsed_from_the_environment(monkeypatch, raw, e
 
 
 def test_the_python_docx_renderer_is_gone():
-    renderers = Path(pandoc_exporter.__file__).parent / "renderers"
-    assert not (renderers / "docx_renderer.py").exists()
+    assert not list((Path(pandoc_exporter.__file__).parent / "renderers").glob("*.py"))
     root = Path(__file__).resolve().parents[1]
     dependencies = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     project = dependencies["project"]

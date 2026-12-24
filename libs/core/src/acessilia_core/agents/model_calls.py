@@ -5,11 +5,12 @@ to legacy pipeline constructors and across transient event loops; it owns no
 threads and reads no settings. A standalone caller supplies its own runner.
 """
 
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from contextvars import ContextVar
 from typing import Protocol, TypeVar
 
+from acessilia_core.context_scope import scoped
 from acessilia_core.logger import logger
 
 T = TypeVar("T")
@@ -119,10 +120,5 @@ def current_model_calls() -> ModelCallRunner:
     return runner
 
 
-@contextmanager
-def model_call_scope(runner: ModelCallRunner) -> Iterator[None]:
-    token = _runner.set(runner)
-    try:
-        yield
-    finally:
-        _runner.reset(token)
+def model_call_scope(runner: ModelCallRunner) -> AbstractContextManager[None]:
+    return scoped(_runner, runner)

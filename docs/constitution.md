@@ -42,7 +42,7 @@ Deliver document and image conversion to accessible formats through:
    d. **Canonical Pipeline:**
       - `pipeline/` – canonical document construction and validation
       - Pandoc AST filters for accessibility: pure transforms in `docstruct.export.filters`, applied by `export/pandoc_exporter.py` (Pandoc itself runs in the Toolbox)
-      - `export/renderers` – deterministic output rendering
+      - `export` – export gate and Toolbox calls that render the outputs
       - `schemas/` – JSON/PDDL schemas for manifesto, plan, execution report
    
    e. **Persistence & Support:**

@@ -83,6 +83,7 @@ from acessilia_sdk.toolbox.operation import (
     operation_context,
     operation_headers,
 )
+from acessilia_sdk.toolbox.readiness import endpoint_serves
 from acessilia_sdk.toolbox.transport import (
     auth_headers,
     execute_capability,
@@ -174,6 +175,7 @@ __all__ = [
     "read_catalog",
     "require_capability",
     "snapshot_from_payloads",
+    "endpoint_serves",
     "vlm_gateway_base_url",
     "vlm_provider_healthy",
 ]

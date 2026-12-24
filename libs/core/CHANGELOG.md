@@ -2,7 +2,7 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
-## 0.3.71 — the first extraction accepts only docling and mineru (#1262)
+## 0.3.72 — the first extraction accepts only docling and mineru (#1262)
 
 - **Breaking** `config.EXTRACTION_PROVIDERS` lists the providers a run may
   extract with before its first plan: `docling` and `mineru`. The closed list of
@@ -16,6 +16,40 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   a variable left in `.env` is ignored. It was part of the processing cache's
   key, so the results cached before the update, valid for one hour, are not
   reused. The checkpoints of running jobs stay valid.
+
+## 0.3.71 — TXT and HTML are rendered by the Toolbox (AEP-0002, task 12A-2)
+
+`export_accessible_document` no longer renders TXT and HTML in process: after
+its own audit, schema and profile gate it calls `document.export.canonical@1`
+through `ToolboxCanonicalExportClient`. There is no local fallback (ADR-0003).
+The delivered files are the same, byte for byte.
+
+- **Breaking** `acessilia_core.export.renderers` (`render_txt`, `render_html`)
+  is removed. `export_txt` requires `toolbox`, and `export_accessible_document`
+  requires it for `txt` and `html` as it did for the other formats.
+- **Breaking** `txt` and `html` accept only the profile of the same name.
+- The Core sends the normalized document unfiltered and without its top-level
+  `metadata`, which holds a copy of every page and the run's workflow data.
+- Only the versions in `SUPPORTED_EXPORT_VERSIONS` are accepted: provider
+  1.0.0, composition `canonical-export/1.1.0`, Docstruct 0.6.4. Any other, or a
+  missing one, is refused.
+- A refused, failed or cancelled export leaves no file and keeps the one that
+  was there. `check_cancelled` is honoured before the call and before the file
+  is put in place, and `on_receipt` receives the receipt's artifact id.
+- The TXT and HTML catalogue entries are remote bindings.
+- The TXT request goes without the embedded pictures (`metadata.src`), which
+  the TXT does not show. The files are the same; the document sent, and its
+  digest, now depend on the format.
+- A document whose HTML request is above the Toolbox's limit (96 MiB) is
+  delivered without the HTML, with a translated warning on the job page, in the
+  result e-mail and in Telegram (`LOG_HTML_TOO_MANY_IMAGES`). Any other HTML failure, and every TXT failure, still does.
+- The delivery calls (the exports, the PDF/UA audit and the audio) have an
+  identity in the job's journal, derived from what is asked
+  (`export.delivery_operations`). A resumed job that repeats one names the
+  operation it had, at the recorded authority only, and a cancel reaches it.
+  After its first attempt the call no longer moves to another endpoint. Outside
+  the scope the service opens, nothing changes.
+- The Core requires `acessilia-sdk>=0.9.0,<0.10`.
 
 ## 0.3.70 — the delivered document no longer tells about the machine that made it (#804)
 

@@ -105,9 +105,9 @@ async def test_long_filename_can_be_exported_and_downloaded(tmp_path, monkeypatc
                         assert archive.testzip() is None
                         assert len(archive.namelist()) == 6
                         assert all(len(name.encode("utf-8")) <= 255 for name in archive.namelist())
-            # The DOCX and PDF/UA exports and the audit share the job's one snapshot.
+            # The four Toolbox exports and the audit share the job's one snapshot.
             [(_, audit_kwargs)] = [(c.args, c.kwargs) for c in audit.call_args_list]
-            assert len(toolboxes) == 2
+            assert len(toolboxes) == 4
             assert all(toolbox is audit_kwargs["toolbox"] for toolbox in toolboxes)
             [job_config] = job_configs
             assert audit_kwargs["toolbox"] is job_config.toolbox

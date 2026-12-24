@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TypeVar
 
 import pytest
+from canonical_export_support import CanonicalExportRecorder, canonical_export  # noqa: F401 - a fixture
 from fusion_candidate_support import fusion_candidate  # noqa: F401 - a fixture (#804)
 from fusion_compare_support import fusion_compare  # noqa: F401 - a fixture (#1130)
 from reading_support import toolbox  # noqa: F401 - a fixture (#934 PR 3c-2)
@@ -58,6 +59,18 @@ def model_calls() -> Iterator[TestModelCallRunner]:
             yield runner
     finally:
         runner.close(wait=True)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _canonical_export_is_answered():
+    """TXT and HTML exports answer with the docstruct stand-in.
+
+    The Core asks the Toolbox for both, so a test about what a document delivers
+    needs an answer; the stand-in reruns the functions the Core used to call.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        CanonicalExportRecorder().install(patch)
+        yield
 
 
 @pytest.fixture(scope="session", autouse=True)

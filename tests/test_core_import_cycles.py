@@ -1,7 +1,7 @@
 """No import cycle among the core's modules (libs/core/src/acessilia_core).
 
-CodeQL found one between ``export/pandoc_exporter`` and
-``export/renderers/html_renderer`` (code scanning #291, #292): the renderer
+CodeQL found one between ``export/pandoc_exporter`` and the HTML renderer the
+core then had (code scanning #291, #292): the renderer
 imported a msgid from the exporter, which imported the renderer inside a
 function. It ran only because one side was lazy, so this scan counts imports
 inside functions too, and ``from package import submodule`` as an import of

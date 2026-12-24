@@ -87,14 +87,16 @@ async def download_artifact(
     destination: Path,
     *,
     magic: bytes | None = None,
+    size_bytes: int | None = None,
 ) -> None:
     """``GET /v1/artifacts/{id}``, verify it and write it atomically to ``destination``.
 
     The body is streamed to a hidden ``.part`` file next to ``destination``
     and hashed on the way, so large artifacts are not held in memory. It must
-    hash to ``ref.digest`` and, when ``magic`` is given, start with it. The file
-    is synced to disk before it replaces ``destination``; a failed or rejected
-    download leaves no partial file behind. ``http`` must be the client of the
+    hash to ``ref.digest`` and, when ``magic`` is given, start with it; when
+    ``size_bytes`` is given, it must have that length. The file is synced to
+    disk before it replaces ``destination``; a failed or rejected download
+    leaves no partial file behind. ``http`` must be the client of the
     endpoint that produced the artifact.
 
     Toolbox failures raise :class:`ToolboxError` subclasses. Local file system
@@ -121,6 +123,11 @@ async def download_artifact(
         digest, head = await _stream(http, ref, to_partial, len(magic or b""))
         _verify(ref, digest, head, magic)
         assert partial is not None
+        if size_bytes is not None and partial.stat().st_size != size_bytes:
+            raise ToolboxContractViolation(
+                f"Artifact {ref.artifact_id} has {partial.stat().st_size} bytes, "
+                f"not the {size_bytes} the result declares"
+            )
         os.replace(partial, destination)
     except BaseException:
         if partial is not None:
