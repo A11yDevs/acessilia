@@ -1,5 +1,4 @@
 [
-  {"function": "docstruct.fusion.payload.fuse_extraction_payloads", "caller": "acessilia_core.pipeline.fusion", "task": "12D"},
   {"function": "docstruct.geometry.boxes.page_fractions", "caller": "acessilia_core.manifest.detectors.types", "task": "12E"},
   {"function": "docstruct.placeholders.is_mostly_visual", "caller": "acessilia_core.pipeline.enrichment.pictures", "task": "12E"},
   {"function": "docstruct.placeholders.is_placeholder_visual", "caller": "acessilia_core.pipeline.enrichment.pictures", "task": "12E"},
