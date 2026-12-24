@@ -3,20 +3,18 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
-from types import SimpleNamespace
 
 from pddl_support import build_orchestrator
+from structure_arrange_support import build_processing_manifest
 from structure_repair_support import structure_toolbox
 
-from acessilia_core.manifest.builder import (
-    build_processing_manifest,
-    inspect_document_needs,
-)
+from acessilia_core.manifest.builder import inspect_document_needs
 from acessilia_core.manifest.detectors.layout import (
     layout_repair_inputs,
     pages_by_number,
 )
 from acessilia_core.manifest.models import BoundingBox, ManifestElement, Provenance
+from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
 from acessilia_core.manifest.toolbox_layout_detection import layout_evidence
 
 #: Pages the VLM judge may adjudicate in these tests: the service's default
@@ -236,7 +234,7 @@ def test_toolbox_manifest_needs_are_derived_by_the_core(
             ]
         },
     }
-    extraction = SimpleNamespace(
+    extraction = ToolboxExtraction(
         document=payload,
         version="1",
         started_at=timestamp,
@@ -333,7 +331,7 @@ def test_toolbox_table_obligation_uses_the_core_methods(tmp_path: Path):
             },
         }
     }
-    extraction = SimpleNamespace(
+    extraction = ToolboxExtraction(
         document=payload,
         version="1",
         started_at=timestamp,
@@ -415,7 +413,7 @@ def _reading_order_manifest(
         }
         if remove_secondary:
             secondary_path.unlink()
-    extraction = SimpleNamespace(
+    extraction = ToolboxExtraction(
         document=extraction_document,
         version="1",
         started_at=timestamp,

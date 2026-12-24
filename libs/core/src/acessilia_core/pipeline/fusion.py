@@ -3,9 +3,9 @@
 Dual-provider structure extraction runs through
 :func:`acessilia_sdk.operations.fusion.extract_dual_payloads` and the fusion
 through the Toolbox's ``document.fusion.candidate@1`` (#804): the Core never
-fuses two extractions itself. Page routing still runs through
-:mod:`docstruct.fusion.payload` (#612, ADR-0002, ADR-0017). The core owns
-``ToolboxConfig`` client lifecycle and operational logging.
+fuses two extractions itself, and ``document.structure.arrange@1`` routes the
+pages (#804). The core owns ``ToolboxConfig`` client lifecycle and operational
+logging.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from typing import Any
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.logger import logger
-from acessilia_core.manifest.toolbox_bootstrap_facts import BOOTSTRAP_FACTS_KEY
 from acessilia_core.manifest.toolbox_fusion_candidate import fusion_candidate_evidence
 from acessilia_core.manifest.toolbox_fusion_candidate_exchange import (
     FusionCandidateInvocation,
@@ -35,7 +34,6 @@ from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.operations.fusion import DualFusionUnavailable, extract_dual_payloads
 from acessilia_sdk.toolbox import ToolboxContractViolation
 from acessilia_sdk.toolbox.clients import ToolboxStructureClient
-from docstruct.fusion.payload import route_pages as _docstruct_route_pages
 
 
 def _structure_client(provider: str, toolbox: ToolboxConfig) -> ToolboxStructureClient:
@@ -184,50 +182,3 @@ async def _fuse_in_toolbox(
     }
 
 
-def apply_page_routes(
-    primary_res: dict[str, Any],
-    secondary_res: dict[str, Any],
-    page_evidence: list[dict[str, Any]],
-    *,
-    secondary_provider: str,
-) -> tuple[dict[str, Any], dict[int, list[dict[str, Any]]]]:
-    """Put the secondary provider's page where the deterministic router prefers it.
-
-    Delegates pure routing to :func:`docstruct.fusion.payload.route_pages` and
-    logs routed and missing secondary pages in the core. ``docstruct`` never
-    mutates ``page_evidence``; this core wrapper adopts the returned annotated
-    copy so the caller's fusion evidence stays in sync (#633). The entries
-    themselves are replaced by copies, so an entry reference captured before
-    this call will not observe the annotation.
-    """
-    result = _docstruct_route_pages(
-        primary_res,
-        secondary_res,
-        page_evidence,
-        secondary_provider=secondary_provider,
-    )
-    # docstruct is pure and returns the annotated copy; the core adopts it for
-    # the caller, which keeps ``fusion["fusion_evidence"]["pages"]`` in sync.
-    page_evidence[:] = result.page_evidence
-    if result.missing_pages:
-        logger.warning(
-            "Fusion: {} has no elements on pages {} the router sent to it; "
-            "they stay with the primary provider",
-            secondary_provider,
-            list(result.missing_pages),
-        )
-    if result.routed_pages:
-        logger.info(
-            "Fusion: {} pages taken from {} by the deterministic router: {}",
-            len(result.routed_pages),
-            secondary_provider,
-            list(result.routed_pages),
-        )
-    payload = result.payload
-    if result.replaced and BOOTSTRAP_FACTS_KEY in payload:
-        # A replaced page no longer carries the primary provider's elements,
-        # so bootstrap_facts computed on those elements can't describe the
-        # routed payload (#804 F1a, RV-01); drop them rather than let Core
-        # correlate a stale fact against a document it does not describe.
-        payload = {k: v for k, v in payload.items() if k != BOOTSTRAP_FACTS_KEY}
-    return payload, result.replaced

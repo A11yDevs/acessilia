@@ -34,6 +34,7 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxOperationCancelled,
     ToolboxOperationNotFound,
     ToolboxOperationWaitTimeout,
+    ToolboxProviderExecutionFailed,
     ToolboxProviderNotBound,
     ToolboxProviderNotFound,
     ToolboxProviderOutputInvalid,
@@ -94,6 +95,7 @@ _CODED_ERRORS: dict[tuple[int, str], tuple[type[ToolboxError], str]] = {
     (409, "operation_cancelled"): (ToolboxOperationCancelled, "Operation cancelled"),
     (413, "upload_too_large"): (ToolboxUploadTooLarge, "Upload too large"),
     (413, "payload_too_large"): (ToolboxUploadTooLarge, "Payload too large"),
+    (502, "provider_execution_failed"): (ToolboxProviderExecutionFailed, "Erro HTTP 502 na Toolbox"),
     (504, "operation_wait_timeout"): (ToolboxOperationWaitTimeout, "Operation wait timed out"),
 }
 
@@ -146,13 +148,10 @@ def _raise_availability_error(
     one whose request may have been admitted; see :func:`raise_for_error`.
     """
     # 502 is the gateway failing to reach the provider; a 500 may be the
-    # provider failing on this input, so it stays a plain ToolboxError. The
-    # Toolbox also answers 502 with ``provider_execution_failed`` when the
-    # provider was reached and failed on the document: that is the 500 case,
-    # not an unavailable one, so it is neither retried nor failed over (#608).
-    if status == 503 or (
-        status == 502 and code != "provider_execution_failed"
-    ):
+    # provider failing on this input, so it stays a plain ToolboxError. A 502
+    # with ``provider_execution_failed`` never gets here: ``_CODED_ERRORS``
+    # types it as a failure on the input, neither retried nor failed over (#608).
+    if status in (502, 503):
         raise ToolboxProviderUnavailable(
             f"Provedor indisponível ({context}): {detail}",
             answered=operation,

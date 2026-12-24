@@ -102,6 +102,7 @@ Todas herdam de `ToolboxError` (definida no SDK, `acessilia_sdk.toolbox.errors`,
 - `ToolboxOperationCancelled` — um cancelamento venceu a transição terminal da Toolbox (HTTP 409, `operation_cancelled`); desfecho terminal intencional, nunca uma falha de provider, por isso não sofre retry, failover nem aciona o provider secundário do modo dual ([ADR-0035](adr/0035-cancellation-publication-boundary.pt-br.md), #1003)
 - `ToolboxAuthenticationError` — credenciais inválidas
 - `ToolboxProviderUnavailable` — HTTP 502/503 ou falha de transporte; elegível a retry
+- `ToolboxProviderExecutionFailed` — o provider foi alcançado e falhou nesta entrada (HTTP 502, `provider_execution_failed`); não sofre retry nem failover, e outras entradas ainda podem ser enviadas. No reconhecimento de fórmulas, só aquele recorte vai para o próximo leitor
 - `ToolboxTimeout` — timeout; elegível a retry
 - `ToolboxUnavailable` — todos os endpoints falharam; `causes` mantém cada causa tipada
 
@@ -109,8 +110,7 @@ Apenas `ToolboxTimeout` e `ToolboxProviderUnavailable` estão em `FAILOVER_ERROR
 e são repetidos. Um 404 tipado de capacidade/provider não sofre failover na
 execução de capacidade; o download de artefato o trata como os demais 404s
 (ADR-0014). Cada par publicado `(status, código)` tem um mapeamento deliberado,
-incluindo as decisões genéricas de `ToolboxError` para
-`provider_execution_failed` e erros de configuração.
+incluindo a decisão genérica de `ToolboxError` para erros de configuração.
 `dataset_provider_error` continua como 502 `ToolboxProviderUnavailable` para
 preservar retry/failover até a Toolbox separar falhas transitórias de
 permanentes do provedor de dataset. A fixture também registra as classificações
@@ -481,7 +481,8 @@ A capacidade `media.inspect` (provider `pure-media-inspect`, PR
   `PddlAccessibilityOrchestrator.execute()` roda primeiro) chama `inspect_source_media()` **antes** da extração e usa três sinais:
   - `document_genre` (`pure-media-inspect` 1.1.0+): um PDF informado como
     `presentation` é extraído só pelo provider configurado (sem fusão dual) e
-    estruturado slide a slide (`libs/core/src/acessilia_core/manifest/slides.py`): um H1 para a
+    estruturado slide a slide pela `document.structure.arrange@1`
+    (`libs/core/src/acessilia_core/manifest/toolbox_structure_arrange.py`): um H1 para a
     apresentação, um H2 "Slide N de T: <título>" (ou "Slide N de T") por slide,
     ordem de leitura restrita a cada slide. Um slide cujas imagens cobrem ao
     menos `SLIDE_VISUAL_COVERAGE` (0,5) dele (a união delas, sem contar um fundo
@@ -537,8 +538,8 @@ A capacidade `media.inspect` (provider `pure-media-inspect`, PR
   `media_facts` derivados: `document_artifact`, `scene_artifact` e a
   `artifact_nature` de uma página de documento). A inspeção bruta fica no
   checkpoint de mídia; o manifesto registra só os fatos derivados que o método
-  planejado de imagens lê (#847), não a inspeção bruta. O status e a causa
-  também chegam ao documento em
+  planejado de imagens lê (#847), não a inspeção bruta. O status e o tipo
+  do erro, sem a mensagem, também chegam ao documento em
   `canonical_metadata.pddl_media_inspection` (`{"status": ..., "error": ...,
   "document_genre": ..., "genre_signals": [...]}`).
 
@@ -572,7 +573,8 @@ A capacidade `media.inspect` (provider `pure-media-inspect`, PR
   cada objeto: depois de `VISION_BREAKER_THRESHOLD` (3) chamadas seguidas sem
   resposta utilizável, as demais chamadas de imagem, fórmula e tabela do job
   são puladas e registradas como `model_failed`, com
-  `metadata.vision_failure_detail` informando que foram puladas. A primeira
+  `metadata.vision_failure_detail` do elemento, no manifesto, informando que
+  foram puladas (o documento entregue leva só `vision_failure_reason`). A primeira
   chamada da segunda passada passa mesmo assim, para testar se o provedor
   voltou.
 

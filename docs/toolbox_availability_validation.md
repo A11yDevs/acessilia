@@ -21,7 +21,9 @@ For each production job in the window:
    `Toolbox gate (catalogue <revision>): methods the catalogue rules out — ...`.
    Keep the revision and the reason for each method.
 2. **`canonical_metadata.pddl_toolbox_availability`.** The fields that matter:
-   - `mode`, `catalog_revision`, `catalog_error`;
+   - `mode`, `catalog_revision`, `catalog_error` (since Core 0.3.70 only the
+     type of the error; the log line `Toolbox gate (catalogue unavailable)` has
+     the message);
    - `requirements`: the `(capability@version, provider)` pairs each method
      asked for;
    - `offered` and `offered_source`: what the snapshot published;

@@ -61,6 +61,10 @@ FORMULA_UNVALIDATED = "formula_unvalidated"
 #: exported, and never an obligation attempt, whose methods are the 2.4
 #: catalogue's (#1065 review).
 FORMULA_CAUSAL_DELIVERY = "formula_causal_delivery"
+#: Where the causal pilot records, per reader, the crop its provider failed on
+#: (``pipeline.enrichment.formula_evidence``): kept in the manifest so that the
+#: call is not repeated, never exported. No reading was made, so it is no refusal.
+FORMULA_READING_FAILED = "formula_reading_failed"
 
 #: Metadata a visual reading owns (#982): it describes the element's source
 #: image, not only its text. The image's identity is ``metadata["src"]`` (the
@@ -387,6 +391,7 @@ def run_with_derived_writes(
 __all__ = [
     "DERIVED_CONTENT_KEYS",
     "FORMULA_CONVERSION_CONTEXT",
+    "FORMULA_READING_FAILED",
     "FORMULA_CONVERSION_KEYS",
     "INLINE_MATH_CONTENT_TYPES",
     "FORMULA_READING_KEYS",

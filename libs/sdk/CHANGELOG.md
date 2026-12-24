@@ -5,8 +5,10 @@ You can also read this documentation in **Brazilian Portuguese**: [português br
 The SDK is a public API for scripts and benchmarks (#402). Changes that a caller
 can see are recorded here, newest first.
 
-## Unreleased
+## 0.8.0 (2026-12-24)
 
+- **Added** `ToolboxStructureArrangeClient` for `document.structure.arrange@1` (#804), with the `toolbox_structure_arrange_provider` setting (default `docstruct-arrange`), and `ToolboxError.capability`, which a caller of several capabilities may set to say which one failed.
+- **Added** `ToolboxProviderExecutionFailed`, a subclass of `ToolboxError` for `502 provider_execution_failed`: the provider was reached and failed on this input. As before, it is neither retried nor failed over, and `except ToolboxError` still catches it. Code that compares `type(exc) is ToolboxError` must include it.
 - **Changed** The default provider of `math.recognize@2` (`toolbox_math_recognize_v2_provider`) is `pp-formulanet` instead of `rapid-latex-ocr` (#1068, D5). It needs a Toolbox that binds `pp-formulanet` to version 2 (A11yDevs/acessilia-toolbox#339); an older one refuses the request. A caller that sets the provider is not affected.
 - **Fixed** `read_normalization` accepts the runtimes the Toolbox publishes for
   `document.text.normalize@1`: `docstruct-text` 1.1.1 with Docstruct 0.6.3 or

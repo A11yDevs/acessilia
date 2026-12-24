@@ -102,6 +102,7 @@ All exceptions inherit from `ToolboxError` (defined in the SDK, `acessilia_sdk.t
 - `ToolboxOperationCancelled` — a cancellation won the Toolbox's terminal transition (HTTP 409, `operation_cancelled`); an intentional terminal outcome, never a provider failure, so it is not retried, failed over, or used to call a dual-mode secondary provider ([ADR-0035](adr/0035-cancellation-publication-boundary.md), #1003)
 - `ToolboxAuthenticationError` — invalid credentials
 - `ToolboxProviderUnavailable` — HTTP 502/503 or a transport failure; eligible for retry
+- `ToolboxProviderExecutionFailed` — the provider was reached and failed on this input (HTTP 502, `provider_execution_failed`); neither retried nor failed over, and other inputs may still be sent. In formula recognition, only that crop goes to the next reader
 - `ToolboxTimeout` — timeout; eligible for retry
 - `ToolboxUnavailable` — every endpoint failed; `causes` keeps each typed cause
 
@@ -109,8 +110,7 @@ Only `ToolboxTimeout` and `ToolboxProviderUnavailable` are in `FAILOVER_ERRORS`
 and are retried. A typed capability/provider 404 does not fail over on
 capability execution; artifact download treats it like other 404s (ADR-0014).
 Each published `(status, code)` pair has a deliberate mapping, including the
-generic `ToolboxError` decisions for `provider_execution_failed` and
-configuration errors. `dataset_provider_error` stays
+generic `ToolboxError` decision for configuration errors. `dataset_provider_error` stays
 a 502 `ToolboxProviderUnavailable` so retry/failover is preserved until the
 Toolbox separates transient from permanent dataset-provider failures. The
 fixture also records the status-only classifications (401, 415, 503, 504 and
@@ -477,7 +477,8 @@ The `media.inspect` capability (provider `pure-media-inspect`, PR
   - `document_genre` (`pure-media-inspect` 1.1.0+): a PDF reported as a
     `presentation` is extracted by the configured provider alone (no
     dual-provider fusion) and structured slide by slide
-    (`libs/core/src/acessilia_core/manifest/slides.py`): one H1 for the deck, an H2
+    by `document.structure.arrange@1`
+    (`libs/core/src/acessilia_core/manifest/toolbox_structure_arrange.py`): one H1 for the deck, an H2
     "Slide N of T: <title>" (or "Slide N of T") per slide, reading order kept
     within each slide. A slide whose pictures cover at least
     `SLIDE_VISUAL_COVERAGE` (0.5) of it (their union, a full-page background
@@ -532,8 +533,8 @@ The `media.inspect` capability (provider `pure-media-inspect`, PR
   and the derived `media_facts`: `document_artifact`, `scene_artifact` and the
   `artifact_nature` of a document page). The raw inspection stays in the media
   checkpoint; the manifest records only the derived facts the planned picture
-  method reads (#847), not the raw inspection. The status and the cause also
-  reach the document as
+  method reads (#847), not the raw inspection. The status and the type of
+  the error, without its message, also reach the document as
   `canonical_metadata.pddl_media_inspection` (`{"status": ..., "error": ...,
   "document_genre": ..., "genre_signals": [...]}`).
 
@@ -565,8 +566,9 @@ The `media.inspect` capability (provider `pure-media-inspect`, PR
   that keeps failing is not called for every object: after
   `VISION_BREAKER_THRESHOLD` (3) calls in a row without a usable answer, the
   rest of the job's picture, formula and table calls are skipped and recorded
-  as `model_failed`, with `metadata.vision_failure_detail` saying they were
-  skipped. The first call of the second pass gets through anyway, to test
+  as `model_failed`, with the element's `metadata.vision_failure_detail` in the
+  manifest saying they were skipped (the delivered document carries only
+  `vision_failure_reason`). The first call of the second pass gets through anyway, to test
   whether the provider came back.
 
 The PDDL predicates `media_inspected`/`media_profile_classified` belong to the Toolbox

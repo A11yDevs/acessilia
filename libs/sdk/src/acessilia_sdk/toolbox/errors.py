@@ -8,6 +8,9 @@ import httpx
 class ToolboxError(Exception):
     """Erro base para falhas de comunicação com a Acessilia Toolbox."""
 
+    #: The capability whose call failed, when the caller recorded it.
+    capability: str | None = None
+
 
 class ToolboxProviderUnavailable(ToolboxError):
     """Provedor da Toolbox está offline ou não respondeu.
@@ -49,6 +52,16 @@ class ToolboxOperationWaitTimeout(ToolboxError):
     """
 
     code = "operation_wait_timeout"
+
+
+class ToolboxProviderExecutionFailed(ToolboxError):
+    """The provider was reached and failed on this input (HTTP 502, ``provider_execution_failed``).
+
+    It says something about one input, not about the provider's availability
+    (#608): it is neither retried nor failed over, and a caller with other
+    inputs may go on sending them. No reading was made, so it is not an answer
+    such as "nothing recognized" either.
+    """
 
 
 class ToolboxUnsupportedMediaType(ToolboxError):
@@ -282,6 +295,7 @@ __all__ = [
     "ToolboxOperationFailed",
     "ToolboxOperationNotFound",
     "ToolboxOperationWaitTimeout",
+    "ToolboxProviderExecutionFailed",
     "ToolboxProviderNotBound",
     "ToolboxProviderNotFound",
     "ToolboxProviderOutputInvalid",

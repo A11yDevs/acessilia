@@ -1,10 +1,12 @@
 """F9: the real restart worker must retrieve or suspend, never readmit work."""
 
 from copy import deepcopy
+from types import SimpleNamespace
 
 import pytest
 
 from acessilia_core.hashing import file_sha256
+from acessilia_core.manifest.toolbox_docstruct_capabilities import request_digest
 from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
 from acessilia_core.pipeline.checkpointing import RunCheckpoints
 from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
@@ -31,6 +33,9 @@ OP = "original-operation"
 ARTIFACT = "immutable-input"
 EXECUTE = BASE + "/v1/capabilities/document.structure.extract:execute"
 RESULT = BASE + f"/v1/operations/{OP}/result"
+ARRANGE_OP = "original-arrangement"
+ARRANGE = BASE + "/v1/capabilities/document.structure.arrange:execute"
+ARRANGE_RESULT = BASE + f"/v1/operations/{ARRANGE_OP}/result"
 UNICODE_DETECT = BASE + "/v1/capabilities/document.text.repair_unicode:execute"
 
 
@@ -55,10 +60,51 @@ def _result_payload():
     }
 
 
+def _arrange_request(source):
+    from structure_arrange_support import arrange_request
+
+    extraction = SimpleNamespace(document=SAMPLE_TOOLBOX_RESPONSE, secondary=None)
+    return arrange_request(source, extraction, refine_reading_order=True, slides=None)
+
+
+def _seed_arrangement(source, respx_mock, monkeypatch):
+    """The arrangement (#804) the original run also finished, retained."""
+    from structure_arrange_support import (
+        fake_structure_arrange,
+        operation_slot,
+        use_real_client,
+    )
+
+    use_real_client(monkeypatch)
+    request = _arrange_request(source)
+    slot = operation_slot(request)
+    reservation = journal.reserve(
+        TASK, slot, authority=AUTHORITY, candidate_operation_id=ARRANGE_OP,
+        capability="document.structure.arrange", verify_authority=True,
+        request_fingerprint=operation_fingerprint(
+            "document.structure.arrange", input_digest=request_digest(request),
+            use_remote_cache=False,
+        ),
+    )
+    journal.mark_submitted(
+        TASK, slot, reservation.entry.operation_id, authority=AUTHORITY
+    )
+    journal.set_state(TASK, ARRANGE_OP, "finished")
+    return respx_mock.get(ARRANGE_RESULT).respond(
+        200, headers={"X-Acessilia-Authority-Id": AUTHORITY},
+        json={
+            "status": "succeeded", "document": fake_structure_arrange(request),
+            "contract_version": "operations.v1-candidate", "authority_id": AUTHORITY,
+            "operation_id": ARRANGE_OP, "capability": "document.structure.arrange@1",
+            "capability_version": 1, "provider": "docstruct-arrange",
+        },
+    )
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("pending_state", ["processing", "queued"])
 @pytest.mark.parametrize("scenario", [
-    "retained", "payload_expired", "marker_expired", "journal_expired",
+    "retained", "arrangement_unattempted", "payload_expired", "marker_expired", "journal_expired",
     "authority_changed", "query_unavailable", "nonterminal", "invalid_result", "legacy", "unattempted",
 ])
 async def test_recovered_worker_never_readmits_an_operation(
@@ -76,6 +122,9 @@ async def test_recovered_worker_never_readmits_an_operation(
         save_status(TASK, {**load_record(TASK)["status"], "status": "queued"})
     if scenario != "unattempted":
         _seed_operation(source, verified=scenario != "legacy")
+    if scenario == "retained":
+        _seed_arrangement(source, respx_mock, monkeypatch)
+    arrangement = respx_mock.post(ARRANGE)
     if scenario == "journal_expired":
         assert journal.expire(max_age_seconds=0, now=10**12) == 1
     config = core_config(
@@ -140,6 +189,9 @@ async def test_recovered_worker_never_readmits_an_operation(
     # A recovering run admits no new submission, so the layout detection
     # (#1119) never reaches the wire either way.
     assert repair.call_count == 0
+    # Nor is the arrangement admitted: without its own retained result the run
+    # suspends, since nothing arranges a document locally (#804).
+    assert arrangement.call_count == 0
     if scenario == "retained":
         # A retained, validated, correlated result rebuilds the manifest
         # without re-admitting the operation (#1142): the layout detection is
@@ -208,6 +260,7 @@ async def test_retained_recovery_also_skips_the_unicode_detect_guard_sensitively
     source.write_bytes(b"%PDF-investigation")
     _save_processing_job(TASK, source)
     _seed_operation(source)
+    arrangement = _seed_arrangement(source, respx_mock, monkeypatch)
     config = core_config(
         document={"legacy_unicode_repair": "detect"},
         toolbox={"base_url": BASE, "base_urls": "", "api_key": "key", "verify_authority": True,
@@ -259,6 +312,7 @@ async def test_retained_recovery_also_skips_the_unicode_detect_guard_sensitively
     assert execution.call_count == 0
     assert repair.call_count == 0
     assert unicode_detect.call_count == 0
+    assert arrangement.call_count == 1
     assert len(reached_manifest) == 1
     assert reached_manifest[0].elements
     marker_kinds = [observation.kind for observation in reached_manifest[0].observations]

@@ -99,20 +99,27 @@ def _git(repo: Path, *args: str) -> None:
     )
 
 
-def _write_fixture(repo: Path, content: dict | str) -> None:
-    path = repo / check.FIXTURE
+def _write_fixture(
+    repo: Path, content: dict | list | str, fixture: Path = check.FIXTURE
+) -> None:
+    path = repo / fixture
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
 
 
-def _repo(tmp_path: Path, base: dict | str | None) -> Path:
-    """A repository whose commit ``base`` holds ``base`` as the fixture (none for ``None``)."""
+def _repo(
+    tmp_path: Path, base: dict | str | None, pending: list | str | None = None
+) -> Path:
+    """A repository whose commit ``base`` holds ``base`` and ``pending`` as the
+    fixtures (none for ``None``)."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
     (repo / "README").write_text("x", encoding="utf-8")
     if base is not None:
         _write_fixture(repo, base)
+    if pending is not None:
+        _write_fixture(repo, pending, check.PENDING_FIXTURE)
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "base")
     _git(repo, "tag", "base")
@@ -128,7 +135,9 @@ def test_a_revision_without_growth_passes(tmp_path, capsys) -> None:
     repo = _repo(tmp_path, BASE)
     head = _head(**{"docstruct.fusion.judge": {"class": "algorithm", "files": {"a.py": ["should_judge"]}}})
     _write_fixture(repo, head)
-    assert _run(repo, capsys=capsys) == (0, "The docstruct allowlist does not grow against base.\n")
+    code, out = _run(repo, capsys=capsys)
+    assert code == 0
+    assert "The docstruct allowlist does not grow against base." in out
 
 
 def test_a_revision_that_adds_a_name_fails(tmp_path, capsys) -> None:
@@ -170,3 +179,49 @@ def test_an_invalid_base_fixture_fails_closed(tmp_path, capsys) -> None:
     code, out = _run(repo, capsys=capsys)
     assert code == 2
     assert "is not valid JSON" in out
+
+
+# The Docstruct calls still made before the first plan (#804).
+
+PENDING = [
+    {"caller": "a", "function": "docstruct.x.f", "task": "12E"},
+    {"caller": "b", "function": "docstruct.x.g", "task": "12E"},
+]
+
+
+def _pending_run(tmp_path, head, *args, capsys, base=PENDING) -> tuple[int, str]:
+    repo = _repo(tmp_path, BASE, base)
+    _write_fixture(repo, head, check.PENDING_FIXTURE)
+    return _run(repo, *args, capsys=capsys)
+
+
+def test_a_pending_call_may_leave_or_change_its_task(tmp_path, capsys) -> None:
+    code, out = _pending_run(tmp_path, [{**PENDING[0], "task": "12F"}], capsys=capsys)
+    assert code == 0
+    assert "before the first plan does not grow" in out
+
+
+def test_replacing_a_pending_call_by_another_fails(tmp_path, capsys) -> None:
+    """The count is the same; the calls are not."""
+    head = [PENDING[0], {**PENDING[1], "caller": "a"}]
+    code, out = _pending_run(tmp_path, head, capsys=capsys)
+    assert code == 1
+    assert "::error::list of docstruct calls before the first plan grows: a calls docstruct.x.g" in out
+
+
+def test_an_allowed_pending_call_passes_with_a_warning(tmp_path, capsys) -> None:
+    head = [*PENDING, {"caller": "c", "function": "docstruct.x.f", "task": "12E"}]
+    code, out = _pending_run(tmp_path, head, "--allow-exceptions", capsys=capsys)
+    assert code == 0
+    assert "::warning::list of docstruct calls before the first plan grows: c calls" in out
+
+
+def test_the_first_pending_list_has_nothing_to_compare(tmp_path, capsys) -> None:
+    code, out = _pending_run(tmp_path, PENDING, base=None, capsys=capsys)
+    assert code == 0
+    assert f"{check.PENDING_FIXTURE} does not exist at base: nothing to compare." in out
+
+
+def test_an_invalid_base_pending_list_fails_closed(tmp_path, capsys) -> None:
+    code, _ = _pending_run(tmp_path, PENDING, base="{not json", capsys=capsys)
+    assert code == 2

@@ -6,7 +6,6 @@ from pddl_support import build_manifest, build_obligation
 from structure_repair_support import structure_toolbox
 
 from acessilia_core.agents.output_schemas import DataCell, DataOutput, DataRow
-from acessilia_core.manifest import slides
 from acessilia_core.manifest.builder import _derive_processing_needs
 from acessilia_core.manifest.models import ManifestElement
 from acessilia_core.pipeline.elements import (
@@ -16,13 +15,6 @@ from acessilia_core.pipeline.elements import (
 from acessilia_core.pipeline.handlers import order as order_handler
 from acessilia_core.pipeline.handlers.text import (
     _handle_deterministic_heading_repair_method,
-)
-from docstruct.geometry.boxes import (
-    box_contains_center,
-    box_distance,
-    boxes_side_by_side,
-    expand_box,
-    spans_horizontally,
 )
 from docstruct.tables.structured import table_ast_from_structured_rows
 
@@ -218,20 +210,3 @@ def test_skeleton_order_ranking_and_threshold_are_the_capabilitys() -> None:
         )
         is None
     )
-
-
-def test_slide_box_helpers_wiring_and_formulas_are_unchanged() -> None:
-    assert slides.box_contains_center is box_contains_center
-    assert slides.expand_box is expand_box
-    assert slides.spans_horizontally is spans_horizontally
-    assert slides.boxes_side_by_side is boxes_side_by_side
-    assert slides.box_distance is box_distance
-
-    picture, box = (0.0, 0.0, 1.0, 1.0), (0.4, 0.1, 0.6, 0.3)
-    assert slides.box_contains_center(picture, box) is True
-    assert slides.expand_box(picture, 0.1) == (-0.1, -0.1, 1.1, 1.1)
-    assert slides.spans_horizontally(picture, box) is True
-    assert slides.boxes_side_by_side([picture, box]) is True
-    assert slides.boxes_side_by_side([picture, (0.0, 2.0, 1.0, 3.0)]) is False
-    assert slides.box_distance(picture, box) == 0.0
-    assert slides.box_distance(picture, (2.0, 0.0, 3.0, 1.0)) == 1.0

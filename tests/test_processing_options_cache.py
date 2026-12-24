@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,7 @@ def test_document_cache_key_changes_with_each_processing_option(monkeypatch):
     config = core_config(models={"ai_client": "fake"})
     base = service._cache_version(config, "normal", None, False)
 
-    assert base.startswith("fake-pddl-v15_")
+    assert base.startswith("fake-pddl-v16_")
     assert service._cache_version(config, "detailed", None, False) != base
     assert service._cache_version(config, "normal", "Describe charts", False) != base
     assert service._cache_version(config, "normal", None, True) != base
@@ -49,7 +50,6 @@ def test_cached_payload_rebuilds_current_submission_metadata(monkeypatch, tmp_pa
                 "pages": [
                     {
                         "page_number": 1,
-                        "file_path": str(file_path),
                         "text": "Accessible content",
                         "blocks": [],
                     }
@@ -93,8 +93,12 @@ def test_cached_payload_rebuilds_current_submission_metadata(monkeypatch, tmp_pa
     assert agent.calls == 1
     assert first_result["source"]["name"] == "first.png"
     assert second_result["source"]["name"] == "second.png"
-    assert second_result["source"]["path"] == str(second)
-    assert second_result["metadata"]["pages"][0]["file_path"] == str(second)
+    # Neither the produced document nor the one served from the cache tells
+    # where the service kept the file.
+    for result in (first_result, second_result):
+        assert result["source"]["type"] == "png"
+        assert "path" not in result["source"]
+        assert str(tmp_path) not in json.dumps(result)
     assert second_result["metadata"]["preserved"] is True
     assert second_result["technical_warnings"] == ["warning"]
     assert first_result["id"] != second_result["id"]
@@ -115,7 +119,6 @@ def test_a_resumed_run_records_the_resumed_origin_and_phases(monkeypatch, tmp_pa
                 "pages": [
                     {
                         "page_number": 1,
-                        "file_path": str(file_path),
                         "text": "Accessible content",
                         "blocks": [],
                     }

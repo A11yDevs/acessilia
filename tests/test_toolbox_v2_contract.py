@@ -8,14 +8,14 @@ import json
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
+from structure_arrange_support import build_processing_manifest
 
 from acessilia_core.export.exporters.docx_exporter import export_docx
 from acessilia_core.export.exporters.txt_exporter import export_txt
-from acessilia_core.manifest.builder import build_processing_manifest
 from acessilia_core.manifest.schema import validate_manifest
+from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
 from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from acessilia_core.pipeline.payload import _manifest_pages_to_payload
 from acessilia_core.pipeline.validators import validate_canonical_document
@@ -30,7 +30,7 @@ def test_toolbox_contract_retains_order_tables_and_math_through_exports(tmp_path
     source = tmp_path / "sample.pdf"
     source.write_bytes(b"%PDF-test")
     now = datetime.now(timezone.utc)
-    extraction = SimpleNamespace(
+    extraction = ToolboxExtraction(
         document=response,
         version="synthetic-v2",
         started_at=now,
@@ -92,7 +92,7 @@ def test_toolbox_manifest_preserves_provider_and_input(tmp_path, provider):
     source = tmp_path / "local.pdf"
     source.write_bytes(b"%PDF-local")
     now = datetime.now(timezone.utc)
-    extraction = SimpleNamespace(
+    extraction = ToolboxExtraction(
         document=response,
         version="provider-version",
         started_at=now,

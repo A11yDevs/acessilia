@@ -26,6 +26,11 @@ handlers that read the crop file check its bytes.
   of older content or of another crop is no reason not to ask again. Records
   from before 0.3.57 (``{reader: rejected}``) carry none of this, so those
   readers are asked again.
+- **A failure** (``formula_reading_failed``, reader -> record): the provider
+  that was reached and failed on the crop, with the same source, content
+  revision and crop as a refusal. It is no reading, so it is neither a refusal
+  nor an absence of formula, but the same provider is not asked about the same
+  crop again. A run on another provider forgets it (:func:`forget_failures`).
 - **An accepted reading** (``formula_recognition`` by ``math.recognize`` or
   ``vision``): the pilot's readers record the content revision the reading
   left; it is LaTeX only while the content is that revision. A record without
@@ -55,8 +60,8 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any
 
-from acessilia_core.manifest.derived import content_revision
-from acessilia_core.manifest.models import ManifestElement
+from acessilia_core.manifest.derived import FORMULA_READING_FAILED, content_revision
+from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import (
     FORMULA_READING_REFUSED,
     element_crop_page,
@@ -129,6 +134,7 @@ class FormulaEvidence:
     region: dict[str, Any] | None
     crop: dict[str, Any] | None
     refusals: dict[str, dict[str, Any]] = field(default_factory=dict)
+    failures: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @classmethod
     def of(cls, element: ManifestElement, source_sha256: str) -> FormulaEvidence:
@@ -140,7 +146,13 @@ class FormulaEvidence:
             for reader, record in (refused.items() if isinstance(refused, dict) else ())
             if _current_refusal(reader, record, source_sha256, revision, region, crop)
         }
-        return cls(revision, region, crop, refusals)
+        failed = element.metadata.get(FORMULA_READING_FAILED)
+        failures = {
+            reader: record
+            for reader, record in (failed.items() if isinstance(failed, dict) else ())
+            if _current_failure(reader, record, source_sha256, revision, crop)
+        }
+        return cls(revision, region, crop, refusals, failures)
 
 
 def _current_crop(
@@ -175,6 +187,46 @@ def _current_refusal(
     if reader == RENDERER:
         return region is not None and record.get("region") == region
     return reader in READERS and crop is not None and record.get("crop_sha256") == crop["sha256"]
+
+
+def _current_failure(
+    reader: object, record: object, source_sha256: str, revision: str, crop: dict[str, Any] | None
+) -> bool:
+    return (
+        isinstance(record, dict)
+        and isinstance(record.get("provider"), str) and bool(record["provider"])
+        and reader in READERS
+        and record.get("source_sha256") == source_sha256
+        and record.get("revision") == revision
+        and crop is not None and record.get("crop_sha256") == crop["sha256"]
+    )
+
+
+def record_failure(element: ManifestElement, reader: str, provider: str, source_sha256: str) -> None:
+    """Record that ``provider`` failed as ``reader`` on the current crop of ``element``.
+
+    Failures no longer about the formula are dropped. Without a current crop
+    there is nothing it could be about, and nothing is recorded.
+    """
+    evidence = FormulaEvidence.of(element, source_sha256)
+    failures = dict(evidence.failures)
+    if evidence.crop is not None:
+        failures[reader] = {
+            "provider": provider, "source_sha256": source_sha256, "revision": evidence.revision,
+            "crop_sha256": evidence.crop["sha256"],
+        }
+    element.metadata[FORMULA_READING_FAILED] = failures
+
+
+def forget_failures(manifest: ProcessingManifest, reader: str, provider: str) -> None:
+    """Drop the failures of ``reader`` on a provider other than ``provider``, so it is asked again."""
+    for element in manifest.elements:
+        failed = element.metadata.get(FORMULA_READING_FAILED)
+        if not isinstance(failed, dict) or reader not in failed:
+            continue
+        record = failed[reader]
+        if not isinstance(record, dict) or record.get("provider") != provider:
+            element.metadata[FORMULA_READING_FAILED] = {k: v for k, v in failed.items() if k != reader}
 
 
 def forget_crop(element: ManifestElement) -> None:

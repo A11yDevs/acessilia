@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import shutil
@@ -8,6 +9,43 @@ import pytest
 import yaml
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
+
+
+# A daemon with the containers of ``containers.json``: name -> state, image, project.
+# ``docker-args.txt`` records the calls and ``docker-fail.txt`` lists, one per line,
+# the beginnings of the calls that fail.
+_DOCKER = r"""#!/usr/bin/env python3
+import json, os, pathlib, sys
+args, root = sys.argv[1:], pathlib.Path(os.environ["STAGING_DIR"])
+call, store = " ".join(args), root / "containers.json"
+with (root / "docker-args.txt").open("a") as output:
+    output.write(call + "\n")
+found = json.loads(store.read_text()) if store.exists() else {}
+failures = root / "docker-fail.txt"
+if failures.exists() and any(call.startswith(line) for line in failures.read_text().splitlines()):
+    sys.exit("simulated Docker failure")
+name, image = "acessilia-staging", "sha256:" + "1" * 64
+if args[0] == "ps":
+    for key, item in found.items():
+        print("|".join([key, item["state"], item.get("project", "staging"), item.get("service", "acessilia")]))
+elif args[0] == "inspect":
+    if name not in found:
+        sys.exit(1)
+    print(found[name].get("image", image))
+elif args[:2] == ["image", "inspect"]:
+    print(image if args[-1] == "{{.Id}}" else "[ghcr.io/a11ydevs/acessilia@sha256:" + "a" * 64 + "]")
+elif args[0] == "rename":
+    found[args[2]] = found.pop(args[1])
+elif args[0] == "rm":
+    del found[args[1]]
+elif args[0] == "start":
+    found[args[1]]["state"] = "running"
+elif args[0] == "compose" and "up" in args:
+    if any(key.endswith("_" + name) for key in found):
+        sys.exit("name conflict")
+    found[name] = {"state": "running"}
+store.write_text(json.dumps(found))
+"""
 
 
 def _write_executable(path: Path, content: str) -> None:
@@ -37,10 +75,7 @@ printf '{"sha":"1234567890abcdef"}'
     )
     _write_executable(
         bin_dir / "docker",
-        """#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$STAGING_DIR/docker-args.txt"
-exit 0
-""",
+        _DOCKER,
     )
 
     env = os.environ.copy()
@@ -82,10 +117,7 @@ printf '{"sha":"1234567890abcdef"}'
     )
     _write_executable(
         bin_dir / "docker",
-        """#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$STAGING_DIR/docker-args.txt"
-exit 0
-""",
+        _DOCKER,
     )
 
     env = os.environ.copy()
@@ -145,6 +177,8 @@ printf '{"sha":"1234567890abcdef"}'
         f"""#!/usr/bin/env bash
 case "$*" in
   *"manifest inspect --verbose"*) printf '{{"Descriptor":{{"digest":"{platform_digest}"}}}}\\n' ;;
+  "ps -a"*) echo "acessilia-staging|running||" ;;
+  *"{{{{.Image}}}}" | *"{{{{.Id}}}}") echo "sha256:{'1' * 64}" ;;
   *"image inspect"*) printf 'ghcr.io/a11ydevs/acessilia@{image_digest} {image_digest}\\n' ;;
 esac
 exit 0
@@ -201,10 +235,7 @@ printf '{"sha":"1234567890abcdef"}'
     )
     _write_executable(
         bin_dir / "docker",
-        """#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$STAGING_DIR/docker-args.txt"
-exit 0
-""",
+        _DOCKER,
     )
 
     env = os.environ.copy()
@@ -223,6 +254,252 @@ exit 0
     assert "pull ghcr.io/a11ydevs/acessilia:sha-" not in docker_calls
     assert "compose -f docker-compose.staging.yml up -d --no-deps acessilia" in docker_calls
     assert cache_file.read_text().strip() == "release/0.0.1 1234567890abcdef"
+
+
+NAME = "acessilia-staging"
+TEMPORARY = f"e9511265530f_{NAME}"
+
+
+class _Staging:
+    """A deployment with no new commit; ``containers`` are what Docker has."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.dir = tmp_path / "staging"
+        self.data = self.dir / "var" / "data"
+        self.data.mkdir(parents=True)
+        self.bin = tmp_path / "bin"
+        self.bin.mkdir()
+        (self.dir / "docker-compose.staging.yml").write_text("services: {}\n")
+        (self.dir / ".env").write_text("COMPOSE_PROJECT_NAME=staging\n")
+        self.cache = self.data / ".last_sha"
+        self.cache.write_text("develop 1234567890abcdef")
+        # What the last good run recorded.
+        (self.data / "staging-status.json").write_text(
+            '{"latest_sha": "1234567890abcdef", "running_sha": "1234567890abcdef"}'
+        )
+        _write_executable(
+            self.bin / "curl",
+            """#!/usr/bin/env bash
+[ -z "${API_DOWN:-}" ] || exit 22
+printf '{"sha":"1234567890abcdef"}'
+""",
+        )
+        _write_executable(self.bin / "docker", _DOCKER)
+        self.env = os.environ | {
+            "GHCR_TOKEN": "token",
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "PULL_ATTEMPTS": "1",
+            "STAGING_DIR": str(self.dir),
+        }
+        self.env.pop("TRACK_BRANCH", None)
+        self.env.pop("COMPOSE_PROJECT_NAME", None)
+
+    def has(self, **containers) -> None:
+        """``name=state``, or a dictionary; ``temporary`` is the replacement's name."""
+        self.containers = {
+            {"named": NAME, "temporary": TEMPORARY}.get(key, key):
+            item if isinstance(item, dict) else {"state": item}
+            for key, item in containers.items()
+        }
+
+    @property
+    def containers(self) -> dict:
+        return json.loads((self.dir / "containers.json").read_text())
+
+    @containers.setter
+    def containers(self, value: dict) -> None:
+        (self.dir / "containers.json").write_text(json.dumps(value))
+
+    def fails(self, *calls: str) -> None:
+        (self.dir / "docker-fail.txt").write_text("\n".join(calls))
+
+    def update(self, *args: str, **env: str) -> subprocess.CompletedProcess:
+        (self.dir / "docker-args.txt").write_text("")
+        return subprocess.run(
+            [str(ROOT_DIR / "scripts" / "staging-update.sh"), *args],
+            env=self.env | env, capture_output=True, text=True,
+        )
+
+    def changes(self) -> list[str]:
+        calls = (self.dir / "docker-args.txt").read_text().splitlines()
+        return [call for call in calls if call.startswith(("rename", "rm", "start", "compose", "pull"))]
+
+    def running_sha(self) -> str:
+        return json.loads((self.data / "staging-status.json").read_text())["running_sha"]
+
+
+@pytest.fixture
+def staging(tmp_path) -> _Staging:
+    return _Staging(tmp_path)
+
+
+UP = "compose -f docker-compose.staging.yml up -d --no-deps acessilia"
+RESUME = "compose -f docker-compose.staging.yml up -d --no-deps --pull never acessilia"
+RENAME = f"rename {TEMPORARY} {NAME}"
+START = f"start {NAME}"
+
+
+@pytest.mark.parametrize(
+    ("containers", "expected"),
+    [
+        ({"named": "running"}, []),
+        # A manual `docker compose up` in progress looks like this: hands off.
+        ({"named": "running", "temporary": "created"}, []),
+        ({"temporary": "running"}, [RENAME]),
+        ({"temporary": "created"}, [RENAME, START]),
+        ({"named": "created"}, [START]),
+        ({"named": "exited", "temporary": "created"}, [f"rm {TEMPORARY}", RESUME]),
+    ],
+    ids=["running", "leftover", "renamed", "unstarted", "killed-before-start", "killed-before-removal"],
+)
+def test_an_interrupted_recreation_ends_running(staging, containers, expected):
+    """Without a new commit; a container that already runs is never recreated."""
+    staging.has(**containers)
+
+    result = staging.update()
+
+    assert result.returncode == 0, result.stderr
+    assert staging.changes() == expected
+    assert staging.containers[NAME]["state"] == "running"
+    assert staging.running_sha() == "1234567890abcdef"
+
+
+@pytest.mark.parametrize("api_down", ["", "1"])
+def test_a_start_that_fails_after_the_rename_is_retried(staging, api_down):
+    """The temporary name is gone after the first run; the second still recovers."""
+    staging.has(temporary="created")
+    staging.fails("start", "compose")
+
+    for expected in (RENAME, START):
+        failed = staging.update(API_DOWN=api_down)
+        assert failed.returncode == 1
+        assert staging.changes()[0] == expected
+        assert staging.containers[NAME]["state"] == "created"
+        assert staging.running_sha() == ""
+
+    staging.fails("nothing")
+    recovered = staging.update()
+
+    assert recovered.returncode == 0, recovered.stderr
+    assert staging.containers[NAME]["state"] == "running"
+    assert staging.running_sha() == "1234567890abcdef"
+
+
+@pytest.mark.parametrize(
+    ("containers", "said"),
+    [
+        ({"named": "exited"}, "is not running (stopped exited)"),
+        ({"named": "restarting"}, "is not running (stopped restarting)"),
+        ({}, "is not running (missing)"),
+        ({"temporary": "running", f"f1122334455a_{NAME}": "created"}, "More than one container"),
+        ({"named": "running", "temporary": "running"}, "More than one container"),
+        ({"named": {"state": "running", "project": "other"}}, "belongs to compose project 'other'"),
+        ({f"other_{NAME}": "running"}, "is not running (missing)"),
+        ({"temporary": {"state": "running", "service": "worker"}}, "is not running (missing)"),
+    ],
+)
+def test_what_is_not_an_interrupted_recreation_fails_untouched(staging, containers, said):
+    """Nothing is started, renamed or removed, and no commit is said to run."""
+    staging.has(**containers)
+    before = staging.containers
+
+    result = staging.update()
+
+    assert result.returncode == 1
+    assert said in result.stderr
+    assert staging.changes() == []
+    assert staging.containers == before
+    assert staging.running_sha() == ""
+
+
+@pytest.mark.parametrize("call", ["ps", "rename", "manifest inspect", "pull"])
+def test_no_commit_is_said_to_run_after_a_docker_failure(staging, call):
+    staging.has(temporary="exited")
+    staging.cache.unlink()
+    staging.fails(call)
+
+    result = staging.update()
+
+    assert result.returncode == 1
+    assert staging.running_sha() == ""
+
+
+def test_a_new_commit_replaces_an_unstartable_container(staging):
+    """A start that keeps failing must not keep the image that fixes it away."""
+    staging.has(named="created")
+    staging.cache.unlink()
+    staging.fails("start")
+
+    result = staging.update()
+
+    assert result.returncode == 0, result.stderr
+    assert staging.changes()[-1] == UP
+    assert staging.running_sha() == "1234567890abcdef"
+
+
+def test_the_cached_commit_is_no_proof_of_the_image_that_runs(staging):
+    staging.has(named={"state": "running", "image": "sha256:" + "9" * 64})
+
+    result = staging.update()
+
+    assert result.returncode == 0, result.stderr
+    assert staging.changes() == ["pull ghcr.io/a11ydevs/acessilia:develop", UP]
+
+
+def test_staging_update_removes_an_unstarted_replacement_before_its_own_up(staging):
+    staging.has(named="running", temporary="created")
+    staging.cache.unlink()
+
+    assert staging.update().returncode == 0
+    assert staging.changes()[1:] == [f"rm {TEMPORARY}", UP]
+
+
+def test_container_state_only_reads(staging):
+    """``ops.sh auto-update check`` asks for it, even while an update runs."""
+    staging.has(temporary="created")
+    with (staging.data / ".update.lock").open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        result = staging.update("container-state", COMPOSE_PROJECT_NAME="staging")
+
+    assert result.stdout == f"temporary {TEMPORARY} created\n"
+    assert staging.changes() == []
+
+
+def test_staging_update_skips_while_another_update_runs(staging):
+    staging.has(named="running")
+    with (staging.data / ".update.lock").open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        result = staging.update()
+
+    assert result.returncode == 0
+    assert "Another update is already running" in result.stdout
+    assert (staging.dir / "docker-args.txt").read_text() == ""
+
+
+def _path_without(command: str, folder: Path) -> str:
+    """A PATH with every command of the system but one."""
+    folder.mkdir()
+    for directory in reversed(os.environ["PATH"].split(os.pathsep)):
+        for tool in Path(directory).glob("*"):
+            if tool.name != command:
+                (folder / tool.name).unlink(missing_ok=True)
+                (folder / tool.name).symlink_to(tool)
+    return str(folder)
+
+
+def test_nothing_is_deployed_without_the_lock(staging, tmp_path):
+    staging.has(temporary="created")
+
+    missing = staging.update(PATH=f"{staging.bin}:{_path_without('flock', tmp_path / 'tools')}")
+    assert missing.returncode == 1
+    assert "flock not found" in missing.stderr
+
+    # An I/O error is not another update.
+    _write_executable(staging.bin / "flock", "#!/usr/bin/env bash\nexit 71\n")
+    broken = staging.update()
+    assert broken.returncode == 1
+    assert "flock exit 71" in broken.stderr
+    assert staging.changes() == []
 
 
 def test_staging_update_retries_a_transient_pull_failure(tmp_path):
@@ -256,6 +533,8 @@ printf '{"sha":"1234567890abcdef"}'
         """#!/usr/bin/env bash
 count_file="$STAGING_DIR/pull-count"
 case "$*" in
+  "ps -a"*) echo "acessilia-staging|running||" ;;
+  *"{{.Image}}" | *"{{.Id}}") echo "sha256:1" ;;
   pull*)
     count=$(cat "$count_file" 2>/dev/null || echo 0)
     count=$((count + 1))
@@ -310,10 +589,7 @@ exit 22
     )
     _write_executable(
         bin_dir / "docker",
-        """#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$STAGING_DIR/docker-args.txt"
-exit 0
-""",
+        _DOCKER,
     )
 
     env = os.environ.copy()

@@ -39,7 +39,6 @@ from acessilia_core.manifest.detectors.types import (
     normalized_element_bbox,
 )
 from acessilia_core.manifest.models import ManifestElement
-from acessilia_core.manifest.slides import is_slide_heading
 from acessilia_core.manifest.structure_repair_wire import BlockInput
 
 _NON_TEXT_ELEMENT_TYPES = frozenset({"formula", "table", "picture"})
@@ -49,7 +48,16 @@ _ROLE_BY_TYPE = {
     "page_number": "page_number",
 }
 
+#: ``metadata["slide_role"]`` that ``document.structure.arrange@1`` gives the
+#: heading opening each slide.
+_SLIDE_HEADING = "slide_heading"
+
 BBox4 = tuple[float, float, float, float]
+
+
+def is_slide_heading(element: ManifestElement) -> bool:
+    """Whether ``element`` is the H2 that opens its slide."""
+    return element.metadata.get("slide_role") == _SLIDE_HEADING
 
 
 @dataclass(frozen=True)

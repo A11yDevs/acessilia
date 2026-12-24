@@ -1,8 +1,7 @@
 """Step messages of the PDDL handlers follow the request locale (#410).
 
-The executor persists ``MethodResult.message`` in the obligation attempts and the
-orchestrator publishes the last one as ``last_message``, so these tests check
-the visible text at both locales and the persisted copy, not only the catalog.
+The executor persists ``MethodResult.message`` in the obligation attempts, so
+these tests check the persisted text at both locales, not only the catalog.
 """
 
 from __future__ import annotations
@@ -375,7 +374,7 @@ class TestThePersistedMessageIsLocalized:
         executed = [step for step in report.steps if step.method == "vision-description"]
         assert [step.message for step in executed] == [expected]
 
-    def test_an_open_obligation_publishes_the_localized_last_message(
+    def test_an_open_obligation_keeps_the_localized_message_in_the_manifest(
         self, locale
     ) -> None:
         manifest = _manifest(
@@ -392,7 +391,8 @@ class TestThePersistedMessageIsLocalized:
         )
         assert updated.obligations[0].status == "failed"
         assert updated.obligations[0].attempts[-1].message == expected
-        assert _unsatisfied_obligations(updated)[0]["last_message"] == expected
+        [open_item] = _unsatisfied_obligations(updated)
+        assert open_item["last_method"] and expected not in open_item.values()
 
     def test_run_blocking_keeps_the_request_locale(self) -> None:
         elements, obligation = _image_success(1)

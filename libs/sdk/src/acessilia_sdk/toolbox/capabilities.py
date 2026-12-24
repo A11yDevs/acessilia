@@ -86,6 +86,7 @@ PROVIDER_DEFAULTS: dict[str, str] = {
     "toolbox_fusion_candidate_provider": "docstruct-fusion",
     "toolbox_fusion_compare_provider": "docstruct-fusion",
     "toolbox_structure_repair_provider": "docstruct-structure",
+    "toolbox_structure_arrange_provider": "docstruct-arrange",
     "toolbox_visual_context_provider": "docstruct-visual",
     "toolbox_table_normalize_provider": "docstruct-tables",
 }
@@ -126,6 +127,7 @@ _BINDINGS: dict[tuple[str, int], tuple[str | None, bool]] = {
     ('document.math.mark_inline', 1): ('inline-math-result@1', True),
     ('document.ocr', 1): ('ocr-result@1', True),
     ('document.ocr.page', 1): ('page-transcription@1', True),
+    ('document.structure.arrange', 1): ('structure-arrange-result@1', True),
     ('document.structure.extract', 1): ('structured-document@1', True),
     ('document.structure.repair', 1): ('structure-repair-result@1', True),
     ('document.table.normalize', 1): ('table-normalize-result@1', True),
@@ -185,6 +187,13 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     _selected(
         "document.structure.repair", 1, "Reparação estrutural",
         provider_key="toolbox_structure_repair_provider",
+    ),
+    # The arrangement of an extracted structure (#804 F1a, G02/G03): page
+    # routing, ids, equation numbers, slides, reading order and the facts of
+    # the final result, in one call. No obligation or observation comes back.
+    _selected(
+        "document.structure.arrange", 1, "Structure arrangement",
+        provider_key="toolbox_structure_arrange_provider",
     ),
     _selected(
         "document.layout.analyze", 1, "Análise de layout", provider_key="toolbox_layout_provider"

@@ -15,6 +15,10 @@ from acessilia_core.config_helpers import _require_config
 from acessilia_core.manifest.builder import build_processing_manifest
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
+from acessilia_core.manifest.toolbox_structure_arrange import (
+    SlideArrangement,
+    arrange_extraction,
+)
 from acessilia_core.ports import RemoteOperations
 
 
@@ -74,11 +78,11 @@ class InformationalStructuralAgent:
         language: str = "pt-BR",
         presentation: bool = False,
     ) -> ProcessingManifest:
-        """Extract ``source_path`` and build its manifest.
+        """Extract ``source_path``, arrange its structure and build its manifest.
 
         A ``presentation`` is extracted by the configured provider alone (no
         dual-provider fusion, which compares running text across pages) and
-        structured slide by slide. ``document`` is the run's configuration
+        arranged slide by slide. ``document`` is the run's configuration
         of the slide options and the legacy Unicode repair; ``fusion``, of the
         dual extraction and the page judge's budget; ``toolbox``, of the
         extraction's Toolbox options; ``paths``, of where its fusion evidence
@@ -89,14 +93,22 @@ class InformationalStructuralAgent:
             source_path, fusion=fusion, toolbox=toolbox, paths=paths,
             operations=operations, dual_fusion=not presentation,
         )
-        return build_processing_manifest(
+        slides = SlideArrangement(
+            visual_coverage=document.slide_visual_coverage,
+            fold_figure_labels=document.slide_fold_figure_labels,
+        )
+        arranged = arrange_extraction(
             source_path,
             extraction,
-            language=language,
+            toolbox=toolbox,
+            operations=operations,
             refine_reading_order=True,
-            presentation=presentation,
-            slide_visual_coverage=document.slide_visual_coverage,
-            slide_fold_figure_labels=document.slide_fold_figure_labels,
+            slides=slides if presentation else None,
+        )
+        return build_processing_manifest(
+            source_path,
+            arranged,
+            language=language,
             legacy_unicode_repair=document.legacy_unicode_repair,
             toolbox=toolbox,
             fusion_judge_max_pages=fusion.judge_max_pages,

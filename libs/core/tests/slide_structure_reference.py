@@ -1,50 +1,26 @@
-"""Slide-by-slide structure for a presentation.
+"""Test-only copy of the slide structure of ``document.structure.arrange@1``.
 
-A slide deck exported to PDF is not one running document: each page is a unit
-a screen reader user navigates to. When ``media.inspect`` says the source is a
-presentation, the builder reshapes the extraction before deriving its
-processing needs:
-
-- the deck gets one H1 (the title of its first slide, or the file name), since
-  the canonical document must start with a single main heading;
-- every slide opens with an H2 "Slide N of T: <title>", or "Slide N of T" when
-  the slide has no title, and the slide's other headings move under it;
-- a slide whose pictures cover most of the page, and whose text was read off
-  those pictures, becomes one picture of the whole slide, which the vision
-  model describes, instead of the fragments of text the extractor read off it;
-  a slide nothing was extracted from becomes one too, so it is still described;
-- on a slide read as text, short text lying on a picture (the labels of a
-  diagram, the cells of a chart read one by one) is folded into that picture,
-  whose description transcribes it in place, instead of standing as loose
-  paragraphs out of their place; a label just around a picture grows the
-  picture's crop to take it in, and a label or caption spanning several
-  pictures side by side (a caption row read across their columns) merges them
-  into one;
-- text the extractor read across two slides as one element is split back
-  into one element per slide, at the character offsets its provenance gives
-  (``split_across_slides``, run before the reading order is refined so each
-  part is placed by its own box on its slide);
-- reading order is numbered slide by slide, so it never crosses a slide.
+The rules left the Core with #804 (G02/G03) and live in the Toolbox, in
+``operations/slide_structure.py`` at A11yDevs/acessilia-toolbox@18cbe1ca. This
+copy, which only differs in its imports, answers for the capability in tests
+(``structure_arrange_support.py``), so the presentation tests still check the
+whole manifest. ``test_structure_arrange_stand_in.py`` compares it with answers
+recorded from the Toolbox; do not change a rule here.
 """
 
 from __future__ import annotations
 
 import copy
 import re
-from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import cast
 
-from acessilia_core.i18n import t
-from acessilia_core.i18n.log_messages import (
-    MSG_SLIDE_HEADING,
-    MSG_SLIDE_HEADING_WITH_TITLE,
-)
+from acessilia_core.manifest.detectors import oriented_bbox as element_box
 from acessilia_core.manifest.models import (
     BoundingBox,
     ManifestElement,
-    ProcessingManifest,
+    PageDescriptor,
     Provenance,
 )
 from docstruct.fusion.similarity import area
@@ -59,10 +35,6 @@ from docstruct.geometry.boxes import (
     union_area,
 )
 
-#: Default share of the slide its pictures must cover for the slide to be
-#: described as an image rather than read as text (SLIDE_VISUAL_COVERAGE).
-DEFAULT_VISUAL_COVERAGE = 0.5
-
 #: A picture covering this much of the slide is its background, not its
 #: content: a template's backdrop would otherwise turn every slide into a
 #: picture. 006.pdf's largest content picture covers 0.82 of its slide.
@@ -74,10 +46,6 @@ _BACKGROUND_COVERAGE = 0.95
 #: small; bullets or a table beside a picture are not. In 006.pdf's visual
 #: slides that text covers at most 0.013 of the slide.
 _MAX_TEXT_OUTSIDE = 0.05
-
-#: Default for folding the labels on a text slide's pictures into them
-#: (SLIDE_FOLD_FIGURE_LABELS).
-DEFAULT_FOLD_FIGURE_LABELS = True
 
 #: Most words of three letters or more a text on a picture may have to be one
 #: of its labels. 006.pdf's labels ("1nm", "Transistor (2003)", "Mg2+",
@@ -118,15 +86,42 @@ _DECORATION = {"page_header", "page_footer"}
 _URL = re.compile(r"^(https?://|www\.)", re.IGNORECASE)
 
 #: An element's box as fractions (left, top, right, bottom) of its page, or None.
-PageFractions = Callable[[ManifestElement], "tuple[float, float, float, float] | None"]
+Fractions = tuple[float, float, float, float]
+PageFractions = Callable[[ManifestElement], Fractions | None]
+
+
+@dataclass(frozen=True)
+class SlideOptions:
+    """What the caller decides: two options, the texts and the fallback title."""
+
+    visual_coverage: float
+    fold_figure_labels: bool
+    #: Deck title when its first slide has none.
+    fallback_title: str
+    #: Validated templates with ``{number}``, ``{total}`` and, in the second, ``{title}``.
+    heading: str
+    heading_with_title: str
+
+
+def page_fractions_of(pages: list[PageDescriptor]) -> PageFractions:
+    """Element boxes as top-down fractions of their page."""
+    sizes = {page.page_number: (page.width, page.height) for page in pages}
+
+    def fractions(element: ManifestElement) -> Fractions | None:
+        box = element_box(element)
+        if box is None or element.page_number not in sizes:
+            return None
+        return box.page_fractions(*sizes[element.page_number])
+
+    return fractions
 
 
 def _partition_slide_elements(
-    manifest: ProcessingManifest, numbers: list[int]
+    elements: list[ManifestElement], numbers: list[int]
 ) -> tuple[dict[int, list[ManifestElement]], list[ManifestElement]]:
     by_page: dict[int, list[ManifestElement]] = {number: [] for number in numbers}
     loose: list[ManifestElement] = []
-    for element in sorted(manifest.elements, key=lambda item: item.reading_order):
+    for element in sorted(elements, key=lambda item: item.reading_order):
         if element.page_number in by_page:
             by_page[element.page_number].append(element)
         else:
@@ -147,9 +142,9 @@ def _demote_inner_headings(body: list[ManifestElement]) -> None:
 
 @dataclass(frozen=True)
 class _SlideStructureOptions:
-    visual_coverage: float
-    fold_figure_labels: bool
+    slides: SlideOptions
     page_fractions: PageFractions
+    check_deadline: Callable[[], None]
 
 
 @dataclass(frozen=True)
@@ -169,13 +164,13 @@ def _structure_single_slide(
 ) -> _StructuredSlide:
     title = _slide_title(slide)
     title_text = (title.text or "").strip() if title is not None else ""
-    heading = _slide_heading(slide, title, number, position, total)
+    heading = _slide_heading(title, number, position, total, options.slides)
     body = [element for element in slide if element is not heading]
     _demote_inner_headings(body)
     if (
         not slide
         or _only_text_split_in(body)
-        or _is_visual(body, options.visual_coverage, options.page_fractions)
+        or _is_visual(body, options.slides.visual_coverage, options.page_fractions)
     ):
         # A slide nothing was extracted from may be a scan or a photo; the
         # heading would hide it from the unstructured-page inspection. A
@@ -183,128 +178,114 @@ def _structure_single_slide(
         # read no better: the vision model reads it whole, and the split
         # text stays in replaced_text for when it cannot.
         body = [_whole_slide_picture(number, body)]
-    elif options.fold_figure_labels:
-        body = _fold_figure_labels(body, options.page_fractions)
-        body = _absorb_near_pictures(body, options.page_fractions)
-    return _StructuredSlide(
-        heading=heading, body=body, title_text=title_text or None
-    )
+    elif options.slides.fold_figure_labels:
+        body = _fold_figure_labels(body, options.page_fractions, options.check_deadline)
+        body = _absorb_near_pictures(body, options.page_fractions, options.check_deadline)
+    return _StructuredSlide(heading=heading, body=body, title_text=title_text or None)
 
 
-def _finalize_slide_manifest(
-    manifest: ProcessingManifest,
+def structure_as_slides(
+    pages: list[PageDescriptor],
+    elements: list[ManifestElement],
+    options: SlideOptions,
     *,
-    deck_title: str | None,
-    first_page: int,
-    ordered: list[ManifestElement],
-    loose: list[ManifestElement],
-) -> None:
+    check_deadline: Callable[[], None],
+    page_fractions: PageFractions | None = None,
+) -> list[ManifestElement]:
+    """The document's elements with each page as one slide.
+
+    Elements and page membership are updated in place; a document without pages
+    is returned as it is. ``page_fractions`` replaces the boxes' normalization
+    in tests.
+    """
+    numbers = sorted(page.page_number for page in pages)
+    if not numbers:
+        return elements
+    by_page, loose = _partition_slide_elements(elements, numbers)
+    context = _SlideStructureOptions(
+        slides=options,
+        page_fractions=page_fractions or page_fractions_of(pages),
+        check_deadline=check_deadline,
+    )
+    deck_title: str | None = None
+    ordered: list[ManifestElement] = []
+    for position, number in enumerate(numbers, start=1):
+        check_deadline()
+        structured = _structure_single_slide(
+            by_page[number],
+            number=number,
+            position=position,
+            total=len(numbers),
+            options=context,
+        )
+        if position == 1:
+            deck_title = structured.title_text
+        ordered.append(structured.heading)
+        ordered.extend(structured.body)
+
     deck = ManifestElement(
         id="element-slide-deck-title",
         type="title",
         raw_label="title",
         reading_order=1,
         hierarchy_level=DECK_LEVEL,
-        text=deck_title or manifest.source.filename.rsplit(".", 1)[0],
-        page_number=first_page,
+        text=deck_title or options.fallback_title,
+        page_number=numbers[0],
         metadata={"slide_role": "deck_title"},
     )
-    elements = [deck, *ordered, *loose]
-    kept = {element.id for element in elements}
-    for element in elements:
-        # Its parent was folded into a picture or replaced by the slide's.
-        if element.parent_id is not None and element.parent_id not in kept:
-            element.parent_id = None
-    for order, element in enumerate(elements, start=1):
+    arranged = [deck, *ordered, *loose]
+    kept = {element.id for element in arranged}
+    for order, element in enumerate(arranged, start=1):
         element.reading_order = order
-    manifest.elements = elements
-    for page in manifest.pages:
-        page.element_ids = [
-            element.id
-            for element in elements
-            if element.page_number == page.page_number
-        ]
-    manifest.summary.element_count = len(elements)
-    manifest.summary.element_types = dict(Counter(element.type for element in elements))
+        if element.parent_id not in kept:
+            # The parent was folded, merged or replaced above (Docling files the
+            # text inside a picture under it). The core left the reference
+            # dangling, which its own manifest model refuses on reload.
+            element.parent_id = None
+    sync_page_element_ids(pages, arranged)
+    return arranged
 
 
-def structure_as_slides(
-    manifest: ProcessingManifest,
-    *,
-    visual_coverage: float = DEFAULT_VISUAL_COVERAGE,
-    fold_figure_labels: bool = DEFAULT_FOLD_FIGURE_LABELS,
-    page_fractions: PageFractions,
-) -> None:
-    """Reshape ``manifest`` in place so each page is one slide.
-
-    ``page_fractions(element)`` returns the element's box as fractions of its
-    page, or ``None``; the builder passes its own normalization.
-    ``fold_figure_labels`` folds the labels on and just around a text slide's
-    pictures into them, merging the pictures a caption row spans
-    (SLIDE_FOLD_FIGURE_LABELS).
-    """
-    numbers = sorted(page.page_number for page in manifest.pages)
-    if not numbers:
-        return
-    total = len(numbers)
-    by_page, loose = _partition_slide_elements(manifest, numbers)
-
-    options = _SlideStructureOptions(
-        visual_coverage=visual_coverage,
-        fold_figure_labels=fold_figure_labels,
-        page_fractions=page_fractions,
-    )
-    deck_title: str | None = None
-    ordered: list[ManifestElement] = []
-    for position, number in enumerate(numbers, start=1):
-        structured = _structure_single_slide(
-            by_page[number],
-            number=number,
-            position=position,
-            total=total,
-            options=options,
-        )
-        if position == 1 and structured.title_text is not None:
-            deck_title = structured.title_text
-        ordered.append(structured.heading)
-        ordered.extend(structured.body)
-
-    _finalize_slide_manifest(
-        manifest,
-        deck_title=deck_title,
-        first_page=numbers[0],
-        ordered=ordered,
-        loose=loose,
-    )
+def sync_page_element_ids(pages: list[PageDescriptor], elements: list[ManifestElement]) -> None:
+    """Rebuild each page's membership, in the elements' order."""
+    by_page: dict[int, list[str]] = {}
+    for element in elements:
+        if element.page_number is not None:
+            by_page.setdefault(element.page_number, []).append(element.id)
+    for page in pages:
+        page.element_ids = by_page.get(page.page_number, [])
 
 
 #: The types whose exported content is their text alone: a table is exported
 #: from its ``table_ast``, so cutting its text would leave both parts whole.
 _SPLITTABLE = {
-    "paragraph", "heading", "title", "caption", "list_item", "code", "formula", "unknown",
+    "paragraph",
+    "heading",
+    "title",
+    "caption",
+    "list_item",
+    "code",
+    "formula",
+    "unknown",
 }
 
 
-def split_across_slides(manifest: ProcessingManifest) -> None:
-    """Split, in place, each element read across slides into one element per slide.
+def split_across_slides(
+    pages: list[PageDescriptor], elements: list[ManifestElement]
+) -> list[ManifestElement]:
+    """The elements, each one read across slides split into one per slide.
 
     Run before the reading order is refined, so each part is ordered by its own
     box on its slide instead of keeping the place of the element on the first.
     """
-    parents = {element.parent_id for element in manifest.elements if element.parent_id}
-    manifest.elements = [
+    parents = {element.parent_id for element in elements if element.parent_id}
+    parts = [
         part
-        for element in manifest.elements
-        for part in (
-            [element] if element.id in parents else _split_across_slides(element)
-        )
+        for element in elements
+        for part in ([element] if element.id in parents else _split_across_slides(element))
     ]
-    for page in manifest.pages:
-        page.element_ids = [
-            element.id
-            for element in manifest.elements
-            if element.page_number == page.page_number
-        ]
+    sync_page_element_ids(pages, parts)
+    return parts
 
 
 def _provenance_page_runs(
@@ -322,9 +303,7 @@ def _provenance_page_runs(
     return runs
 
 
-def _contiguous_run_spans(
-    text: str, runs: list[list[Provenance]]
-) -> list[tuple[int, int]] | None:
+def _contiguous_run_spans(text: str, runs: list[list[Provenance]]) -> list[tuple[int, int]] | None:
     spans: list[tuple[int, int]] = []
     previous_end = 0
     for run in runs:
@@ -346,9 +325,7 @@ def _build_split_parts(
     spans: list[tuple[int, int]],
 ) -> list[ManifestElement] | None:
     parts: list[ManifestElement] = []
-    for index, (run, (start, end)) in enumerate(
-        zip(runs, spans, strict=True), start=1
-    ):
+    for index, (run, (start, end)) in enumerate(zip(runs, spans, strict=True), start=1):
         piece = text[start:end].strip()
         if not piece:
             return None
@@ -439,11 +416,11 @@ def _reads_as_title(text: str) -> bool:
 
 
 def _slide_heading(
-    slide: list[ManifestElement],
     title: ManifestElement | None,
     number: int,
     position: int,
     total: int,
+    options: SlideOptions,
 ) -> ManifestElement:
     """The slide's own H2: its title rewritten, or a new heading when it has none."""
     if title is not None:
@@ -454,9 +431,7 @@ def _slide_heading(
         title.type = "heading"
         title.raw_label = "heading"
         title.hierarchy_level = SLIDE_LEVEL
-        title.text = t(MSG_SLIDE_HEADING_WITH_TITLE).format(
-            number=position, total=total, title=text
-        )
+        title.text = options.heading_with_title.format(number=position, total=total, title=text)
         title.metadata["slide_role"] = _SLIDE_HEADING
         return title
     return ManifestElement(
@@ -465,15 +440,10 @@ def _slide_heading(
         raw_label="heading",
         reading_order=1,
         hierarchy_level=SLIDE_LEVEL,
-        text=t(MSG_SLIDE_HEADING).format(number=position, total=total),
+        text=options.heading.format(number=position, total=total),
         page_number=number,
         metadata={"slide_role": _SLIDE_HEADING},
     )
-
-
-def is_slide_heading(element: ManifestElement) -> bool:
-    """Whether ``element`` is the H2 that opens its slide."""
-    return element.metadata.get("slide_role") == _SLIDE_HEADING
 
 
 def _is_visual(
@@ -507,7 +477,7 @@ def _is_visual(
 
 def _content_pictures(
     body: list[ManifestElement], page_fractions: PageFractions
-) -> list[tuple[ManifestElement, tuple[float, float, float, float]]]:
+) -> list[tuple[ManifestElement, Fractions]]:
     """The slide's pictures with their boxes clipped to the slide, background left out.
 
     A picture without a box is left out too, since where it lies is unknown.
@@ -527,7 +497,9 @@ def _content_pictures(
 
 
 def _fold_figure_labels(
-    body: list[ManifestElement], page_fractions: PageFractions
+    body: list[ManifestElement],
+    page_fractions: PageFractions,
+    check_deadline: Callable[[], None],
 ) -> list[ManifestElement]:
     """``body`` without the labels lying on its pictures, each kept by its picture.
 
@@ -538,9 +510,8 @@ def _fold_figure_labels(
     every legible text), so it is not handed over; its text is kept, in reading
     order, in the picture's ``figure_labels`` and its id in
     ``figure_label_ids``. A label on nested pictures goes to the smallest, the
-    one it most likely names. Should the picture be left undescribed, those
-    labels go back to the slide as paragraphs after it
-    (``acessilia_core.pipeline.elements._text_kept_by_picture``), so they are not lost.
+    one it most likely names. The caller gives those labels back to the slide
+    when the picture is left undescribed, so they are not lost.
 
     Handing the labels to the model was tried on 006.pdf and made it worse: a
     structural formula's atom letters ("H", "O", "SOH") pushed it to transcribe
@@ -554,6 +525,7 @@ def _fold_figure_labels(
         return body
     kept = []
     for element in body:
+        check_deadline()
         text = (element.text or "").strip()
         box = page_fractions(element) if element.type in _LABEL_TYPES else None
         hosts = [
@@ -577,7 +549,9 @@ def _fold_figure_labels(
 
 
 def _absorb_near_pictures(
-    body: list[ManifestElement], page_fractions: PageFractions
+    body: list[ManifestElement],
+    page_fractions: PageFractions,
+    check_deadline: Callable[[], None],
 ) -> list[ManifestElement]:
     """``body`` with the fragments just around its pictures taken into them.
 
@@ -608,6 +582,7 @@ def _absorb_near_pictures(
     while changed:
         changed = False
         for element in body:
+            check_deadline()
             if element.id in removed or element.id in pictures:
                 continue
             if _absorb_element_into_picture(
@@ -625,7 +600,7 @@ def _absorb_near_pictures(
 def _is_near_picture_candidate(
     element: ManifestElement,
     text: str,
-    box: tuple[float, float, float, float] | None,
+    box: Fractions | None,
 ) -> bool:
     return bool(
         text
@@ -637,8 +612,8 @@ def _is_near_picture_candidate(
 
 
 def _pictures_near(
-    boxes: dict[str, tuple[float, float, float, float]],
-    box: tuple[float, float, float, float],
+    boxes: dict[str, Fractions],
+    box: Fractions,
 ) -> list[str]:
     return [
         picture_id
@@ -648,12 +623,12 @@ def _pictures_near(
 
 
 def _select_picture_host(
-    box: tuple[float, float, float, float],
+    box: Fractions,
     *,
     label: bool,
     caption: bool,
-    pictures: dict[str, tuple[float, float, float, float]],
-    reach: dict[str, tuple[float, float, float, float]],
+    pictures: dict[str, Fractions],
+    reach: dict[str, Fractions],
     by_id: dict[str, ManifestElement],
     removed: set[str],
 ) -> ManifestElement | None:
@@ -678,8 +653,8 @@ def _absorb_element_into_picture(
     element: ManifestElement,
     page_fractions: PageFractions,
     *,
-    pictures: dict[str, tuple[float, float, float, float]],
-    reach: dict[str, tuple[float, float, float, float]],
+    pictures: dict[str, Fractions],
+    reach: dict[str, Fractions],
     by_id: dict[str, ManifestElement],
     removed: set[str],
 ) -> bool:
@@ -708,8 +683,8 @@ def _absorb_element_into_picture(
 
 def _merge_pictures(
     spanned: list[ManifestElement],
-    pictures: dict[str, tuple[float, float, float, float]],
-    reach: dict[str, tuple[float, float, float, float]],
+    pictures: dict[str, Fractions],
+    reach: dict[str, Fractions],
     removed: set[str],
 ) -> ManifestElement | None:
     """Merge ``spanned`` into the first in reading order; None if a box cannot grow.
@@ -742,11 +717,7 @@ def _growable(host: ManifestElement, other: ManifestElement) -> bool:
     if not host.provenance or not other.provenance:
         return False
     first, second = host.provenance[0].bbox, other.provenance[0].bbox
-    return (
-        first is not None
-        and second is not None
-        and _upward(first) == _upward(second)
-    )
+    return first is not None and second is not None and _upward(first) == _upward(second)
 
 
 def _upward(box: BoundingBox) -> bool:

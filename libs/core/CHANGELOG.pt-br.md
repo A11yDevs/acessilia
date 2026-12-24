@@ -2,6 +2,52 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.70 — o documento entregue não descreve mais a máquina que o gerou (#804)
+
+- **Quebra** `source.path`, o caminho absoluto da cópia de trabalho do serviço,
+  sai do documento canônico. `source.name` e `source.type` não mudam, e
+  `source_path` continua aceito para informar o tipo.
+- **Quebra** os metadados de um bloco não levam mais `region_crop` (caminho
+  absoluto), `region_crop_ref` (caminho relativo ao diretório de dados) nem
+  `vision_failure_detail` (o erro do provedor como foi lançado, que pode citar um
+  host). O manifesto mantém os três, e o documento mantém
+  `vision_failure_reason`.
+- **Quebra** `pddl_media_inspection.error`, nos metadados do documento, leva só o
+  tipo da exceção. A mensagem fica no manifesto e no log.
+- **Quebra** as outras mensagens de erro também não chegam aos metadados nem aos
+  avisos técnicos do documento. `pddl_toolbox_availability.catalog_error` leva só
+  o tipo, e a mensagem fica no checkpoint do plano e no log, que agora a
+  registra. `pddl_unsatisfied_obligations` não tem mais `last_message`, que fica
+  no manifesto. `pddl_causal_formulas.reason`, também citado pelo aviso de recuo,
+  é o tipo da exceção ou como o ciclo terminou, e o `message` do estágio sai; os
+  dois ficam no log. Um bloco não leva mais `formula_reading_refused`.
+
+## 0.3.69 — a estrutura inicial é organizada pela Toolbox (#804)
+
+O Core não roteia mais páginas, não conserta identidades, não ordena os
+elementos nem estrutura os slides. Uma chamada `document.structure.arrange@1`,
+entre a extração e as obrigações, devolve o documento final com a ordem de
+leitura e as lacunas de título, e o Core a confere antes de montar o manifesto.
+
+- `manifest/slides.py`, `manifest/toolbox_bootstrap_facts.py`,
+  `pipeline.fusion.apply_page_routes` e a ordenação e o conserto de identidades
+  do builder foram removidos. O `build_processing_manifest` recebe uma extração
+  já organizada.
+- `planning.preparation` guarda a lista fechada do que uma execução pode chamar
+  antes do primeiro plano; um teste a confere em execuções completas.
+- Não há fallback local. Uma chamada que falha ou responde algo inválido encerra
+  o job com um erro que cita `document.structure.arrange`. Uma Toolbox que não
+  atende à capacidade não consegue processar documentos.
+- A chamada é registrada no journal. Uma recuperação automática que não encontra
+  o registro dela suspende antes do manifesto; antes, ela refazia o manifesto
+  localmente.
+- `TOOLBOX_STRUCTURE_ARRANGE_PROVIDER` escolhe o provider (`docstruct-arrange`).
+  O padrão não muda as identidades da execução: checkpoints e resultados em
+  cache existentes continuam válidos.
+- Identidades inteiras são recusadas; antes, viravam texto.
+- Uma apresentação cujo nome de arquivo é só a extensão (`.pdf`) e cujo primeiro
+  slide não tem título recebe esse nome como título, em vez de um título vazio.
+
 ## 0.3.68 — toda fusão entre dois provedores é feita pela Toolbox (#804)
 
 Com `FUSION_MODE=dual`, o Core não funde mais as duas extrações em processo:

@@ -860,7 +860,10 @@ __all__ = [
 
 
 def log_decision(availability: AvailabilityDecision) -> None:
-    """Log the methods a decision marks degraded or rules out."""
+    """Log why the catalogue could not be read, and the methods a decision marks degraded or rules out."""
+    if availability.catalog_error:
+        # The delivered document carries only the error's type.
+        logger.warning("Toolbox gate (catalogue unavailable): {}", availability.catalog_error)
     if availability.degraded:
         # Optional calls (#848): the methods stay in the plan. With the
         # document known they will run degraded where it makes the missing
