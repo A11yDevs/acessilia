@@ -274,7 +274,7 @@ def preparation_of(
             try:
                 runner.run_case(case, toolbox_store=job.toolbox if job else None)
             except FirstPlan:
-                pass
+                pass  # the end of the preparation; ``first_plan`` recorded it
             except (fake_module.Interrupted, ToolboxRecoveryRequired) as error:
                 seen.stopped = error
     return seen
