@@ -18,7 +18,12 @@ from acessilia_core.manifest.toolbox_extractor import (
     ToolboxExtraction,
     ToolboxManifestExtractor,
 )
-from acessilia_sdk.toolbox import ToolboxContractViolation, ToolboxError, ToolboxTimeout
+from acessilia_sdk.toolbox import (
+    ToolboxContractViolation,
+    ToolboxError,
+    ToolboxProviderExecutionFailed,
+    ToolboxTimeout,
+)
 from acessilia_sdk.toolbox.clients import ToolboxArtifactClient, ToolboxStructureClient
 from tests.core_config_support import fusion_config, paths_config, toolbox_config
 
@@ -953,6 +958,47 @@ def test_dual_mode_degrades_on_a_client_raised_primary_contract_violation(
     assert result.document["fusion"]["status"] == "degraded"
     assert result.document["fusion"]["failed_providers"] == ["docling"]
     assert result.document["fusion"]["reason"] == "ToolboxContractViolation"
+    secondary.close.assert_awaited_once()
+
+
+def test_dual_mode_degrades_when_the_primary_provider_fails_on_the_document(
+    mock_client, monkeypatch
+):
+    """A 502 ``provider_execution_failed`` is one provider's failure: the other extracts."""
+    mock_client.extract_structure.side_effect = ToolboxProviderExecutionFailed(
+        "502 provider_execution_failed"
+    )
+    secondary_payload = deepcopy(SAMPLE_TOOLBOX_RESPONSE)
+    secondary_payload["provider"] = "mineru"
+    secondary_payload["provenance"]["cache_key"] = "ck-mineru"
+    secondary_payload["provenance"]["provider_version"] = "mineru-1.0"
+    secondary = AsyncMock(spec=ToolboxStructureClient)
+    secondary.provider = "mineru"
+    secondary.base_url = "http://secondary.test"
+    secondary.extract_structure.return_value = secondary_payload
+    monkeypatch.setattr(
+        "acessilia_core.manifest.toolbox_extractor.make_toolbox_client",
+        lambda *a, **k: secondary,
+    )
+
+    result = ToolboxManifestExtractor(client=mock_client).extract(
+        FIXTURE_PDF,
+        fusion=fusion_config(mode="dual", secondary_provider="mineru"),
+        toolbox=toolbox_config(use_artifact_store=False),
+        paths=paths_config(),
+        operations=None,
+    )
+
+    assert result.configuration["toolbox_provider"] == "mineru"
+    assert result.configuration["toolbox_base_url"] == "http://secondary.test"
+    assert result.configuration["extraction_degraded"] is True
+    assert result.configuration["extraction_failures"] == {
+        "docling": "ToolboxProviderExecutionFailed"
+    }
+    assert result.document["provider"] == "mineru"
+    assert result.document["fusion"]["status"] == "degraded"
+    assert result.document["fusion"]["failed_providers"] == ["docling"]
+    assert result.document["fusion"]["reason"] == "ToolboxProviderExecutionFailed"
     secondary.close.assert_awaited_once()
 
 

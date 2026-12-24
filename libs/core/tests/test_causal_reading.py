@@ -32,7 +32,9 @@ from acessilia_core.execution.causal_actions import (
     formula_action_registry,
 )
 from acessilia_core.manifest.derived import content_revision
+from acessilia_core.pipeline.elements import _build_block_metadata
 from acessilia_core.pipeline.enrichment import formula_readers
+from acessilia_core.pipeline.enrichment.formula_evidence import forget_failures
 from acessilia_core.pipeline.enrichment.formula_readers import (
     ReaderUnavailable,
     vision_formula_reader,
@@ -48,6 +50,7 @@ from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.toolbox.errors import (
     ToolboxInvalidInput,
     ToolboxOperationCancelled,
+    ToolboxProviderExecutionFailed,
     ToolboxProviderOutputInvalid,
     ToolboxTimeout,
     ToolboxUnsupportedMediaType,
@@ -185,6 +188,59 @@ def test_a_refusal_of_math_recognize_is_declined_and_leaves_the_crop_to_another_
     assert element.text == TEXT_LAYER and "formula_recognition" not in element.metadata
     assert "math.recognize" in element.metadata["formula_reading_refused"]
     assert _facts(manifest) == {"has-crop"}
+
+
+def _failed_reading(tmp_path, toolbox, **kwargs):
+    toolbox.candidates = [ToolboxProviderExecutionFailed("no_formula_recognized")]
+    manifest = build_manifest([cropped(tmp_path, **kwargs)], [])
+    assert call(registry(tmp_path), "math.recognize@2", manifest).status == "declined"
+    return manifest
+
+
+def test_a_provider_that_failed_on_the_crop_is_neither_a_refusal_nor_an_outage(tmp_path, toolbox):
+    manifest = _failed_reading(tmp_path, toolbox)
+    element = manifest.elements[0]
+    assert element.text == TEXT_LAYER and "formula_recognition" not in element.metadata
+    assert "formula_reading_refused" not in element.metadata
+    record = element.metadata["formula_reading_failed"]["math.recognize"]
+    assert record["provider"] == "pp-formulanet"
+    assert element.metadata["formula_recognition_failure"] == "recognizer_failed"
+    assert _facts(manifest) == {"has-crop"}
+    # The record stays in the run: the canonical document never carries it.
+    assert "formula_reading_failed" not in _build_block_metadata(element)
+
+
+@pytest.mark.parametrize("change", [
+    lambda manifest, record: record.update(source_sha256="b" * 64),
+    lambda manifest, record: record.update(crop_sha256="b" * 64),
+    lambda manifest, record: record.update(provider=None),
+    lambda manifest, record: setattr(manifest.elements[0], "text", "another content"),
+    lambda manifest, record: forget_failures(manifest, "math.recognize", "rapid-latex-ocr"),
+], ids=["source", "crop", "no-provider", "content", "provider"])
+def test_a_failure_counts_only_for_what_it_was_about(tmp_path, toolbox, change):
+    manifest = _failed_reading(tmp_path, toolbox)
+    forget_failures(manifest, "math.recognize", "pp-formulanet")
+    assert "awaits-math-reading" not in _facts(manifest)
+    change(manifest, manifest.elements[0].metadata["formula_reading_failed"]["math.recognize"])
+    assert "awaits-math-reading" in _facts(manifest)
+
+
+def test_a_manifest_without_a_failure_is_not_changed_by_forgetting_them(tmp_path):
+    manifest = build_manifest([cropped(tmp_path)], [])
+    before = manifest.model_dump_json()
+    forget_failures(manifest, "math.recognize", "rapid-latex-ocr")
+    assert manifest.model_dump_json() == before
+
+
+@pytest.mark.parametrize("output, status", [
+    (vision(latex=PLAIN), "succeeded"),
+    (vision(kind="description", description="a bar chart"), "declined"),
+], ids=["same-text", "drawing"])
+def test_a_formula_another_reader_answered_does_not_keep_the_failure(tmp_path, toolbox, output, status):
+    manifest = _failed_reading(tmp_path, toolbox, text=PLAIN)
+    handlers = registry(tmp_path, reader=lambda image, page: output)
+    assert call(handlers, "vision.formula@1", manifest).status == status
+    assert "formula_reading_failed" not in manifest.elements[0].metadata
 
 
 def test_a_malformed_refusal_record_is_read_as_none(tmp_path, toolbox):
