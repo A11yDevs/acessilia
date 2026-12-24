@@ -21,8 +21,8 @@ from tests.core_config_support import (
     paths_config,
     toolbox_config,
 )
-from tests.test_pending_fixes import isolated_runtime as isolated_runtime_fixture
 from tests.readiness_support import export_readiness
+from tests.test_pending_fixes import isolated_runtime as isolated_runtime_fixture
 
 isolated_runtime = isolated_runtime_fixture
 

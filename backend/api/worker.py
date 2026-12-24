@@ -17,8 +17,9 @@ from typing import Any, Callable, Coroutine, cast
 
 from acessilia_core.blocking import run_blocking
 from acessilia_core.config import CoreConfig, ToolboxConfig
+from acessilia_core.context_scope import scoped
 from acessilia_core.export.catalog import CATALOG, DOCX, DRBENCH_MD, HTML, PDF_UA, TXT
-from acessilia_core.export.delivery_operations import delivery_operations
+from acessilia_core.export.delivery_operations import DELIVERY_OPERATIONS
 from acessilia_core.export.exporters.audio_exporter import export_mp3
 from acessilia_core.export.exporters.docx_exporter import export_docx
 from acessilia_core.export.exporters.drbench_md_exporter import export_drbench_md
@@ -340,7 +341,7 @@ def _journaled_delivery(run: Callable[..., Coroutine[Any, Any, JobOutcome]]) -> 
 
         outcome: JobOutcome = "interrupted"
         try:
-            with delivery_operations(JobOperations(job.task_id)):
+            with scoped(DELIVERY_OPERATIONS, JobOperations(job.task_id)):
                 outcome = await run(self, job)
             return outcome
         finally:
