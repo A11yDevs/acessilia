@@ -26,6 +26,8 @@ from backend.services import operation_journal as journal
 IDENTITY_UNRECOVERABLE = "identity_unrecoverable"
 #: ``DurableOutcome.code`` when the pre-submission correlation could not be persisted.
 CORRELATION_NOT_PERSISTED = "correlation_not_persisted"
+#: The ``unresolved`` codes of this module: there is no operation to read.
+NOTHING_SENT = frozenset({IDENTITY_UNRECOVERABLE, CORRELATION_NOT_PERSISTED})
 
 
 def _unresolved(operation_id: str, code: str, exc: BaseException) -> DurableOutcome:
@@ -115,5 +117,6 @@ async def _guarded_submit(
 __all__ = [
     "CORRELATION_NOT_PERSISTED",
     "IDENTITY_UNRECOVERABLE",
+    "NOTHING_SENT",
     "submit_with_journal",
 ]

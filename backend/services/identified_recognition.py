@@ -29,8 +29,12 @@ refused when a row is missing.
 A refusal **before admission** (``attempt_refused`` with 503, a full queue)
 proves that the attempt wrote nothing, so the run that sent it repeats the same
 command under the same identity, at growing intervals and within the one local
-wait. Any other 503 is uncertain and suspends, and a recovery never repeats a
-command whose row says it may have been sent.
+wait. A recovery never repeats a command whose row says it may have been sent.
+
+An **uncertain** submission (the answer was lost, or it proves nothing) is not sent
+again either: the operation is read under the same identity and at the same
+authority, with what is left of the wait. ``404`` stays inconclusive, because the
+command may still be admitted, and suspends.
 """
 
 from __future__ import annotations
@@ -81,7 +85,7 @@ from acessilia_sdk.toolbox.recovery import (
     is_automatic_recovery,
 )
 from backend.services import job_checkpoint, operation_journal as journal
-from backend.services.durable_submission import submit_with_journal
+from backend.services.durable_submission import NOTHING_SENT, submit_with_journal
 from backend.services.operation_registry import JobOperations
 
 #: How often a status is read when the Toolbox does not say.
@@ -249,6 +253,10 @@ class JobIdentifiedRecognitions:
         if entry is None:
             raise ToolboxRecoveryRequired("journal_correlation_unavailable")
         outcome = run_sync(self._outcome(request, entry))
+        # The operation's own end is in the journal by now; a cancelled job does
+        # not deliver it. The store checks again inside its transaction.
+        if self._cancelled():
+            raise ToolboxOperationCancelled("the job was cancelled before its result was used")
         try:
             return deliver_operation_outcome(
                 JobOperations(self.job_id), request.call, outcome, plan_binding=plan_binding,
@@ -278,7 +286,10 @@ class JobIdentifiedRecognitions:
         self, client: ToolboxDurableClient, request: IdentifiedRecognition,
         entry: journal.JournalEntry, deadline: float,
     ) -> DurableOutcome:
-        """Submit until it is admitted, repeating only what was proven not to be.
+        """Submit until it may be admitted, repeating only what was proven not to be.
+
+        An uncertain answer is returned like an admission: the caller reads the
+        operation, which is the only way to know.
 
         A wait with less than :data:`MIN_SUBMIT_SECONDS` left starts no attempt,
         so the row is still reserved and a recovery may submit it. One that ends
@@ -305,7 +316,13 @@ class JobIdentifiedRecognitions:
                 break
             await self._pause(pause)
             pause = min(pause * 2, MAX_REFUSED_RETRY_SECONDS)
-        if outcome.disposition not in {"admitted", "replayed"}:
+        uncertain = outcome.unresolved and outcome.code not in NOTHING_SENT
+        if uncertain:
+            logger.warning(
+                "Job {}: the answer to the submission of {} is uncertain ({}: {}); reading the operation",
+                self.job_id, entry.operation_id, outcome.code, outcome.detail,
+            )
+        elif outcome.disposition not in {"admitted", "replayed"}:
             logger.warning(
                 "Job {}: submission of {} is {} ({}: {}); suspending with its identity",
                 self.job_id, entry.operation_id, outcome.disposition, outcome.code, outcome.detail,

@@ -256,7 +256,8 @@ What the exception does not relax:
   operation in the resumed job.
 - The delivery's rows are settled when the job ends, not when the processing
   does: the finished ones are forgotten and the uncertain ones are kept for the
-  cancellation and the sweep. An interrupted job keeps all of them.
+  cancellation and the sweep. An interrupted or cancelled job keeps all of them,
+  and so does a job of the logical commitment pilot however it ends, until the sweep.
 
 ## Consequences
 

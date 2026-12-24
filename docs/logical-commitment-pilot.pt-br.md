@@ -61,6 +61,10 @@ Ela é lida uma vez, na criação do job. Depois, o registro do job guarda o mod
 - Mudar o provedor ou o limiar de concordância antes da retomada não cria um
   segundo efeito.
 - A leitura de uma fórmula que mudou nesse intervalo é recusada.
+- Um job cancelado antes da última conferência da transação não grava decisão, efeito
+  nem progresso, mesmo que a operação já tenha terminado. Um pedido que chega depois
+  dessa conferência perdeu a corrida: aquele efeito fica gravado. Nos dois casos, nada
+  é entregue.
 - A fórmula é identificada pelo lugar e pelo conteúdo no documento, não pelo ID que o
   job lhe dá. A mesma fórmula com outro ID não recebe um segundo efeito.
 - Um efeito aceito que muda uma fórmula deixa o resto do documento para um novo

@@ -65,6 +65,14 @@ def test_cancel_summarizes_each_outcome(monkeypatch, result, expected):
     operation_registry.clear("task-1")
 
 
+@pytest.mark.parametrize(("states", "expected"), [
+    (("finished", "not_found"), "not_found"), (("not_found", "cancelled"), "requested"),
+    (("not_found", "not_found"), "not_found"), ((), "failed"),
+])
+def test_conclusive_answers_of_different_kinds_are_not_a_failure(states, expected):
+    assert remote_cancellation._summarize([_Result(state) for state in states]) == expected
+
+
 def test_a_failure_is_not_hidden_by_another_operation(monkeypatch):
     """One inconclusive cancel means the remote work may still be running."""
     operation_registry.clear("task-1")

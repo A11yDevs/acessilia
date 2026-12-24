@@ -916,7 +916,7 @@ def test_cancel_respects_task_state(client, monkeypatch, status):
 def test_cancel_reports_a_requested_remote_cancellation(client, monkeypatch, verify_authority, state):
     from backend.agents.state_manager import StateManager
     from backend.api import worker
-    from backend.services import remote_cancellation
+    from backend.services import operation_journal, remote_cancellation
     from backend.services.operation_registry import operation_registry
 
     manager = StateManager()
@@ -955,6 +955,9 @@ def test_cancel_reports_a_requested_remote_cancellation(client, monkeypatch, ver
         assert response.json()["status"] == "cancelled"
         assert response.json()["remote_cancellation"] == "requested"
         assert client.get(f"/api/v1/jobs/{task_id}").json()["remote_cancellation"] == "requested"
+        # The journal says how each operation ended; the cancellation does not erase it.
+        (entry,) = operation_journal.list_task_entries(task_id)
+        assert entry.operation_id == operation.operation_id
     finally:
         operation_registry.clear(task_id)
 

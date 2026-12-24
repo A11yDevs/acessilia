@@ -135,7 +135,7 @@ async def test_an_ordinary_failure_still_forgets_the_finished_operations(run, su
 
 
 @pytest.mark.asyncio
-async def test_a_cancellation_that_wins_over_the_suspension_keeps_its_cleanup(
+async def test_a_cancellation_that_wins_over_the_suspension_keeps_the_journal_too(
     run, submitted, monkeypatch
 ):
     def suspend():
@@ -151,4 +151,5 @@ async def test_a_cancellation_that_wins_over_the_suspension_keeps_its_cleanup(
         await run("cancelled-job", after=suspend)
 
     assert submitted.call_count == 1
-    assert journal.lookup("cancelled-job", SLOT).entry is None
+    entry = journal.lookup("cancelled-job", SLOT).entry
+    assert entry is not None and entry.state == "finished"
