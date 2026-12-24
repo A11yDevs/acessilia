@@ -61,7 +61,7 @@ def _file_sha256(path: Path) -> str:
 
 async def enroll_job(
     task_id: str, scope: str | None, file_path: Path, toolbox: ToolboxConfig, *,
-    planning_profile: str, resumed: bool,
+    planning_profile: str, dry_run: bool, resumed: bool,
 ) -> PilotPorts | None:
     """Enroll the job its record says is of the pilot; ``None`` for any other job.
 
@@ -73,7 +73,9 @@ async def enroll_job(
     ``planning_profile`` is the one the pipeline runs with now. Settings check it
     only while the option is on, and a job outlives the option: another profile
     has stages that write a formula's LaTeX without a commitment, so the job
-    suspends before any of them.
+    suspends before any of them. It suspends under ``dry_run`` for the same
+    reason: the plan would only be simulated, and the job would end as done with
+    no formula recognized.
     """
     if scope is None:
         return None
@@ -83,6 +85,11 @@ async def enroll_job(
             task_id, OBLIGATIONS_PROFILE.key, planning_profile,
         )
         raise ToolboxRecoveryRequired("commitment_planning_profile")
+    if dry_run:
+        logger.warning(
+            "Job {}: a pilot job needs PDDL_EXECUTE_DRY_RUN=false; suspending", task_id
+        )
+        raise ToolboxRecoveryRequired("commitment_dry_run")
     recognitions = JobIdentifiedRecognitions(
         task_id, toolbox, cancelled=lambda: state_manager.foi_cancelada(task_id)
     )

@@ -380,7 +380,7 @@ async def _execute_pipeline(
     ) as pipeline:
         pilot = None if commitment_scope is None else await enroll_job(
             task_id, commitment_scope, file_path, config.toolbox,
-            planning_profile=agente.planning_profile, resumed=resumed,
+            planning_profile=agente.planning_profile, dry_run=agente.execute_dry_run, resumed=resumed,
         )
         # The journal is what lets a pilot job that stopped recover its operations,
         # so only a finished pipeline forgets it; the sweep retires the others.
