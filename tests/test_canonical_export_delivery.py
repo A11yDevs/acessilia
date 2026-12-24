@@ -12,6 +12,7 @@ import hashlib
 import re
 import zipfile
 from collections.abc import Callable, Iterator
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
@@ -316,6 +317,62 @@ async def test_a_cancel_during_the_call_delivers_no_file(
     ]
     assert record["outcome"] == "cancelled"
     assert toolbox.called.count("document.export.canonical") == cancelled
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_during_the_delivery_keeps_the_journal(toolbox, monkeypatch, tmp_path):
+    def cancel(_answer):
+        if len(toolbox.answers) == 1:
+            worker.state_manager.cancelar("job")
+
+    toolbox.change = cancel
+    outcome, _status, _files = await _run(monkeypatch, tmp_path, recovery=False)
+
+    assert outcome == "cancelled"
+    assert {operation_id for _, operation_id in toolbox.calls} == set(_journal())
+    assert "finished" in {entry.state for entry in operation_journal.list_task_entries("job")}
+    assert operation_registry.active("job") == []
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_operation_stays_in_the_journal_after_its_worker_ends(toolbox, monkeypatch, tmp_path):
+    """From the route to the end of the worker, for a job outside the pilot (#1068)."""
+    from backend import service
+    from backend.api.app import create_app
+    from backend.services import remote_cancellation
+
+    class Client:
+        async def cancel(self, operation_id, *, task_id, **_kwargs):
+            return remote_cancellation.OperationCancelResult(
+                operation_id=operation_id, state="cancelled", cancel_requested=True, authority_id="store",
+                task_id=task_id, terminal=True, physical_execution="drained",
+            )
+
+        async def close(self):
+            return None
+
+    answers = []
+
+    async def execute(*_args, **_kwargs):
+        operation_registry.begin("job", "primary", authority="store", verify_authority=True)
+        app = httpx.ASGITransport(app=create_app())
+        async with httpx.AsyncClient(transport=app, base_url="http://core.test") as client:
+            answers.append(await client.post("/api/v1/jobs/job/cancel", headers={"X-Job-Token": "token"}))
+        raise TaskCancelledError("cancelled")
+
+    async def no_cache(*_args):
+        return None
+
+    monkeypatch.setattr(remote_cancellation, "make_toolbox_client", lambda *_args: Client())
+    monkeypatch.setattr(service, "agente", SimpleNamespace(
+        execute=execute, planning_profile="obligations@2.4", execute_dry_run=False))
+    monkeypatch.setattr(service, "get_cached", no_cache)
+    outcome, _status, _files = await _run(monkeypatch, tmp_path, recovery=False, process=service.process)
+
+    assert outcome == "cancelled" and answers[0].status_code == 200, answers[0].text
+    (entry,) = operation_journal.list_task_entries("job")
+    assert (entry.slot, entry.state) == ("primary", "cancelled")
+    assert operation_registry.active("job") == []
 
 
 @pytest.mark.asyncio

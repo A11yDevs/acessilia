@@ -343,8 +343,15 @@ async def _serve_cached(
 
 
 def cleanup_task_operations(task_id: str) -> None:
-    """Release in-memory operations and forget durable rows unless unresolved (#639)."""
+    """Release in-memory operations and forget durable rows unless unresolved (#639).
+
+    A cancelled job keeps them all: they say how each remote operation ended, and
+    the sweep retires them (#1068).
+    """
     if shutdown.shutting_down():
+        return
+    if state_manager.foi_cancelada(task_id):
+        operation_registry.release_task(task_id)
         return
     from backend.services import operation_journal
 
