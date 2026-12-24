@@ -161,8 +161,8 @@ class ToolboxManifestExtractor:
     unmapped HTTP error, or a contract violation -- degrades the extraction to
     the other provider. A contract violation is provider-specific whether the
     transport raised it (HTTP 422, invalid JSON, a non-``succeeded`` status) or
-    this module's envelope validation did; the SDK's ``extract_dual_fused``
-    classifies it the same way (#699). A rejection of the document itself that
+    this module's envelope validation did; ``extract_dual_payloads``
+    (``pipeline.dual_extraction``) classifies it the same way (#699). A rejection of the document itself that
     no provider would solve (for example unsupported media, invalid input or
     authentication) is permanent: from the primary it fails the job; from the
     secondary it degrades when the primary's result is in hand, and when the
