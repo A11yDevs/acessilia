@@ -106,10 +106,48 @@ Ela é lida uma vez, na criação do job. Depois, o registro do job guarda o mod
   pipeline terminou. Atualize para esta versão sem nenhum job do piloto em andamento.
 - A janela de recuperação é de sete dias a partir da criação da linhagem do job.
   Depois dela, a retomada recebe `expired` e nada é aplicado.
-- Não cobre a restauração de um backup do banco. Num banco restaurado, a falta de uma
-  linha do diário deixa de significar que a chamada nunca foi enviada, e o serviço não
-  percebe a restauração. Depois dela, não deixe um job do piloto que não terminou ser
-  retomado; envie o documento de novo.
+- Um job do piloto não terminado nunca é retomado a partir de um backup do banco; veja
+  [Backup e restauração](#backup-e-restauração).
+
+## Backup e restauração
+
+Um backup de `history.db` não diz o que foi enviado depois dele: num banco restaurado, a
+falta de uma linha do diário deixa de significar que a chamada nunca foi enviada. Por
+isso, um job do piloto não terminado fica com o status `error`
+(`recovery_required: database_restored`), e o documento precisa ser enviado de novo. As
+decisões, os efeitos e o diário ficam para consulta até a limpeza periódica. Isso vale
+**só para jobs do piloto**: os outros seguem a
+[recuperação automática](f9-automatic-recovery.md) como antes.
+
+1. **Faça o backup**, com o serviço rodando ou parado:
+
+   ```bash
+   docker compose exec acessilia \
+     python -m backend.database_backup backup /app/var/data/history-2026-12-24.db
+   ```
+
+   Não copie `history.db` com o serviço rodando: parte dos dados ainda está no arquivo
+   `-wal`. O comando grava um arquivo único e completo, legível só pelo dono, e nunca
+   substitui um existente. Os jobs do piloto não terminados já ficam encerrados na cópia;
+   o banco do serviço não muda. A cópia contém pedidos de jobs e hashes de token, então
+   guarde-a em lugar privado. Leve-a para outra máquina: no mesmo volume, ela não protege
+   contra a perda do disco.
+2. **Restaure**: pare o serviço, tire do lugar `history.db`, `history.db-wal` e
+   `history.db-shm` e ponha a cópia no lugar de `history.db`. Mantenha o dono do arquivo
+   original.
+3. **Se a cópia não veio do comando** (snapshot da máquina, arquivo copiado), marque-a
+   antes de iniciar o serviço:
+
+   ```bash
+   docker compose run --rm acessilia python -m backend.database_backup mark-restored
+   ```
+
+   O comando se recusa a rodar com o serviço ativo e pode ser repetido.
+4. **Inicie** o serviço.
+
+**Limite.** O serviço não percebe sozinho uma restauração. Se a cópia veio de outro lugar
+e o passo 3 for pulado, um job do piloto pode ser retomado com uma prova que não vale
+mais. Em homologação e produção, informe o arquivo do compose com `-f`.
 
 ## O tempo que o job declara
 

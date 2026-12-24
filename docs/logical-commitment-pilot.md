@@ -102,10 +102,47 @@ It is read once, when the job is created. The job's record then keeps its mode.
   finished. Upgrade to this version with no pilot job in progress.
 - The recovery window is seven days from the creation of the job's lineage. After
   it, the resumption reads `expired` and applies nothing.
-- It does not cover restoring a backup of the database. In a restored database, a
-  missing journal row no longer means that a call was never sent, and the service does
-  not notice the restoration. After one, do not let a pilot job that had not finished
-  be resumed; submit its document again.
+- An unfinished pilot job is never resumed from a backup of the database; see
+  [Backup and restoration](#backup-and-restoration).
+
+## Backup and restoration
+
+A backup of `history.db` does not say what was sent after it: in a restored database,
+a missing journal row no longer means that a call was never sent. An unfinished pilot
+job therefore ends in the `error` status (`recovery_required: database_restored`), and
+its document has to be submitted again. Its decisions, effects and journal stay for
+consultation until the periodic cleanup. This holds **only for pilot jobs**: the others
+follow [Automatic recovery](f9-automatic-recovery.md) as before.
+
+1. **Back up**, with the service running or stopped:
+
+   ```bash
+   docker compose exec acessilia \
+     python -m backend.database_backup backup /app/var/data/history-2026-12-24.db
+   ```
+
+   Do not copy `history.db` while the service runs: part of the data is still in the
+   `-wal` file. The command writes one complete file, readable only by its owner, and
+   never replaces an existing one. The unfinished pilot jobs are already ended in the
+   copy; the service's own database does not change. The copy holds job requests and
+   token hashes, so keep it private. Move it to another machine: in the same volume it
+   does not protect against the loss of the disk.
+2. **Restore**: stop the service, move `history.db`, `history.db-wal` and
+   `history.db-shm` away, and put the copy in the place of `history.db`. Keep the owner
+   of the original file.
+3. **If the copy did not come from the command** (a machine snapshot, a copied file),
+   mark it before starting the service:
+
+   ```bash
+   docker compose run --rm acessilia python -m backend.database_backup mark-restored
+   ```
+
+   It refuses to run while the service runs, and it can be repeated.
+4. **Start** the service.
+
+**Limit.** The service does not notice a restoration by itself. If the copy came from
+elsewhere and step 3 is skipped, a pilot job may be resumed on a proof that no longer
+holds. In staging and production, pass the compose file with `-f`.
 
 ## The time a job declares
 
