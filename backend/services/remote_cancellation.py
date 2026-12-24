@@ -22,35 +22,47 @@ from backend.services.operation_journal import OperationJournalError
 from backend.services.operation_registry import ActiveOperation, operation_registry
 
 
+def _cancellable(task_id: str) -> list[ActiveOperation]:
+    """The operations of the job that may still be running.
+
+    The journal is authoritative after a restart and when an in-memory snapshot
+    predates the pre-submit authority commit; it is never rebound from config.
+    """
+    targets = {
+        op.operation_id: op
+        for op in operation_registry.active(task_id) + operation_registry.possibly_active(task_id)
+    }
+    for entry in operation_journal.list_task_entries(task_id):
+        never_sent = entry.state == "reserved" and entry.submitted_at is None
+        if entry.state in operation_journal.TERMINAL_STATES:
+            targets.pop(entry.operation_id, None)
+        elif never_sent and entry.operation_id not in targets:
+            # No call of this process holds it either: there is nothing to cancel,
+            # and its 404 would hide the other answers.
+            continue
+        elif entry.state in operation_journal.POSSIBLY_ACTIVE_STATES:
+            targets[entry.operation_id] = ActiveOperation(
+                task_id, entry.operation_id, cast(OperationKind, entry.slot), entry.created_at or 0,
+                entry.authority, entry.verify_authority,
+            )
+    return list(targets.values())
+
+
 async def cancel_task_operations(task_id: str) -> str:
     """Ask the Toolbox to cancel every active operation of ``task_id``.
 
     Returns one machine-readable state for the job status:
     ``none`` (nothing was active), ``requested`` (at least one cancel was
     accepted), ``finished`` (only operations that had already ended),
-    ``not_found`` (every endpoint said it did not know the operations) or
+    ``not_found`` (at least one operation is unknown to every endpoint, and the
+    others had already ended) or
     ``failed`` (a request was inconclusive, failed or the whole batch exceeded
     the short budget).  A failure is never hidden by another operation's
     success.
     """
     operation_registry.cancel_task(task_id)
     try:
-        targets = {
-            op.operation_id: op
-            for op in (
-                operation_registry.active(task_id)
-                + operation_registry.possibly_active(task_id)
-            )
-        }
-        # Journal is authoritative after restart and when an in-memory snapshot
-        # predates the pre-submit authority commit. Never rebind from config.
-        for entry in operation_journal.list_task_entries(task_id):
-            if entry.state in operation_journal.POSSIBLY_ACTIVE_STATES:
-                targets[entry.operation_id] = ActiveOperation(
-                    task_id, entry.operation_id, cast(OperationKind, entry.slot), entry.created_at or 0,
-                    entry.authority, entry.verify_authority,
-                )
-        active = list(targets.values())
+        active = _cancellable(task_id)
     except OperationJournalError as exc:
         logger.warning("Cannot recover cancellation authority for task {}: {}", task_id, exc)
         return "failed"
@@ -300,7 +312,9 @@ def _summarize(
         return "requested"
     if states and all(state == "finished" for state in states):
         return "finished"
-    if states and all(state == "not_found" for state in states):
+    # A 404 does not prove that an operation ended, so it is not hidden by one
+    # that did; it is not a failed request either.
+    if states and all(state in {"finished", "not_found"} for state in states):
         return "not_found"
     return "failed"
 

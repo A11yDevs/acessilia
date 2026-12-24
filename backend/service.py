@@ -382,9 +382,10 @@ async def _execute_pipeline(
             task_id, commitment_scope, file_path, config.toolbox,
             planning_profile=agente.planning_profile, dry_run=agente.execute_dry_run, resumed=resumed,
         )
-        # The journal is what lets a pilot job that stopped recover its operations,
-        # so only a finished pipeline forgets it; the sweep retires the others.
-        # Any other job keeps it when it suspends (see below).
+        # A pilot job keeps its journal even when its pipeline finishes: during the
+        # recovery window a missing row must mean that nothing was sent, and the
+        # process may still stop while the files are exported. The sweep retires
+        # the rows. Any other job keeps them only when it suspends (see below).
         keep_journal = pilot is not None
         try:
             resultado = await agente.execute(
@@ -401,7 +402,6 @@ async def _execute_pipeline(
                     task_id, attempt_id=attempt_id, outcome=run_outcome, pilot=pilot
                 ),
             )
-            keep_journal = False
         except CheckpointContractError as error:
             # Failing would clear the checkpoints; suspending keeps them, and
             # the remote operations they refer to (#908). A cancel still wins.

@@ -199,7 +199,7 @@ def _forget_in_memory() -> None:
         mapping.pop("job", None)
 
 
-async def _run(monkeypatch, tmp_path, *, recovery: bool, process=None, email=None):
+async def _run(monkeypatch, tmp_path, *, recovery: bool, process=None, email=None, scope=None):
     from backend import service
 
     async def finished(*_args, **_kwargs):
@@ -213,7 +213,10 @@ async def _run(monkeypatch, tmp_path, *, recovery: bool, process=None, email=Non
     executor = worker.JobExecutor()
     try:
         outcome = await executor.run(
-            worker.ApiJob("job", source, "doc.pdf", output_dir=tmp_path / "output", recovery=recovery, email=email)
+            worker.ApiJob(
+                "job", source, "doc.pdf", output_dir=tmp_path / "output", recovery=recovery,
+                email=email, commitment_scope=scope,
+            )
         )
     finally:
         executor._executor.shutdown(wait=True)
@@ -434,6 +437,21 @@ async def test_every_delivery_call_is_an_operation_the_job_forgets_when_done(
     assert None not in identities and len(identities) == len(CALLS)
     assert _journal() == {}
     assert operation_registry.active("job") == operation_registry.possibly_active("job") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failing", [None, "txt"], ids=["done", "error"])
+async def test_a_pilot_job_keeps_its_journal_after_the_delivery(toolbox, monkeypatch, tmp_path, failing):
+    """Within its window, a row that does not exist is a call that was never sent (#1068)."""
+    if failing:
+        toolbox.refusals[failing] = _too_large("payload_too_large")
+    operation_journal.reserve("job", "primary")
+    outcome, _status, _files = await _run(monkeypatch, tmp_path, recovery=False, scope="scope-1")
+
+    assert outcome == ("error" if failing else "done")
+    assert {operation_id for _, operation_id in toolbox.calls} < set(_journal())
+    assert operation_journal.lookup("job", "primary").is_found
+    assert operation_registry.active("job") == []
 
 
 @pytest.mark.asyncio

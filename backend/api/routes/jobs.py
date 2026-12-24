@@ -220,10 +220,9 @@ async def cancel_job(request: Request, task_id: str):
     if status is None:
         raise HTTPException(status_code=404, detail=t(API_TASK_NOT_FOUND))
     if status.get("status") == "cancelled":
-        # A queued job has no worker that would clear its cancellation marker.
-        
-
-        operation_registry.clear(task_id)
+        # No worker is left to clear the cancellation marker. The journal stays:
+        # it says how each remote operation ended, and the sweep retires it.
+        operation_registry.release_task(task_id)
     await run_blocking(save_status, task_id, status)
     return CancelResponse(
         task_id=task_id,

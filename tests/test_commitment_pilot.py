@@ -240,8 +240,8 @@ async def test_a_pilot_job_is_enrolled_and_never_uses_the_document_cache(toolbox
     assert seen.cache == [] and seen.ports.logical_commitments.task_id == TASK
     assert seen.ports.identified_recognitions is not None
     assert SqliteLogicalCommitments().lineage(TASK).access_scope == "scope-1"
-    # Every operation was decided: the finished pipeline forgets its journal.
-    assert journal.list_task_entries(TASK) == []
+    # The files are still to be exported: a missing row must go on meaning "never sent".
+    assert [entry.slot for entry in journal.list_task_entries(TASK)] == ["primary"]
 
 
 @pytest.mark.asyncio
@@ -249,6 +249,7 @@ async def test_a_pilot_job_is_enrolled_and_never_uses_the_document_cache(toolbox
 async def test_an_ordinary_job_uses_the_cache_and_has_no_lineage(toolbox, monkeypatch, source, dry_run):
     seen = await process(monkeypatch, source, scope=None, dry_run=dry_run)
     assert seen.cache == ["read", "write"] and seen.ports.logical_commitments is None
+    assert journal.list_task_entries(TASK) == []
     assert logical_tables() == []
 
 

@@ -60,6 +60,7 @@ from acessilia_core.planning.commitment import (
     LookupKey,
     NewSubmission,
 )
+from acessilia_sdk.toolbox.errors import ToolboxOperationCancelled
 from backend.config.settings import settings
 from backend.services import (
     logical_commitment_schema as schema,
@@ -214,9 +215,11 @@ class SqliteLogicalCommitments:
         *,
         failpoint: Callable[[str], None] | None = None,
         clock: Callable[[], float] = time.time,
+        cancelled: Callable[[], bool] = lambda: False,
     ) -> None:
         self._failpoint = failpoint or (lambda _name: None)
         self._clock = clock
+        self._cancelled = cancelled
 
     # --- lineage ------------------------------------------------------------
 
@@ -365,6 +368,12 @@ class SqliteLogicalCommitments:
         return None if row is None else int(row[0])
 
     def commit(self, lineage_id: str, record: CommittedConsumption, *, expected_revision: int) -> CommitOutcome:
+        """Write one decision, its effect and its progress, or none of them.
+
+        A job cancelled up to the last check writes nothing. A request that
+        arrives after it lost the race: the commit stands, and the cancelled job
+        still delivers nothing.
+        """
         with _transaction() as connection:
             now = self._clock()
             refusal = self._guard(connection, lineage_id, record, expected_revision, now)
@@ -372,6 +381,8 @@ class SqliteLogicalCommitments:
                 return refusal
             self._write(connection, lineage_id, record, expected_revision, now)
             self._failpoint("before-commit")
+            if self._cancelled():
+                raise ToolboxOperationCancelled("the job was cancelled before the commit")
         try:
             self._failpoint("after-commit")
         except Exception as exc:

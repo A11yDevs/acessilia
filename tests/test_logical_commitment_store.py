@@ -22,6 +22,7 @@ from acessilia_core.planning.commitment import (
     decide_continuation,
     reconcile,
 )
+from acessilia_sdk.toolbox.errors import ToolboxOperationCancelled
 from backend.config.settings import settings
 from backend.services import logical_commitment, operation_journal as journal
 from backend.services.logical_commitment import FAILPOINTS, SqliteLogicalCommitments
@@ -246,3 +247,20 @@ def test_process_crash_at_each_boundary_recovers_in_a_fresh_process(boundary, ex
     assert final.kind == ("replay" if expected == ONE else "accepted")
     assert witness() == ONE
     assert final.decision["profile"] == PILOT_PROFILE
+
+
+@pytest.mark.parametrize("name", FAILPOINTS)
+def test_a_cancellation_wins_up_to_the_commit_and_never_after_it(name):
+    cancelled = []
+    store = enrolled(
+        failpoint=lambda reached: cancelled.append(reached) if reached == name else None,
+        cancelled=lambda: bool(cancelled),
+    )
+    request = request_for(observation())
+    if name == "after-commit":  # the request lost the race: the commit stands
+        assert consume_observation(store, request, context_for(store, request)).kind == "accepted"
+        assert witness() == ONE
+        return
+    with pytest.raises(ToolboxOperationCancelled):
+        consume_observation(store, request, context_for(store, request))
+    assert witness() == NONE

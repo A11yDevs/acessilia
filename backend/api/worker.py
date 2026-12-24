@@ -332,7 +332,8 @@ def _journaled_delivery(run: Callable[..., Coroutine[Any, Any, JobOutcome]]) -> 
     The processing settles its own operations before the delivery starts, so
     the delivery's are settled here: a job that ended forgets the finished ones
     and keeps the uncertain, and an interrupted one keeps them all, which is
-    what it is resumed by.
+    what it is resumed by. A pilot job keeps them all however it ends: within its
+    window a missing row must mean that nothing was sent. The sweep retires them.
     """
 
     @functools.wraps(run)
@@ -347,7 +348,7 @@ def _journaled_delivery(run: Callable[..., Coroutine[Any, Any, JobOutcome]]) -> 
         finally:
             if job.task_id in self._delivering:
                 self._delivering.discard(job.task_id)
-                if outcome == "interrupted":
+                if outcome == "interrupted" or job.commitment_scope is not None:
                     operation_registry.release_task(job.task_id)
                 else:
                     cleanup_task_operations(job.task_id)

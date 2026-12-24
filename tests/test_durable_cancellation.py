@@ -256,3 +256,26 @@ def test_pre_profile_journal_rows_are_not_silently_classified_as_legacy(registry
     recovered = journal.reserve(TASK, "primary", verify_authority=False).entry
     assert recovered.verify_authority is True and recovered.operation_id == OP
     assert recovered.authority is None  # No identity inferred during migration.
+
+
+def test_a_call_never_sent_or_already_ended_is_not_cancelled_nor_hides_the_answer(registry):
+    """A 404 for a reserved row used to turn a cancellation that worked into ``failed``."""
+    for slot, operation in (("reserved", "op-reserved"), ("ended", "op-ended")):
+        journal.reserve(TASK, slot, authority="store-a", candidate_operation_id=operation)
+    journal.mark_submitted(TASK, "ended", "op-ended", authority="store-a")
+    journal.set_state(TASK, "op-ended", "finished")
+    op_id = admitted(registry)
+    with respx.mock() as router:
+        cancel = routes(router, answer(op_id))
+        assert asyncio.run(remote_cancellation.cancel_task_operations(TASK)) == "requested"
+        assert [call.request.url.path for call in cancel.calls] == [f"/v1/operations/{op_id}:cancel"]
+    states = {entry.operation_id: entry.state for entry in journal.list_task_entries(TASK)}
+    assert states == {op_id: "cancelled", "op-reserved": "reserved", "op-ended": "finished"}
+
+
+def test_a_job_with_only_unsent_calls_has_nothing_to_cancel(registry):
+    journal.reserve(TASK, "primary", authority="store-a", candidate_operation_id=OP)
+    with respx.mock(assert_all_called=False) as router:
+        cancel = routes(router, httpx.Response(404))
+        assert asyncio.run(remote_cancellation.cancel_task_operations(TASK)) == "none"
+        assert not cancel.called

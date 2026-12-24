@@ -90,9 +90,10 @@ async def enroll_job(
             "Job {}: a pilot job needs PDDL_EXECUTE_DRY_RUN=false; suspending", task_id
         )
         raise ToolboxRecoveryRequired("commitment_dry_run")
-    recognitions = JobIdentifiedRecognitions(
-        task_id, toolbox, cancelled=lambda: state_manager.foi_cancelada(task_id)
-    )
+    def cancelled() -> bool:
+        return state_manager.foi_cancelada(task_id)
+
+    recognitions = JobIdentifiedRecognitions(task_id, toolbox, cancelled=cancelled)
     digest = await run_blocking(_file_sha256, file_path)
     origin: LineageOrigin
     if resumed:
@@ -100,7 +101,7 @@ async def enroll_job(
     else:
         await recognitions.confirm_supported()
         origin = NewSubmission(document_sha256=digest, access_scope=scope)
-    store = SqliteLogicalCommitments()
+    store = SqliteLogicalCommitments(cancelled=cancelled)
     try:
         await run_blocking(store.enroll, task_id, origin)
     except CommitmentStoreUnavailable as exc:

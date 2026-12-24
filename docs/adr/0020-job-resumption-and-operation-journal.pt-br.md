@@ -258,7 +258,9 @@ O que a exceção não relaxa:
   ser uma operação nova no job retomado.
 - As linhas da entrega são resolvidas quando o job termina, não quando o
   processamento termina: as concluídas são esquecidas, e as incertas ficam para
-  o cancelamento e a limpeza periódica. Um job interrompido mantém todas.
+  o cancelamento e a limpeza periódica. Um job interrompido mantém todas, e um
+  job do piloto de compromissos lógicos também, termine como terminar, até a
+  limpeza periódica.
 
 ## Consequências
 

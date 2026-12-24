@@ -62,7 +62,10 @@ The run that sent a command may repeat it, under the same identity, only after
 a refusal **before admission** (503 with `admission_committed: false` and
 `refusal_stage: pre_admission`, for example a full queue), which proves that the
 attempt wrote nothing. It repeats at growing intervals within the one local wait
-and then suspends. Any other 503 is uncertain and suspends at once. A recovery
+and then suspends. Any other uncertain answer (a lost response, another 503) is not
+sent again: the run reads the operation under the same identity and at the same
+authority, with what is left of the wait. A `404` suspends, because the command may
+still be admitted. A recovery
 never repeats: its row already says `submitted`.
 
 The local wait of a formula is `TOOLBOX_TIMEOUT_SECONDS` for all its calls
@@ -99,7 +102,12 @@ existing polling UI and prevents another startup from automatically enqueuing
 that job. Uploads, checkpoints and journal evidence are preserved at suspension
 and remain subject to their existing bounded cleanup policies. This holds for the
 first run as well as for a recovery, even when every journaled operation had
-already finished; a cancellation that arrives first keeps its own cleanup.
+already finished; a cancellation that arrives first keeps its own cleanup, but
+the journal rows stay until the sweep retires them: they say how each remote
+operation ended. A pilot job keeps its rows until then even when it completes.
+
+A cancellation asks the Toolbox to cancel only what may be active: a call that was
+never sent and one that already ended are left out.
 
 To request a new execution, the caller explicitly submits a **new job** using
 the existing submission flow. The old task/operation is not silently reset,

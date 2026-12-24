@@ -316,16 +316,45 @@ def test_a_damaged_retained_input_suspends(toolbox):
 # -- uncertainty, waiting and cancellation in a running job ------------------
 
 
-def test_a_lost_response_suspends_and_recovery_reads_the_same_operation(toolbox):
-    toolbox.lose_submit_response = True
+@pytest.mark.parametrize("pending_reads", [0, 3])
+def test_a_lost_response_is_resolved_by_reading_the_same_operation(toolbox, pending_reads):
+    toolbox.lose_submit_response, toolbox.pending_reads = True, pending_reads
+    (observation,) = recognize(port(), prepare(port(), elements=ELEMENTS[:1]))
+    assert toolbox.submissions == [observation.operation.operation_id]
+    assert len(toolbox.attempts) == 1 and row().state == "finished"
+
+
+def test_a_lost_response_of_an_operation_nobody_knows_suspends_without_another_send(toolbox):
+    """The command may still be admitted, so 404 is not absence."""
+    toolbox.lose_submission = True
     requests = prepare(port(), elements=ELEMENTS[:1])
     with SUSPENDED as suspended:
         recognize(port(), requests)
-    assert suspended.value.reason == "submission_unresolved" and row().state == "unresolved"
+    assert suspended.value.reason == "operation_not_found"
+    assert len(toolbox.attempts) == 1 and row().state == "unresolved"
 
-    with restarted() as recovered:
-        (observation,) = recognize(recovered, prepare(recovered, no_render, ELEMENTS[:1]))
-    assert toolbox.submissions == [observation.operation.operation_id]
+
+def test_a_lost_response_is_not_read_from_another_authority(toolbox):
+    requests = prepare(port(), elements=ELEMENTS[:1])
+    toolbox.lose_submit_response = True
+    toolbox.before_submit = lambda: setattr(toolbox, "authority", "tbx-another")
+    with SUSPENDED:
+        recognize(port(), requests)
+    assert len(toolbox.attempts) == 1 and row().state == "unresolved"
+
+
+def test_a_result_read_after_the_cancellation_is_not_delivered(toolbox):
+    """Its end is still in the journal: only the logical effect is given up."""
+    requests = prepare(port(), elements=ELEMENTS[:1])
+    asked = []
+
+    async def spend(name):
+        asked.append(name)
+
+    toolbox.spend = spend
+    with pytest.raises(ToolboxOperationCancelled):
+        recognize(port(cancelled=lambda: "result" in asked), requests)
+    assert row().state == "finished" and "cancel" not in asked
 
 
 def test_a_full_queue_is_asked_again_under_the_same_identity(toolbox):
@@ -382,7 +411,7 @@ def test_another_503_is_uncertain_and_not_repeated(toolbox, refusal):
     toolbox.refusals, toolbox.refusal = 1, refusal
     with SUSPENDED as suspended:
         recognize(port(), prepare(port(), elements=ELEMENTS[:1]))
-    assert suspended.value.reason == "submission_unresolved"
+    assert suspended.value.reason == "operation_not_found"
     assert len(toolbox.attempts) == 1 and row().state == "unresolved"
 
 

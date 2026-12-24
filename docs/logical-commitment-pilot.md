@@ -60,6 +60,10 @@ It is read once, when the job is created. The job's record then keeps its mode.
 - Changing the provider or the agreement threshold before a resumption does not
   create a second effect.
 - A reading of a formula that changed in the meantime is refused.
+- A job cancelled before the last check of the transaction writes no decision, effect
+  or progress, even if the operation had already finished. A request that arrives
+  after that check lost the race: that one effect stays recorded. Nothing is
+  delivered in either case.
 - A formula is identified by its place and content in the document, not by the ID the
   job gives it. The same formula under another ID gets no second effect.
 - An accepted effect that changes a formula leaves the rest of the document to a

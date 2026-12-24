@@ -53,6 +53,9 @@ class Toolbox:
         self.refusal = {"admission_committed": False, "refusal_stage": "pre_admission"}
         self.attempts: list[str] = []
         self.lose_submit_response = False
+        #: The answer is lost, and the command never reached the store.
+        self.lose_submission = False
+        self.authority = AUTH
         self.pending_reads = 0
         self.final = "finished"
         self.error: dict | None = None
@@ -123,6 +126,9 @@ class Toolbox:
         if path.endswith(":submit"):
             return self._submit(request)
         operation = path.split("/")[3].split(":")[0]
+        if self.authority != AUTH:
+            return httpx.Response(200, headers={"X-Acessilia-Authority-Id": self.authority}, json={
+                **self._identity(operation), "authority_id": self.authority, "state": "finished", "terminal": True})
         if operation not in self.commands:
             return self._refuse(404, "operation_not_found")
         if path.endswith(":cancel"):
@@ -172,6 +178,8 @@ class Toolbox:
         self.attempts.append(operation)
         if len(self.attempts) <= self.refusals:
             return self._refuse(503, "operation_authority_unavailable", **self.refusal)
+        if self.lose_submission:
+            raise httpx.ReadTimeout("lost before admission")
         body = json.loads(request.content)
         assert body["artifact_id"] in self.stored
         self.submissions.append(operation)
