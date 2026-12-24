@@ -88,8 +88,9 @@ adaptadores que chamam o docstruct, então não há duplicação nelas:
   `validate_canonical_document`, `validate_export_profile`,
   `validate_output_text`) e `pipeline/table_ast.py`
   (`linearize_table_for_text`);
-- `pipeline/fusion.py` (`apply_page_routes`; o `fuse_extraction_payloads` saiu
-  quando toda fusão passou para `document.fusion.candidate@1`, #804);
+- `pipeline/fusion.py`: nenhum restou. O `fuse_extraction_payloads` saiu quando
+  toda fusão passou para `document.fusion.candidate@1`, e o `apply_page_routes`,
+  quando o roteamento passou para `document.structure.arrange@1` (#804);
 - `is_unstructured_page_placeholder` no builder do manifesto;
 - `wrap_latex` em `formula_tools.py`.
 
@@ -99,7 +100,7 @@ O resto, com as duplicações já registradas:
 |---|---|---|
 | `_table_ast_from_rows` (orquestrador) | `docstruct.tables.ast.table_ast_from_rows` | Quase duplicata com comportamento diferente: `{"body": []}` contra `None` sem linhas. Registrada no inventário do orquestrador; unificar é uma decisão de comportamento. **Resolvido:** o core usa a do docstruct (#470, fase 4); o contrato de linhas em branco está fixado em `libs/docstruct/tests/test_table_ast_from_rows.py`, e a integração do core em `libs/core/tests/test_table_ast_from_rows_integration.py`. |
 | `_block_kind` (orquestrador) | `docstruct.fusion.convert.classify_kind` | Quase duplicata com comportamento diferente. Registrada no inventário do orquestrador. |
-| `_area` (`libs/core/src/acessilia_core/manifest/slides.py`) | `docstruct.fusion.similarity.area` | O mesmo cálculo, para uma caixa presente. **Resolvido:** o `slides.py` usa o do docstruct (#470, fase 4). |
+| `_area` (`libs/core/src/acessilia_core/manifest/slides.py`) | `docstruct.fusion.similarity.area` | O mesmo cálculo, para uma caixa presente. **Resolvido:** o `slides.py` passou a usar o do docstruct (#470, fase 4) e foi para a Toolbox (#804). |
 | `_overlaps`, `_union_area` (`slides.py`) | nenhuma | Geometria pura de caixas. **Movidas** para `docstruct.geometry.boxes` como `boxes_overlap` e `union_area` (docstruct 0.5.6, #470, fase 4). (O `_overlaps` do docstruct compara trechos de texto, não caixas.) |
 | `decide` (`planning/toolbox_gate.py`) | `docstruct.fusion.adjudication.decide` | Só o nome é igual; não têm relação. |
 | `_bbox` (`pipeline/elements.py`) | `docstruct.manifest_cases._bbox` | Só o nome é igual; o `_bbox` de `manifest_cases` constrói casos de teste. |

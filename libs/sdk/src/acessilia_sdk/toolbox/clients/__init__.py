@@ -29,6 +29,9 @@ from acessilia_sdk.toolbox.clients.pdf import ToolboxPdfClient
 from acessilia_sdk.toolbox.clients.pdf_ua import ToolboxPdfUaClient
 from acessilia_sdk.toolbox.clients.pdf_validate import ToolboxPdfValidateClient
 from acessilia_sdk.toolbox.clients.structure import ToolboxStructureClient
+from acessilia_sdk.toolbox.clients.structure_arrange import (
+    ToolboxStructureArrangeClient,
+)
 from acessilia_sdk.toolbox.clients.structure_repair import ToolboxStructureRepairClient
 from acessilia_sdk.toolbox.clients.table import ToolboxTableClient
 from acessilia_sdk.toolbox.clients.table_normalize import ToolboxTableNormalizeClient
@@ -56,6 +59,7 @@ __all__ = [
     "ToolboxPdfClient",
     "ToolboxPdfUaClient",
     "ToolboxPdfValidateClient",
+    "ToolboxStructureArrangeClient",
     "ToolboxStructureClient",
     "ToolboxStructureRepairClient",
     "ToolboxTableClient",

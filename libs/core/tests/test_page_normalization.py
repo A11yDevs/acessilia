@@ -140,7 +140,7 @@ def test_restored_prose_forms_a_new_cohort_without_renormalizing_old_targets():
     assert [(item.target_ids, item.status) for item in goals] == [(["old"], "satisfied"), (["restored"], "candidate")]
 
 
-def test_restoring_a_heading_recomputes_heading_gaps_through_the_capability_not_from_bootstrap_facts(
+def test_restoring_a_heading_recomputes_heading_gaps_through_the_capability_not_from_known_facts(
     structure_repair,
 ):
     """RV-06 (#804 F1a): a routed page's lost block was never seen by the
@@ -148,7 +148,7 @@ def test_restoring_a_heading_recomputes_heading_gaps_through_the_capability_not_
     already stale once rescue restores a heading here -- Core cannot ask a
     bootstrap-time fact about an element the Toolbox never extracted.
     ``_add_restored_needs`` calls ``_derive_processing_needs`` with no
-    ``heading_gap_facts`` by design, not by omission: this locks in that the
+    ``heading_gaps`` by design, not by omission: this locks in that the
     rescue path asks ``document.structure.repair@1``'s ``detect_heading_gaps``
     for the post-splice heading sequence and keeps finding a real gap.
     """

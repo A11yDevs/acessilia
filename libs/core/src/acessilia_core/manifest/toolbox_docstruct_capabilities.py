@@ -114,6 +114,11 @@ class OutcomeMixin:
         return self.failure is None and self.answer is not None
 
 
+def invalid_answer(subject: str, message: str) -> ToolboxProviderOutputInvalid:
+    """The error of an answer the Core refuses: ``subject`` names the call."""
+    return ToolboxProviderOutputInvalid(f"The Toolbox {subject} {message}")
+
+
 def digest(value: Any) -> str:
     """``sha256:`` over the Core's canonical JSON serialization of ``value``."""
     return "sha256:" + json_sha256(value)
@@ -310,6 +315,7 @@ __all__ = [
     "VERSION_KEYS",
     "VerifiedBinding",
     "digest",
+    "invalid_answer",
     "journal_identity",
     "manifest_revision",
     "open_client",

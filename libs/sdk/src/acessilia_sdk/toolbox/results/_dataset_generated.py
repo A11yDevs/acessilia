@@ -39,6 +39,7 @@ class SplitInfo(ResultModel):
     has_ground_truth: bool
     name: str | None = None
     description: str | None = None
+    deprecated: bool | None = None
     artifact_types: list[str] | None = None
 
 
@@ -79,7 +80,7 @@ DatasetArtifactRef._rule = {'type': ['object'], 'properties': {'path': {'type': 
 DatasetArtifactRef._models = _MODELS
 DatasetInfo._rule = {'type': ['object'], 'properties': {'id': {'type': ['string'], 'minLength': 1}, 'name': {'type': ['string'], 'minLength': 1}, 'description': {'type': ['string']}, 'source': {'type': ['string'], 'minLength': 1}, 'source_type': {'type': ['string'], 'enum': ['github', 'huggingface']}, 'default_revision': {'type': ['string']}, 'revisions': {'type': ['array'], 'items': {'type': ['string']}}, 'splits': {'type': ['array'], 'items': {'type': ['string']}}, 'item_count': {'type': ['integer', 'null'], 'minimum': 0}, 'license': {'type': ['string', 'null']}, 'citation': {'type': ['string', 'null']}}, 'required': ['id', 'name', 'source', 'source_type'], 'model': 'DatasetInfo'}
 DatasetInfo._models = _MODELS
-SplitInfo._rule = {'type': ['object'], 'properties': {'id': {'type': ['string'], 'minLength': 1}, 'name': {'type': ['string']}, 'description': {'type': ['string']}, 'item_count': {'type': ['integer'], 'minimum': 0}, 'has_ground_truth': {'type': ['boolean']}, 'artifact_types': {'type': ['array'], 'items': {'type': ['string']}}}, 'required': ['id', 'item_count', 'has_ground_truth'], 'model': 'SplitInfo'}
+SplitInfo._rule = {'type': ['object'], 'properties': {'id': {'type': ['string'], 'minLength': 1}, 'name': {'type': ['string']}, 'description': {'type': ['string']}, 'item_count': {'type': ['integer'], 'minimum': 0}, 'has_ground_truth': {'type': ['boolean']}, 'deprecated': {'type': ['boolean']}, 'artifact_types': {'type': ['array'], 'items': {'type': ['string']}}}, 'required': ['id', 'item_count', 'has_ground_truth'], 'model': 'SplitInfo'}
 SplitInfo._models = _MODELS
 ItemSummary._rule = {'type': ['object'], 'properties': {'id': {'type': ['string'], 'minLength': 1}, 'dataset': {'type': ['string']}, 'split': {'type': ['string']}, 'revision': {'type': ['string']}, 'artifact_count': {'type': ['integer'], 'minimum': 0}, 'has_annotations': {'type': ['boolean']}, 'metadata': {'type': ['object'], 'properties': {}}}, 'required': ['id', 'artifact_count', 'has_annotations'], 'model': 'ItemSummary'}
 ItemSummary._models = _MODELS
@@ -98,7 +99,7 @@ _READ_DATASET_LIST_RULE = {'type': ['array'], 'items': {'type': ['object'], 'pro
 def read_dataset_list(data: Any) -> list[DatasetInfo]:
     return _read(data, _READ_DATASET_LIST_RULE, 'read_dataset_list')
 
-_READ_DATASET_SPLITS_RULE = {'type': ['array'], 'items': {'type': ['object'], 'properties': {'id': {'type': ['string'], 'minLength': 1}, 'name': {'type': ['string']}, 'description': {'type': ['string']}, 'item_count': {'type': ['integer'], 'minimum': 0}, 'has_ground_truth': {'type': ['boolean']}, 'artifact_types': {'type': ['array'], 'items': {'type': ['string']}}}, 'required': ['id', 'item_count', 'has_ground_truth'], 'model': 'SplitInfo'}}
+_READ_DATASET_SPLITS_RULE = {'type': ['array'], 'items': {'type': ['object'], 'properties': {'id': {'type': ['string'], 'minLength': 1}, 'name': {'type': ['string']}, 'description': {'type': ['string']}, 'item_count': {'type': ['integer'], 'minimum': 0}, 'has_ground_truth': {'type': ['boolean']}, 'deprecated': {'type': ['boolean']}, 'artifact_types': {'type': ['array'], 'items': {'type': ['string']}}}, 'required': ['id', 'item_count', 'has_ground_truth'], 'model': 'SplitInfo'}}
 
 def read_dataset_splits(data: Any) -> list[SplitInfo]:
     return _read(data, _READ_DATASET_SPLITS_RULE, 'read_dataset_splits')

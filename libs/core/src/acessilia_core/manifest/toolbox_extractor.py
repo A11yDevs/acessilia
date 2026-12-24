@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import json
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -65,6 +63,22 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
+class SecondaryExtraction:
+    """The secondary provider's answer, held until its pages are arranged.
+
+    Its evidence file records the primary elements the routing replaced, which
+    only the arrangement knows.
+    """
+
+    provider: str
+    payload: dict[str, Any]
+    #: The run's data directory, where the evidence file goes.
+    data_dir: Path
+    #: ``fusion.apply_page_routes``.
+    route_pages: bool
+
+
+@dataclass(frozen=True)
 class ToolboxExtraction:
     """Toolbox extraction result.
 
@@ -79,6 +93,9 @@ class ToolboxExtraction:
     configuration: dict[str, Any]
     artifact_id: str | None = None
     cache_key: str | None = None
+    #: The secondary provider's answer of a complete dual extraction. The
+    #: arrangement that follows routes its pages and writes its evidence file.
+    secondary: SecondaryExtraction | None = None
 
 
 def _validated_structure_result(result: Any, *, provider: str) -> dict[str, Any]:
@@ -326,8 +343,9 @@ class ToolboxManifestExtractor:
             primary_provider=primary_provider,
             artifact_fallbacks=artifact_fallbacks,
         )
+        secondary: SecondaryExtraction | None = None
         if fusion_config.mode == "dual" and dual_fusion:
-            result, final_provider, final_base_url = await self._apply_dual_extraction(
+            result, final_provider, final_base_url, secondary = await self._apply_dual_extraction(
                 result,
                 primary_error=primary_error,
                 structure=structure,
@@ -377,6 +395,7 @@ class ToolboxManifestExtractor:
             ),
             artifact_id=artifact_id,
             cache_key=cache_key,
+            secondary=secondary,
         )
 
     async def _upload_source_artifact(
@@ -482,11 +501,11 @@ class ToolboxManifestExtractor:
         operations: RemoteOperations | None,
         extraction_failures: dict[str, str],
         artifact_fallbacks: list[str] | None = None,
-    ) -> tuple[dict[str, Any], str, str]:
+    ) -> tuple[dict[str, Any], str, str, SecondaryExtraction | None]:
         secondary_provider = fusion_config.secondary_provider
         if secondary_provider == primary_provider:
             skipped = _identical_providers_result(primary_result, primary_provider)
-            return skipped, primary_provider, structure.base_url
+            return skipped, primary_provider, structure.base_url, None
 
         secondary_client = make_toolbox_client(
             ToolboxStructureClient, toolbox_config, provider=secondary_provider
@@ -516,7 +535,7 @@ class ToolboxManifestExtractor:
                 secondary_provider=secondary_provider,
                 extraction_failures=extraction_failures,
             )
-            return degraded, primary_provider, structure.base_url
+            return degraded, primary_provider, structure.base_url, None
         finally:
             await secondary_client.close()
 
@@ -527,7 +546,7 @@ class ToolboxManifestExtractor:
                 primary_error=primary_error,
                 secondary_provider=secondary_provider,
             )
-            return degraded, secondary_provider, secondary_client.base_url
+            return degraded, secondary_provider, secondary_client.base_url, None
 
         fused = self._fuse_dual_extractions(
             primary_result,
@@ -554,7 +573,13 @@ class ToolboxManifestExtractor:
                 operations=operations,
             ),
         )
-        return fused, primary_provider, structure.base_url
+        secondary = SecondaryExtraction(
+            provider=secondary_provider,
+            payload=secondary_result,
+            data_dir=data_dir,
+            route_pages=fusion_config.apply_page_routes,
+        )
+        return fused, primary_provider, structure.base_url, secondary
 
     async def _extract_secondary(
         self,
@@ -695,7 +720,6 @@ class ToolboxManifestExtractor:
         operations: RemoteOperations | None = None,
         candidate_exchange: Any = None,
     ) -> dict[str, Any]:
-        from acessilia_core.pipeline.fusion import apply_page_routes
 
         fusion, reuse, candidate = _produce_dual_fusion_record(
             primary_result,
@@ -713,17 +737,8 @@ class ToolboxManifestExtractor:
             ),
             candidate_exchange=candidate_exchange,
         )
-        replaced: dict[int, list[dict[str, Any]]] = {}
-        result = primary_result
-        if fusion_config.apply_page_routes:
-            result, replaced = apply_page_routes(
-                primary_result,
-                secondary_result,
-                fusion["fusion_evidence"]["pages"],
-                secondary_provider=secondary_provider,
-            )
         envelope = {
-            **result,
+            **primary_result,
             "fusion_reuse": reuse,
             "fusion_candidate": candidate,
             "fusion": {
@@ -733,12 +748,6 @@ class ToolboxManifestExtractor:
             },
             "fusion_stats": fusion["fusion_stats"],
             "fusion_evidence": fusion["fusion_evidence"],
-            "secondary_extraction": _persist_secondary_extraction(
-                secondary_result,
-                secondary_provider,
-                replaced,
-                data_dir=data_dir,
-            ),
         }
         return envelope
 
@@ -791,8 +800,8 @@ class ToolboxManifestExtractor:
 #: the deadline.
 SECONDARY_RESERVE_SECONDS = 60.0
 
-#: Time the fusion leaves before the same deadline for verifying the candidate,
-#: routing pages and writing the evidence. That work is synchronous, so the
+#: Time the fusion leaves before the same deadline for verifying the candidate
+#: and writing the evidence. That work is synchronous, so the
 #: deadline cannot interrupt it; at most this many seconds, and at most a
 #: hundredth of the deadline.
 FUSION_RESERVE_SECONDS = 5.0
@@ -850,45 +859,3 @@ def _provider_failure(exc: ToolboxError) -> bool:
         isinstance(exc, (ToolboxTimeout, ToolboxProviderUnavailable, ToolboxContractViolation))
         and not isinstance(exc, ToolboxProviderOutputInvalid)
     ) or type(exc) in (ToolboxError, ToolboxProviderExecutionFailed)
-
-
-def _persist_secondary_extraction(
-    payload: dict[str, Any],
-    provider: str,
-    replaced_primary: dict[int, list[dict[str, Any]]] | None = None,
-    *,
-    data_dir: Path,
-) -> dict[str, str]:
-    """Keep the secondary provider's extraction for the planning methods.
-
-    The fusion evidence only carries per-page statistics, but the methods that
-    resolve the obligations it raises (table source, skeleton order, page
-    routing) decide between the two providers' blocks. The file is named by its
-    content hash and the hash is recorded, so a reader can tell it was not
-    replaced afterwards.
-
-    A write failure does not fail the extraction: the manifest goes without the
-    artifact and those methods report it as unavailable.
-    """
-    record: dict[str, Any] = {"provider": provider, "document": payload}
-    if replaced_primary:
-        # The primary provider's elements of the pages taken from this provider,
-        # so the VLM judge can still compare both transcriptions of those pages.
-        record["replaced_primary_pages"] = {
-            str(page): elements for page, elements in replaced_primary.items()
-        }
-    content = json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    digest = hashlib.sha256(content).hexdigest()
-    path = data_dir / "artifacts" / "fusion" / f"secondary-{digest[:16]}.json"
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
-    except OSError as exc:
-        logger.warning(
-            "Secondary extraction of {} was not written ({}): {}",
-            provider,
-            type(exc).__name__,
-            exc,
-        )
-        return {}
-    return {"provider": provider, "path": str(path), "sha256": digest}

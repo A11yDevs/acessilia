@@ -2,6 +2,28 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.69 — the initial structure is arranged by the Toolbox (#804)
+
+The Core no longer routes pages, repairs ids, orders the elements or structures
+the slides. One `document.structure.arrange@1` call, between the extraction and
+the obligations, returns the final document with its reading order and heading
+gaps, and the Core verifies it before building the manifest.
+
+- `manifest/slides.py`, `manifest/toolbox_bootstrap_facts.py`,
+  `pipeline.fusion.apply_page_routes` and the builder's local ordering and id
+  repair were removed. `build_processing_manifest` takes an arranged extraction.
+- There is no local fallback. A failed or invalid call ends the job with an
+  error that names `document.structure.arrange`. A Toolbox that does not serve
+  the capability cannot process a document.
+- The call is journaled. An automatic recovery that finds no row for it suspends
+  before the manifest, where it used to rebuild the manifest locally.
+- `TOOLBOX_STRUCTURE_ARRANGE_PROVIDER` selects the provider
+  (`docstruct-arrange`). The default does not change the run identities, so
+  existing checkpoints and cached results stay valid.
+- Integer element ids are refused, where they used to become strings.
+- A presentation whose file name is only an extension (`.pdf`) and whose first
+  slide has no title gets that name as its title, instead of an empty one.
+
 ## 0.3.68 — every dual-provider fusion is made by the Toolbox (#804)
 
 With `FUSION_MODE=dual` the Core no longer fuses the two extractions in
