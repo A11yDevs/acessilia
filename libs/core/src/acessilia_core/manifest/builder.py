@@ -22,6 +22,7 @@ from acessilia_core.i18n.log_messages import (
     MSG_OBSERVATION_PAGE_WITHOUT_STRUCTURE,
 )
 from acessilia_core.logger import logger
+from acessilia_core.manifest.contracts import manifest_from_toolbox
 from acessilia_core.manifest.detectors import (
     LayoutRepairEvidence,
     inspect_document_needs as _inspect_document_needs,
@@ -377,7 +378,7 @@ def _build_from_toolbox_json(
     data = _prepare_manifest_data(
         source_path, extraction, digest=digest, language=language
     )
-    manifest = ProcessingManifest.model_validate(data)
+    manifest = manifest_from_toolbox(data)
     secondary = _extract_secondary_info(extraction)
     observations, obligations = _derive_processing_needs(
         manifest.elements, heading_gaps=arranged.heading_gaps, toolbox=toolbox

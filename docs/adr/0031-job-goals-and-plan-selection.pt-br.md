@@ -76,6 +76,17 @@ migração para o envelope de planejamento do core, adapters explícitos e
 testes entre contratos na [#908](https://github.com/A11yDevs/acessilia/issues/908).
 Esta exceção não autoriza novas divergências silenciosas de schema.
 
+**Saída, pela #908.** O envelope de planejamento do core agora tem contrato
+próprio, `urn:a11y-devs:schema:core-planning-manifest:1.0.0`. O leitor escolhe
+o contrato pela fronteira e pela identidade declarada, antes de validar, e nunca
+tenta um depois do outro. Jobs novos só o gravam com
+`CORE_PLANNING_MANIFEST_WRITES` ligada, e o padrão é desligada. Enquanto ela
+estiver desligada, os checkpoints novos ainda dependem desta exceção; ligá-la
+encerra a exceção para os jobs novos. O leitor histórico permanece, para os jobs
+e vínculos de plano que já existem: os hashes deles nunca são recalculados com a
+identidade nova. A ordem de ativação e a volta de versão estão em
+[O manifesto de planejamento do Core](../core-planning-manifest.pt-br.md).
+
 `test_job_goals.py` verifica planos parciais, execução posterior, metas
 removidas e um fixture real do plano e da execução de 0.3.26 com proveniência
 e hash original. `test_discovery_after_failure_budget.py`

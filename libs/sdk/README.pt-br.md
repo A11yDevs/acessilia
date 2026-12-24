@@ -49,7 +49,7 @@ O `__all__` de cada módulo é a API pública do SDK ([ADR-0018](../../docs/adr/
 | `acessilia_sdk.toolbox.client` | `ToolboxCapabilityClient` — base dos clientes por capacidade (conexões, header Bearer, provider, failover, `health`, `close`); `FailoverHook` |
 | `acessilia_sdk.toolbox.config` | `ToolboxClientConfig`, `make_client` — toda a configuração de um cliente como valores explícitos (endpoints, chave de API, timeouts, retries, providers por `provider_key`, timeouts de exportação por `timeout_key`, hook de failover) e a factory que monta um cliente a partir dela |
 | `acessilia_sdk.toolbox.clients` | `ToolboxAdjudicateClient`, `ToolboxArtifactClient`, `ToolboxAudioClient`, `ToolboxDatasetClient`, `ToolboxDocxClient`, `ToolboxDurableClient`, `ToolboxFusionCandidateClient`, `ToolboxLayoutClient`, `ToolboxMathClient`, `ToolboxMediaInspectClient`, `ToolboxOcrClient`, `ToolboxOperationClient`, `ToolboxOrientationClient`, `ToolboxPageOcrClient`, `ToolboxPdfClient`, `ToolboxPdfUaClient`, `ToolboxPdfValidateClient`, `ToolboxStructureClient`, `ToolboxTableClient`, `ToolboxTextNormalizeClient` — um cliente por família de capacidades; sem settings e sem logs; `client_timeout_keys` lista os timeouts próprios dos clientes para quem monta um ToolboxClientConfig |
-| `acessilia_sdk.toolbox.text_normalization` | `TextTarget`, `TextObservation`, `NormalizationBatch`, `NormalizedBatch`, `NormalizationProvenance`, `normalization_batches`, `read_normalization`, `target_fingerprint`, `canonical_json`, `fingerprint`, `CAPABILITY`, `PROVIDER_VERSION`, `DOCSTRUCT_VERSION`, `MAX_TARGETS`, `MAX_PAYLOAD_BYTES` — DTOs imutáveis, lotes delimitados da requisição original, fingerprints do protocolo e validação estrita de observações/proveniência |
+| `acessilia_sdk.toolbox.text_normalization` | `TextTarget`, `TextObservation`, `NormalizationBatch`, `NormalizedBatch`, `NormalizationProvenance`, `normalization_batches`, `read_normalization`, `target_fingerprint`, `canonical_json`, `fingerprint`, `CAPABILITY`, `PROVIDER_VERSION`, `DOCSTRUCT_VERSION`, `SUPPORTED_RUNTIMES`, `MAX_TARGETS`, `MAX_PAYLOAD_BYTES` — DTOs imutáveis, lotes delimitados da requisição original, fingerprints do protocolo e validação estrita de observações/proveniência |
 | `acessilia_sdk.toolbox.clients.adjudicate` | `page_judgement_probability` — o `pB` de uma resposta do `document.adjudicate.page`, ou `None` quando ausente ou fora de [0, 1] |
 | `acessilia_sdk.toolbox.endpoints` | `ToolboxEndpoint`, `parse_endpoints`, `FAILOVER_ERRORS` — as instâncias da Toolbox que um cliente tenta, em ordem |
 | `acessilia_sdk.toolbox.clients.pdf` | `RenderedPage` (o PNG de `ToolboxPdfClient.render` — ausente quando o render nada aplicou —, o recorte aplicado e o documento de resultado: `image@2` para `pdf.render@2`, o ramo aplicado ou no-op de `image@3` para `pdf.render@3`), `ClipOrigin`, `RENDER_MEDIA_TYPES` (as entradas que o `pdf.render` abre: PDF, PNG, JPEG), `RENDER_V2_VERSION`/`RENDER_V3_VERSION`, `check_renderable` (pré-valida um arquivo de entrada contra `RENDER_MEDIA_TYPES`), `validate_shrink_to` (se um número é um limite shrink_to utilizável: finito, maior que 0 e menor que 1), `raster_suffix` (o sufixo de upload de bytes PNG/JPEG), `downscale_image` (limita um PNG/JPEG via shrink_to do `pdf.render@3`, sem ler cabeçalho de imagem nem importar biblioteca de imagem); `ToolboxPdfClient.render` chama `pdf.render@2` a menos que receba shrink_to, raw_clip, clip_min_side ou clip_policy, que são do `pdf.render@3`; `ToolboxPdfClient.text_spans_by_page` lê as páginas `text-spans@1` de qualquer número de páginas, em chamadas de no máximo `TEXT_SPANS_MAX_PAGES` |
@@ -84,7 +84,8 @@ as substitui.
 | `page_judgement` | as duas chamadas acima, nessa ordem |
 
 - **Consumidores conhecidos:** `python -m acessilia_sdk judge`, que roda a mesma
-  composição e não avisa, e os testes do alias neste repositório. O core chama
+  composição e imprime o próprio aviso de descontinuação, e os testes do alias
+  neste repositório. O core chama
   os dois clientes por conta própria. Não se conhecem consumidores fora do
   repositório.
 - **Critério de saída:** o alias é removido quando não restar nenhum chamador do
@@ -109,7 +110,8 @@ comportam como antes e emitem um `DeprecationWarning` quando aguardadas
 | `formula_chain` | as quatro chamadas acima, nessa ordem |
 
 - **Consumidores conhecidos:** `python -m acessilia_sdk formula`, que roda a
-  mesma composição e não avisa, e os testes do alias neste repositório. O
+  mesma composição e imprime o próprio aviso de descontinuação, e os testes do
+  alias neste repositório. O
   harness de benchmark (`scripts/bench/formula_chain.py`) e o core chamam os
   clientes e leitores por conta própria, cada um com os próprios tipos de
   resultado. Não se conhecem consumidores fora do repositório.
@@ -118,6 +120,40 @@ comportam como antes e emitem um `DeprecationWarning` quando aguardadas
   descontinuação, ou na próxima versão major do SDK, o que ocorrer primeiro.
   `FormulaCrop` e `Step` são removidos com ele. A remoção é anunciada
   no [changelog](CHANGELOG.pt-br.md).
+
+### Comandos descontinuados
+
+Os comandos `formula` e `judge` do `python -m acessilia_sdk` estão
+descontinuados (#639, #804). Cada um mantém a saída JSON e os códigos de saída e
+imprime na saída de erro uma linha com as capacidades a chamar no lugar, também
+quando os argumentos são inválidos.
+
+| Descontinuado | Capacidades | Clientes a chamar |
+|---|---|---|
+| `formula` | `pdf.render@3`, `math.recognize@2`, `math.convert`, `math.verbalize` | as quatro chamadas em [Alias descontinuado da cadeia de fórmulas](#alias-descontinuado-da-cadeia-de-fórmulas) |
+| `judge` | `pdf.render@2`, `document.adjudicate.page` | as duas chamadas em [Alias descontinuado do juiz de página](#alias-descontinuado-do-juiz-de-página) |
+
+Migre para os clientes Python. O comando `run` não os substitui: ele recebe o id
+da capacidade sem versão e chama a versão do registro do SDK, que é
+`pdf.render@2` e `math.recognize@1`, enquanto o `formula` precisa de
+`pdf.render@3` e `math.recognize@2`.
+
+Eles saem em dois passos, que não precisam acontecer na mesma versão:
+
+1. **A composição local.** Os dois comandos ainda compõem as chamadas dentro do
+   SDK. Nenhuma composição operacional de `acessilia_sdk.operations`, essas duas
+   ou a de `fusion`, pode restar no SDK distribuído quando o gate G04 da release
+   0.3.0 do Core for aceito ([AEP-0001](../../docs/aep/AEP-0001-client-sdk.md)).
+   Ela sai depois que ao menos uma versão minor do SDK tiver sido lançada com a
+   descontinuação, e antes dessa release do Core. O G04 fica aberto até lá.
+2. **Os comandos.** Os nomes são removidos na próxima versão principal do SDK.
+   Entre os dois passos, os comandos não chamam a Toolbox: informam o que chamar
+   no lugar e terminam com código diferente de zero, para que nenhum script tome
+   o aviso por resultado.
+
+A linha de comando imprime em inglês: não há opção para outro idioma, e um
+programa que chama `acessilia_sdk.cli.main` o define com
+`acessilia_sdk.i18n.context`. A ajuda dos argumentos existe só em inglês.
 
 ## Configurar um cliente
 
@@ -267,8 +303,15 @@ python -m acessilia_sdk $TB formula --file doc.pdf --page 3 --box 72,410,310,438
 python -m acessilia_sdk $TB judge --file doc.pdf --page 2 --candidate-a-file a.md --candidate-b-file b.md --page-output page2.png
 ```
 
+**O `formula` e o `judge` estão descontinuados** e serão removidos na próxima
+versão principal do SDK. Até lá, os dois ainda rodam a composição aqui, mantêm a
+saída JSON e os códigos de saída e imprimem na saída de erro uma linha com as
+capacidades a chamar no lugar: `pdf.render@3`, `math.recognize@2`,
+`math.convert` e `math.verbalize` para o `formula`; `pdf.render@2` e
+`document.adjudicate.page` para o `judge`.
+
 **O `formula` roda a composição do `acessilia_sdk.operations.formula`**
-(`formula_chain`, descontinuada como função; o comando não)
+(`formula_chain`, descontinuada como função)
 ([ADR-0017](../../docs/adr/0017-operational-sdk-and-agentic-core.pt-br.md)) e
 imprime cada passo em JSON: o recorte (página, recorte aplicado, tamanho, ou
 por que não há recorte), os candidatos ordenados, o LaTeX escolhido

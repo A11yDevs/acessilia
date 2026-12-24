@@ -43,8 +43,6 @@ from acessilia_sdk.toolbox.errors import (
 from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 from acessilia_sdk.toolbox.text_normalization import (
     CAPABILITY,
-    DOCSTRUCT_VERSION,
-    PROVIDER_VERSION,
     NormalizationBatch,
     TextObservation,
     TextTarget,
@@ -52,6 +50,13 @@ from acessilia_sdk.toolbox.text_normalization import (
     fingerprint,
     normalization_batches,
 )
+
+#: Frozen parts of the journal slot's identity, not the versions the Core
+#: accepts (``SUPPORTED_RUNTIMES`` in the SDK). Changing them would give a
+#: pending job a new operation id. They say nothing about the Toolbox, which
+#: binds the id to its own provider descriptor and can refuse it after an upgrade.
+_SCOPE_PROVIDER_VERSION = "1.0.0"
+_SCOPE_DOCSTRUCT_VERSION = "0.5.8"
 
 
 @dataclass(frozen=True)
@@ -99,8 +104,8 @@ def _scope(context: _Context, config: CoreConfig, ports: RunPorts) -> str:
                 ],
                 "capability": CAPABILITY,
                 "version": 1,
-                "provider_version": PROVIDER_VERSION,
-                "docstruct": DOCSTRUCT_VERSION,
+                "provider_version": _SCOPE_PROVIDER_VERSION,
+                "docstruct": _SCOPE_DOCSTRUCT_VERSION,
                 "provider": config.toolbox.providers.get(
                     "toolbox_text_normalize_provider"
                 )

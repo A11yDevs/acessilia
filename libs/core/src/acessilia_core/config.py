@@ -115,9 +115,9 @@ class FusionConfig:
     secondary_provider: str
     apply_page_routes: bool
     judge_max_pages: int
-    # Enable only after the Toolbox's document.fusion.candidate@1 capability
-    # (#804 F1b/C-01) is deployed; while False the dual-provider bootstrap
-    # keeps the local docstruct fusion as its only producer.
+    # Deprecated, without effect: in dual mode the Toolbox always fuses (#804).
+    # Outside dual mode the run identities still record it, so that what was
+    # stored before keeps matching (``run_identity._toolbox_fusion``).
     candidate_enabled: bool = False
 
 
@@ -131,6 +131,10 @@ class DocumentConfig:
     formula_text_agreement_min: float
     slide_visual_coverage: float
     slide_fold_figure_labels: bool
+    #: A job that starts now writes its planning manifest under the Core's own
+    #: contract, ``core-planning-manifest:1.0.0`` (#908). A job that already
+    #: has a manifest keeps its own, whatever this says.
+    core_planning_manifest: bool = False
 
 
 @dataclass(frozen=True)

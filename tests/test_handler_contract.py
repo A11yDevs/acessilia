@@ -274,8 +274,8 @@ def _pipeline_execute(monkeypatch, tmp_path, handlers: dict) -> MethodRegistry:
         registry.register(method, handler) for method, handler in handlers.items()
     ]
     monkeypatch.setitem(sys.modules, module.__name__, module)
-    for name in ("ProcessingManifest", "NominalPlan"):
-        monkeypatch.setattr(pddl_pipeline, name, SimpleNamespace(model_validate_json=lambda _text: None))
+    monkeypatch.setattr(pddl_pipeline, "NominalPlan", SimpleNamespace(model_validate_json=lambda _text: None))
+    monkeypatch.setattr(pddl_pipeline, "read_planning_manifest", lambda _payload, **_kwargs: None)
     received = []
 
     class Stop(Exception):

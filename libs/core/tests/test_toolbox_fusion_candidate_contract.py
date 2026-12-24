@@ -183,11 +183,20 @@ def test_corrupt_source_structure_is_refused():
         fc.verify_fusion_candidate(encoded, request=request)
 
 
-def test_stale_composition_versions_are_refused():
-    _, _, changed = _altered_dual_result()
-    changed["binding"]["versions"]["docstruct"] = "0.5.0"
-    with pytest.raises(fc.FusionCandidateError):
-        fc.parse_fusion_candidate(fc.canonical_json(changed))
+@pytest.mark.parametrize("docstruct", ["0.6.3", "0.6.4"])
+@pytest.mark.parametrize("item", CASES, ids=lambda item: item["name"])
+def test_supported_docstruct_versions_are_accepted_and_recorded(item, docstruct):
+    request, encoded = exchange_for(item, docstruct=docstruct)
+    verified = fc.verify_fusion_candidate(encoded, request=request)
+    assert verified.binding.versions == {"composition": fc.REVISION, "docstruct": docstruct}
+    assert fc.fusion_candidate_evidence(verified)["binding"]["versions"]["docstruct"] == docstruct
+
+
+@pytest.mark.parametrize("docstruct", ["0.5.0", "0.6.2", "0.6.5", "0.6", "", None, []])
+def test_other_docstruct_versions_are_refused(docstruct):
+    request, encoded = exchange_for(DUAL_CASE, docstruct=docstruct)
+    with pytest.raises(fc.FusionCandidateError, match="Unsupported Docstruct runtime version"):
+        fc.verify_fusion_candidate(encoded, request=request)
 
 
 def test_duplicate_json_keys_are_refused():

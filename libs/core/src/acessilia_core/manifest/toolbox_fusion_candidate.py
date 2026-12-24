@@ -1,19 +1,12 @@
 """Core-side consumer of the Toolbox ``fusion-candidate@1`` contract (#804 F1b).
 
-This is the **preparatory** half of F1b. It parses, verifies and describes the
-result the Toolbox's private ``operations.fusion_candidate`` composition
-publishes (Toolbox PR #266, merged at
-``27919d2b7178442fe04b4fb8df1f1887a52767fc``). It does not compose a candidate,
-route pages, adopt a candidate or retire the Core's current local fusion. No
-shipped Toolbox capability returns this result yet: PR #266 exposes only internal
-Python entry points and registers no REST, MCP, capability, provider, executor
-or public output schema. The real cross-process binding needs a maintainer-
-authorized Toolbox capability; until then the producer injected into
-:class:`~acessilia_core.manifest.toolbox_extractor.ToolboxManifestExtractor` is
-absent in production and the existing local fusion stays the explicit
-transitional fallback.
+It parses, verifies and describes the result the Toolbox publishes as
+``document.fusion.candidate@1``, the only producer of a dual-provider fusion.
+It does not compose a candidate, route pages or adopt a candidate: the request
+is made by :mod:`~acessilia_core.manifest.toolbox_fusion_candidate_provider`.
 
-The definitions below mirror PR #266 rather than extending them:
+The definitions below mirror the Toolbox's contract (its PR #266) rather than
+extending them:
 
 - a single supported strategy name, ``"default"``;
 - ``mode`` ``"mono"`` or ``"dual"``, with candidate ``status``
@@ -28,7 +21,7 @@ The parser is deliberately strict: it rejects unknown keys, duplicate JSON
 keys, non-finite numbers, excessive size or depth, a mismatched inner digest, a
 candidate whose shape contradicts its mode, and a request that does not bind
 the result to the sources it names. A recorded result that fails these checks
-must be refused, not silently replaced by a local fusion run (MG-07).
+must be refused, never silently replaced (MG-07).
 """
 
 from __future__ import annotations
@@ -48,10 +41,12 @@ from docstruct.manifest import document_invariant_findings
 CONTRACT = "fusion-candidate@1"
 REVISION = "fusion-candidate/1.0.1"
 
-#: Docstruct version the published composition is pinned to. A result naming
+#: Docstruct versions a published composition may be pinned to. The set is
+#: closed: each entry was checked to compose the same candidate, so Core and
+#: the Toolbox can move between them in separate deployments. A result naming
 #: another version is an unsupported combination, not a cache miss; the
 #: composition itself refuses a stale runtime the same way (PR #266).
-DOCSTRUCT_VERSION = "0.6.3"
+SUPPORTED_DOCSTRUCT_VERSIONS = ("0.6.3", "0.6.4")
 
 #: Named presets the contract currently supports. Core never chooses or sees
 #: an individual ``FusionPolicy`` field; ``"default"`` is an opaque name.
@@ -299,7 +294,7 @@ def _parse_binding(raw: Any) -> FusionCandidateBinding:
     )
     if versions["composition"] != REVISION:
         raise FusionCandidateError("Unsupported fusion composition revision.")
-    if versions["docstruct"] != DOCSTRUCT_VERSION:
+    if versions["docstruct"] not in SUPPORTED_DOCSTRUCT_VERSIONS:
         raise FusionCandidateError("Unsupported Docstruct runtime version.")
     return FusionCandidateBinding(
         request_fingerprint=binding["request_fingerprint"],
@@ -669,7 +664,6 @@ def fusion_candidate_payload(result: FusionCandidateResult) -> dict[str, Any]:
 
 __all__ = [
     "CONTRACT",
-    "DOCSTRUCT_VERSION",
     "FusionCandidateBinding",
     "FusionCandidateBindingError",
     "FusionCandidateDocument",

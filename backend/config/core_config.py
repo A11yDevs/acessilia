@@ -74,6 +74,7 @@ FIELD_SETTINGS: dict[str, str] = {
     "document.formula_text_agreement_min": "formula_text_agreement_min",
     "document.slide_visual_coverage": "slide_visual_coverage",
     "document.slide_fold_figure_labels": "slide_fold_figure_labels",
+    "document.core_planning_manifest": "core_planning_manifest_writes",
     "export.tts_voice": "tts_voice",
     "export.object_markers_enabled": "object_markers_enabled",
     "export.toolbox_docx_enabled": "toolbox_docx_enabled",
@@ -147,6 +148,7 @@ def core_config_from_settings(settings: Settings | None = None) -> CoreConfig:
             formula_text_agreement_min=s.formula_text_agreement_min,
             slide_visual_coverage=s.slide_visual_coverage,
             slide_fold_figure_labels=s.slide_fold_figure_labels,
+            core_planning_manifest=s.core_planning_manifest_writes,
         ),
         export=ExportConfig(
             tts_voice=s.tts_voice,

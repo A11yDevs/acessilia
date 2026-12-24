@@ -25,8 +25,9 @@ downscale plan).
 
 - After [#804](https://github.com/A11yDevs/acessilia/issues/804) moved the page
   routing, the ids, the reading order and the slides to
-  `document.structure.arrange@1`, **36 files** import **36 docstruct modules**,
-  and **28 files** import computation. The counts below are the earlier ones.
+  `document.structure.arrange@1`, and every dual-provider fusion to
+  `document.fusion.candidate@1`, **33 files** import **34 docstruct modules**,
+  and **27 files** import computation. The counts below are the earlier ones.
 - 43 files import 50 docstruct modules.
 - **37 files** import computation (algorithm or operation), measured after
   [#1138](https://github.com/A11yDevs/acessilia/issues/1138) retired the four
@@ -50,8 +51,8 @@ downscale plan).
 |---|---|---|---|
 | contract | 2 | Interoperability models, messages and schemas | Importable anywhere, until the contracts ADR decides where they live |
 | validation | 1 | Checks of a document against a schema or rules | Transitional, pinned: schema validation stays near the interoperability layer; the document audit becomes a capability |
-| policy | 2 | Decision rules the core uses to coordinate | Transitional, pinned: the strategic part moves into the core (ADR-0029); the algorithms' parameters stay with the Toolbox |
-| operation | 9 | Compositions: canonical assembly, export rendering, payload fusion | A composite Toolbox capability, backing a planned action |
+| policy | 1 | Decision rules the core uses to coordinate | Transitional, pinned: the strategic part moves into the core (ADR-0029); the algorithms' parameters stay with the Toolbox |
+| operation | 8 | Compositions: canonical assembly, export rendering | A composite Toolbox capability, backing a planned action |
 | algorithm | 22 | Structural algorithms over document content, and the types internal to them | An atomic Toolbox capability, migrated with the plan method or agent that uses it |
 
 Every class but contract is pinned: each importer and each name it imports
@@ -89,7 +90,8 @@ the test itself, so widening it is a reviewed change to the test.
   The whole module does not get a permanent allowlist.
 - **Policy.** Decision rules, **transitional** and pinned:
   - `profiles.verbosity_for_mode`, the example ADR-0028 gives;
-  - `policy.FusionPolicy`, which mixes workflow policy with the algorithms'
+  - `policy.FusionPolicy`, no longer imported since every fusion moved to the
+    Toolbox (#804), which mixes workflow policy with the algorithms'
     parameters (see [Strategic policy and operational configuration](#strategic-policy-and-operational-configuration)).
 - **Operation.** A composition of algorithms with one document-level result:
   - `canonical`, the canonical builder;
@@ -164,7 +166,7 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | Payload and canonical assembly | `pipeline/payload`, `pipeline/canonical_builder`, `pipeline/elements`, `pipeline/obligations` | Canonical assembly and page text: the composite behind accessible export |
 | Accessible export (`export/*`) | renderers, exporters, Pandoc exporter, markers, catalog | Rendering, behind the export capability (`document.export.*`) |
 | Manifest construction (`manifest/*`) | builder, layout and text detectors | Formula fields and the unstructured-page marks while building the manifest; the page routing, ids, reading order, slides and heading gaps are one `document.structure.arrange@1` call since #804; the layout detections (XY-cut order, tail join, verse, marginal line numbers) and the heading repair are `document.structure.repair@1` calls since #1119 |
-| Coordination and boundary | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Payload fusion, region clipping and the judge's threshold; the fusion policy is policy |
+| Coordination and boundary | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Region clipping and the judge's threshold; the fusion is `document.fusion.candidate@1` and the page routing is part of `document.structure.arrange@1` |
 | Compatibility shims | `pipeline/table_ast`, `formula_tools`, `pipeline/validators` | Re-exports kept for old imports (`import docstruct.x`); removed when their callers move |
 | Service (`backend/service.py`) | `backend/service` | `merge_broken_paragraphs` (algorithm) and `verbosity_for_mode` (policy) |
 
@@ -174,7 +176,6 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.export.formats` | contract | `FormatSpec` | `export/catalog` |
 | `docstruct.manifest` | contract | `MSG_CHAR_RANGE_REVERSED`, `MSG_DUPLICATE_ELEMENT_IDS`, `MSG_DUPLICATE_PAGE_NUMBERS`, `MSG_ELEMENT_UNKNOWN_PAGE`, `MSG_PAGE_DUPLICATE_ELEMENT_IDS`, `MSG_PAGE_UNKNOWN_ELEMENTS`, `MSG_PARENT_CYCLE`, `MSG_PARENT_REF_MISMATCH`, `MSG_PROVENANCE_UNKNOWN_PAGE`, `MSG_SELF_PARENT`, `MSG_UNKNOWN_PARENT`, `StructuredDocument`, `document_invariant_findings`, `structured_document_from_payload`, `structured_document_to_payload` | `manifest/document_adapter`, `manifest/models` |
 | `docstruct.validation` | validation | module, `audit_canonical_document`, `validate_against_schema` | `export/pandoc_exporter`, `pipeline/validators` |
-| `docstruct.policy` | policy | `FusionPolicy` | `manifest/toolbox_extractor`, `pipeline/fusion`, `pipeline/handlers/fusion` |
 | `docstruct.profiles` | policy | `verbosity_for_mode` | `backend/service` |
 | `docstruct.canonical` | operation | `MathEnricher`, `_enrich_math_blocks`, `build_canonical_document`, `payload_math_variables`, `sanitize_canonical_document` | `pipeline/canonical_builder` (`_ToolboxMathEnricher` opts into `MathEnricher.handles_wire_preparation = True` so `@2` wire calls skip local `bare_latex` and `named_operators`, #1128), `pipeline/formula_conversions` |
 | `docstruct.export.filters` | operation | `strip_internal_audit_blocks` | `export/pandoc_exporter` |
@@ -184,7 +185,6 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.export.page_text` | operation | `blocks_text`, `pages_text` | `pipeline/payload` |
 | `docstruct.export.pandoc_ast` | operation | `build_pandoc_ast`, `count_math_nodes`, `degrade_math_to_text`, `unconverted_math_indices` | `export/pandoc_exporter` |
 | `docstruct.export.txt` | operation | `_render_block`, `_render_section`, `document_to_txt_lines` | `export/renderers/txt_renderer` |
-| `docstruct.fusion.payload` | operation | `fuse_extraction_payloads` | `pipeline/fusion` (`manifest/builder` dropped `normalize_element_ids`, and this module `route_pages`, when the arrangement moved to `document.structure.arrange@1`, #804) |
 | `docstruct.blocks.callouts` | algorithm | `callout_titles`, `dedupe_callout_titles` | `pipeline/payload` |
 | `docstruct.blocks.lists` | algorithm | `marker_numbering`, `merge_list_blocks`, `recover_empty_lettered_list_items` | `pipeline/elements`, `pipeline/payload` |
 | `docstruct.data_uri` | algorithm | `decode_data_uri` | `pipeline/enrichment/common` |
@@ -219,8 +219,8 @@ The SDK imports two docstruct modules, one of them computational -- the "5" in
 `operations/fusion` imported `docstruct.fusion.payload` and `docstruct.policy`;
 since #1136 `extract_dual_fused` is a deprecated alias over
 `document.fusion.candidate@1` and the module imports no docstruct. The core's
-`extract_fused` keeps the local fusion through `extract_dual_payloads` as the
-transitional producer.
+`extract_fused` uses its `extract_dual_payloads` for the two extractions and
+asks the same capability for the fusion (#804): the Core has no local fusion.
 
 `operations/formula` imported `docstruct.geometry.boxes` and
 `docstruct.text.latex`; since #1136 it is a deprecated alias that imports no

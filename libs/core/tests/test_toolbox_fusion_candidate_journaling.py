@@ -6,9 +6,9 @@ headers reached the wire, ``verify_authority`` (ADR-0041) was bypassed, and an
 F9 automatic restart could never recover a retained candidate outcome -- it
 suspended with ``ToolboxRecoveryRequired("unverified_correlation")`` instead.
 
-The tests drive ``ToolboxManifestExtractor._fuse_dual_extractions`` with
-``candidate_enabled=True`` and a journal port double (the core suite cannot
-import the backend's implementation, ADR-0016). Where the SDK's own routing
+The tests drive ``ToolboxManifestExtractor._fuse_dual_extractions`` with a
+journal port double (the core suite cannot import the backend's
+implementation, ADR-0016). Where the SDK's own routing
 matters -- the ADR-0019 headers and the recovery GET -- the real
 ``ToolboxFusionCandidateClient`` runs against ``respx``.
 """
@@ -23,19 +23,30 @@ import httpx
 import pytest
 from core_config_support import core_config
 from fusion_candidate_support import (
+    PUBLISHED_DOCSTRUCT_VERSION,
     case as fixture_case,
     extraction_envelope,
+    refuse_writes,
     result_for,
 )
 from operations_support import FakeOperations as _FakeOperations
 
 from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
+from acessilia_core.manifest.toolbox_fusion_candidate import (
+    REVISION,
+    SUPPORTED_DOCSTRUCT_VERSIONS,
+    FusionCandidateBindingError,
+)
+from acessilia_core.manifest.toolbox_fusion_candidate_exchange import (
+    FusionCandidateInvocation,
+)
 from acessilia_core.manifest.toolbox_fusion_candidate_provider import (
     _build_request as _production_request_for,
     acquire_fusion_candidate,
 )
-from acessilia_core.pipeline import fusion as fusion_module
-from acessilia_core.pipeline.fusion import FusionCandidateInvocation
+from acessilia_core.manifest.toolbox_fusion_candidate_records import (
+    FusionEvidenceNotStored,
+)
 from acessilia_core.ports import operation_fingerprint
 from acessilia_sdk.toolbox import PROVIDER_DEFAULTS, ToolboxTimeout
 from acessilia_sdk.toolbox.operation import (
@@ -73,7 +84,6 @@ def _config(tmp_path: Path, *, verify_authority: bool):
             "mode": "dual",
             "secondary_provider": "mineru",
             "apply_page_routes": False,
-            "candidate_enabled": True,
         },
         toolbox={"verify_authority": verify_authority},
         paths={"data_dir": tmp_path},
@@ -93,10 +103,11 @@ def _request() -> dict[str, Any]:
     return _production_request_for(_invocation())
 
 
-def _envelope() -> dict[str, Any]:
+def _envelope(docstruct: str = PUBLISHED_DOCSTRUCT_VERSION) -> dict[str, Any]:
     return {
         "status": "succeeded",
-        "document": result_for(ITEM, request=_request()),
+        "document": result_for(ITEM, request=_request(), docstruct=docstruct),
+        "provenance": {"model_versions": {"composition": REVISION, "docstruct": docstruct}},
     }
 
 
@@ -130,12 +141,12 @@ def _forbid_local_fusion(monkeypatch) -> None:
     def forbidden(*_args, **_kwargs):
         pytest.fail("the local fusion ran even though the candidate seam owed a result")
 
-    monkeypatch.setattr(fusion_module, "fuse_extraction_payloads", forbidden)
+    monkeypatch.setattr("docstruct.fusion.payload.fuse_extraction_payloads", forbidden)
 
 
-def _retained_payload() -> dict[str, Any]:
+def _retained_payload(docstruct: str = PUBLISHED_DOCSTRUCT_VERSION) -> dict[str, Any]:
     return {
-        **_envelope(),
+        **_envelope(docstruct),
         "operation_id": OPERATION,
         "authority_id": AUTHORITY,
         "contract_version": "operations.v1-candidate",
@@ -239,15 +250,16 @@ def test_fingerprint_is_deterministic_across_runs(tmp_path, respx_mock):
     assert first.begins[0]["verify_authority"] is False
 
 
+@pytest.mark.parametrize("docstruct", SUPPORTED_DOCSTRUCT_VERSIONS)
 def test_automatic_recovery_retrieves_the_retained_candidate_without_execution(
-    tmp_path, respx_mock, monkeypatch
+    tmp_path, respx_mock, monkeypatch, docstruct
 ):
     """Acceptance criterion 3, success: a journaled slot with a retained
     Toolbox result recovers through GET, with zero execution POSTs."""
     _forbid_local_fusion(monkeypatch)
     operations = FakeOperations(authority=AUTHORITY, verify_authority=True)
     read = respx_mock.get(RESULT).respond(
-        200, headers={AUTHORITY_ID_HEADER: AUTHORITY}, json=_retained_payload()
+        200, headers={AUTHORITY_ID_HEADER: AUTHORITY}, json=_retained_payload(docstruct)
     )
     execute = respx_mock.post(ENDPOINT)
 
@@ -259,6 +271,81 @@ def test_automatic_recovery_retrieves_the_retained_candidate_without_execution(
     assert read.calls.last.request.headers[TASK_ID_HEADER] == JOB
     assert read.calls.last.request.headers[OPERATION_ID_HEADER] == OPERATION
     assert read.calls.last.request.headers[EXPECTED_AUTHORITY_ID_HEADER] == AUTHORITY
+    assert result["fusion_candidate"]["status"] == "fused"
+    # The producer's version is kept, and the journal identity does not depend on it.
+    assert result["fusion_candidate"]["binding"]["versions"]["docstruct"] == docstruct
+    assert operations.begins[0]["request_fingerprint"] == _expected_fingerprint()
+
+
+@pytest.mark.parametrize("refused", ["candidate-", "inputs-"])
+def test_a_run_whose_record_was_not_written_recovers_the_same_operation(
+    tmp_path, respx_mock, monkeypatch, refused
+):
+    """The answer arrived and only its local record failed (#1254): the journal
+    row is finished, so the recovery reads the same operation back, with no new
+    admission, and keeps the candidate's fingerprints and producer version."""
+    config = _config(tmp_path, verify_authority=True)
+    respx_mock.get(f"{BASE}/v1/operations/authority").respond(
+        200, headers={AUTHORITY_ID_HEADER: AUTHORITY}, json={"authority_id": AUTHORITY}
+    )
+    execute = respx_mock.post(ENDPOINT).respond(
+        200, headers={AUTHORITY_ID_HEADER: AUTHORITY}, json=_envelope("0.6.3")
+    )
+    read = respx_mock.get(RESULT).respond(
+        200, headers={AUTHORITY_ID_HEADER: AUTHORITY}, json=_retained_payload("0.6.3")
+    )
+    first = FakeOperations()
+    with monkeypatch.context() as patch:
+        refuse_writes(patch, refused)
+        with pytest.raises(FusionEvidenceNotStored):
+            _run(tmp_path, config, operations=first)
+    assert first.finished == [(OPERATION, "finished", True)]
+
+    recovered = FakeOperations(authority=AUTHORITY, verify_authority=True)
+    with automatic_recovery():
+        result = _run(tmp_path, config, operations=recovered)
+
+    assert (execute.call_count, read.call_count) == (1, 1)
+    assert (
+        recovered.begins[0]["request_fingerprint"] == first.begins[0]["request_fingerprint"]
+    )
+    assert result["fusion_candidate"]["binding"] == _envelope("0.6.3")["document"]["binding"]
+    assert Path(result["fusion_reuse"]["path"]).is_file()
+
+
+@pytest.mark.parametrize(
+    "reported",
+    [{"docstruct": "0.6.3"}, {"docstruct": None}, {"composition": "fusion-candidate/1.0.0"}],
+)
+def test_an_answer_whose_provenance_disagrees_with_its_binding_is_refused(
+    tmp_path, respx_mock, monkeypatch, reported
+):
+    """Both sides are valid alone; the refusal comes before anything is stored."""
+    _forbid_local_fusion(monkeypatch)
+    envelope = _envelope("0.6.4")
+    envelope["provenance"]["model_versions"].update(reported)
+    respx_mock.post(ENDPOINT).respond(
+        200, headers={AUTHORITY_ID_HEADER: AUTHORITY}, json=envelope
+    )
+
+    with pytest.raises(FusionCandidateBindingError, match="disagrees with the answer"):
+        _run(
+            tmp_path, _config(tmp_path, verify_authority=False), operations=FakeOperations()
+        )
+
+    assert not (tmp_path / "artifacts").exists()
+
+
+def test_an_answer_without_provenance_is_still_read(tmp_path, respx_mock):
+    envelope = _envelope()
+    del envelope["provenance"]
+    respx_mock.post(ENDPOINT).respond(
+        200, headers={AUTHORITY_ID_HEADER: AUTHORITY}, json=envelope
+    )
+    config = _config(tmp_path, verify_authority=False)
+
+    result = _run(tmp_path, config, operations=FakeOperations())
+
     assert result["fusion_candidate"]["status"] == "fused"
 
 
@@ -322,7 +409,6 @@ def _acquire(tmp_path: Path, *, budget: float, operations: FakeOperations):
             invocation.secondary_res,
             invocation.primary_provider,
             invocation.secondary_provider,
-            config.fusion,
             config.toolbox,
             budget=budget,
             operations=operations,

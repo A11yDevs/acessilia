@@ -118,11 +118,10 @@ out of the identities; any other provider takes part in them.
 
 ## Declared differences
 
-- A slide element whose parent was folded or merged away has a null `parent_id`.
-  The Core used to leave it pointing at the absent element, and refused to read
-  that manifest back from a checkpoint.
 - An extraction whose element ids are integers is refused as invalid input. The
   Core used to turn them into strings.
+- A presentation whose file name is only an extension (`.pdf`) and whose first
+  slide has no title gets that name as its title, instead of an empty one.
 
 ## Guards
 

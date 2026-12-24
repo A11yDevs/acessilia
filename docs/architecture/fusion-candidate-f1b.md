@@ -8,6 +8,14 @@ the Core's local fusion, comparison and normalizers are **not retired**. This
 slice prepares and guards the consumer so the switch is a bounded change once a
 maintainer-authorized capability is published.
 
+> **Status, 2026-12-23 (#804, 12D).** This is the record of the preparatory
+> slice. Since then the capability was published (#1117) and the Core's local
+> fusion was removed: with `FUSION_MODE=dual`, `document.fusion.candidate@1` is
+> the only producer, `FUSION_CANDIDATE_TOOLBOX_ENABLED` has no effect, and every
+> "local fallback" below is history. A missing capability, a failure, a
+> cancellation or an invalid answer is a typed error. The exchange types moved
+> from `pipeline/fusion.py` to `manifest/toolbox_fusion_candidate_exchange.py`.
+
 ## Baselines
 
 | Item | Revision |
@@ -29,7 +37,8 @@ transport or a public contract.
 The reader mirrors PR #266 rather than extending it:
 
 - contract `fusion-candidate@1`, composition revision `fusion-candidate/1.0.0`,
-  Docstruct `0.6.0`;
+  Docstruct `0.6.0`, as delivered in F1b (see
+  [Current compatibility](#current-compatibility) for the versions in force);
 - the single supported opaque strategy name `"default"`; Core never sees or
   chooses an individual `FusionPolicy` field;
 - `mode` `"mono"` or `"dual"`, candidate `status` `"single-source"` or
@@ -49,6 +58,44 @@ The reader mirrors PR #266 rather than extending it:
 its inner digests and shape, and `verify_fusion_candidate` additionally binds it
 to a request, its sources and an independently retained result digest. Warm
 verification never recomputes fusion.
+
+## Current compatibility
+
+The rest of this document records the F1b slice; this section is kept current.
+
+| Core | Composition | Candidate from Docstruct 0.6.3 | Candidate from Docstruct 0.6.4 |
+| --- | --- | --- | --- |
+| Before #1247 | `fusion-candidate/1.0.1` | accepted | refused |
+| From #1247 | `fusion-candidate/1.0.1` | accepted | accepted |
+
+- **Recovery.** A retained candidate is verified and adopted without another
+  execution, whichever accepted version produced it. Its fingerprints and
+  producer version are kept in the evidence.
+- **Evidence that cannot be written.** The candidate and its reuse record are one
+  unit. If either cannot be stored, the extraction ends with
+  `FusionEvidenceNotStored` before any manifest names the candidate. The planned
+  step does the same when the candidate, the fused payload or the adoption cannot
+  be stored, before it changes the manifest. The error is a
+  `ToolboxRecoveryRequired`: the job suspends with its input, checkpoints and
+  journal kept, and no other method, provider or local fusion takes over. A
+  recovery of the bootstrap, which needs a verified authority, reads the same
+  operations back from the Toolbox and submits nothing. As with every
+  suspension, no job resumes by itself (see
+  [automatic recovery](../f9-automatic-recovery.md)).
+- **Limit of the planned step (G04).** Without a retained candidate, the planned
+  step extracts again with both providers, and only its fusion call is journaled.
+  Those two extractions have no correlation to recover, so an automatic recovery
+  suspends there.
+- **Provenance.** The versions in the answer's `provenance.model_versions` must
+  match `binding.versions`. A disagreement is refused before anything is stored.
+- **Deployment.** The Core that accepts 0.6.4 must be running before the Toolbox
+  moves to 0.6.4. Merging the pull requests does not ensure that.
+- **Rollback of the Toolbox** to 0.6.3 needs nothing from the Core.
+- **Rollback of the Core** below #1247 strands every job that retains a 0.6.4
+  candidate: the older reader refuses it, even if the Toolbox went back too. Roll
+  the Toolbox back first, finish or cancel the pending dual-provider jobs, and only
+  then roll the Core back. A job that the older reader refuses must be
+  processed again from its source.
 
 ## Candidate, primary result and adoption
 
@@ -94,8 +141,10 @@ The three MG-02 concepts stay distinct:
    `fusion_stats`, `fusion_evidence`). The contract's own candidate status is
    preserved separately in the evidence, so candidate and adoption remain
    distinguishable.
-2. The reader requires the published composition and Docstruct versions
-   (`fusion-candidate/1.0.0`, `0.6.0`). A future revision needs a consumer
+2. The reader requires the published composition version
+   (`fusion-candidate/1.0.1`) and one of a closed set of Docstruct versions
+   (`0.6.3`, `0.6.4`), and records the one it received. The set lets the Core
+   and the Toolbox be deployed separately. Another revision needs a consumer
    update; silently accepting another runtime would weaken the contract.
 3. The request's `document_id`/`revision` are caller-supplied context. The
    preparatory provider seam is test-injected; production supplies no such

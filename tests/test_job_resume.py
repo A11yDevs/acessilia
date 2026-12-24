@@ -103,6 +103,21 @@ def test_a_checkpoint_from_another_version_is_never_used(data_dir):
     assert job_checkpoint.resumable("task-1") is False
 
 
+def test_a_checkpoint_of_another_phase_is_never_used(data_dir):
+    """#908 IC-08: the payload hash is valid, only the declared phase is wrong."""
+    payload = {"manifest": {"title": "Saved after the extraction"}}
+    job_checkpoint.save("task-1", PHASE_MANIFEST, payload)
+    assert job_checkpoint.load("task-1", PHASE_MANIFEST) == payload
+    directory = data_dir / "jobs" / "task-1" / "checkpoints"
+    swapped = (directory / "manifest.json").read_text(encoding="utf-8")
+    (directory / "plan.json").write_text(swapped, encoding="utf-8")
+
+    with pytest.raises(job_checkpoint.CheckpointError, match="declares phase 'manifest', expected 'plan'"):
+        job_checkpoint.load("task-1", "plan")
+    assert job_checkpoint.resumable("task-1") is False
+    assert (directory / "plan.json").read_text(encoding="utf-8") == swapped
+
+
 def test_a_corrupt_checkpoint_is_never_used(data_dir):
     job_checkpoint.save("task-1", PHASE_MANIFEST, {"manifest": {}})
     path = data_dir / "jobs" / "task-1" / "checkpoints" / "manifest.json"

@@ -201,6 +201,34 @@ async def fetch_catalog(
     )
 
 
+async def published_providers(
+    http: httpx.AsyncClient, capability_id: str, version: int
+) -> frozenset[str]:
+    """Providers that serve exactly ``capability_id@version`` on this Toolbox.
+
+    ``/v1/providers`` names capability ids without a version, so a snapshot
+    cannot tell which version a provider serves. The manifest entry can: a
+    provider serves it when the manifest binds it (``declared_providers``) and
+    this deployment registered it (``providers``). An unpublished version, or
+    an entry without those lists, has none.
+    """
+    entries = await _get_json(http, "/v1/capabilities")
+    if not isinstance(entries, list):
+        raise ToolboxContractViolation(
+            t("Toolbox catalog must be a list of capabilities and of providers")
+        )
+    for entry in entries:
+        if (
+            isinstance(entry, dict)
+            and entry.get("id") == capability_id
+            and _manifest_version(capability_id, entry.get("version")) == version
+        ):
+            bound = entry.get("declared_providers") or []
+            registered = entry.get("providers") or []
+            return frozenset(bound).intersection(registered)
+    return frozenset()
+
+
 async def read_catalog(
     endpoint: ToolboxEndpoint,
     *,
@@ -414,6 +442,7 @@ __all__ = [
     "capability_unavailable_reason",
     "fetch_catalog",
     "missing_requirements",
+    "published_providers",
     "read_catalog",
     "requirement_reasons",
     "snapshot_from_payloads",

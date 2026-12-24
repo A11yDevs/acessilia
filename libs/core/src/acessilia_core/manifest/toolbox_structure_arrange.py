@@ -105,6 +105,16 @@ def _evidence_pages(envelope: Mapping[str, Any]) -> list[dict[str, Any]]:
     return list(evidence.get("pages") or []) if isinstance(evidence, Mapping) else []
 
 
+def _deck_title(source_path: Path) -> str:
+    """The title of a deck whose first slide has none: the file's name.
+
+    A name that is only an extension (``.pdf``) is kept whole, because the
+    Toolbox refuses a blank title.
+    """
+    stem = source_path.name.rsplit(".", 1)[0]
+    return stem if stem.strip() else source_path.name
+
+
 def arrange_request(
     source_path: Path,
     extraction: ToolboxExtraction,
@@ -140,7 +150,7 @@ def arrange_request(
         else {
             "visual_coverage": slides.visual_coverage,
             "fold_figure_labels": slides.fold_figure_labels,
-            "file_stem": source_path.name.rsplit(".", 1)[0],
+            "file_stem": _deck_title(source_path),
             # Translated here, for this run's locale; the Toolbox only fills
             # in the numbers and the title.
             "texts": {

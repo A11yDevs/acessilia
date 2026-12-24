@@ -177,7 +177,17 @@ def test_the_request_carries_the_extraction_and_the_run_options(tmp_path):
     assert (presentation["visual_coverage"], presentation["fold_figure_labels"]) == (0.4, False)
     assert presentation["file_stem"] == "lecture.v2"
     assert "{number}" in presentation["texts"]["heading"]
+    assert "{number}" in presentation["texts"]["heading_with_title"]
     assert "{title}" in presentation["texts"]["heading_with_title"]
+
+
+@pytest.mark.parametrize("name", [".pdf", "  .pdf"])
+def test_a_file_named_only_by_its_extension_still_titles_the_deck(tmp_path, name):
+    request = arrange_request(
+        tmp_path / name, _extraction(tmp_path), refine_reading_order=True, slides=SLIDES
+    )
+
+    assert request["presentation"]["file_stem"] == name
 
 
 def test_an_unrouted_extraction_asks_for_no_routing(tmp_path):

@@ -8,14 +8,22 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 ## Não lançado
 
 - **Adicionado** `ToolboxStructureArrangeClient` para `document.structure.arrange@1` (#804), com a configuração `toolbox_structure_arrange_provider` (padrão `docstruct-arrange`), e `ToolboxError.capability`, que quem chama várias capacidades pode preencher para dizer qual falhou.
+- **Alterado** O provider padrão de `math.recognize@2` (`toolbox_math_recognize_v2_provider`) é `pp-formulanet` em vez de `rapid-latex-ocr` (#1068, D5). Ele exige uma Toolbox que vincule `pp-formulanet` à versão 2 (A11yDevs/acessilia-toolbox#339); uma anterior recusa a requisição. Quem define o provider não é afetado.
+- **Corrigido** O `read_normalization` aceita as versões que a Toolbox publica para
+  `document.text.normalize@1`: `docstruct-text` 1.1.1 com Docstruct 0.6.3 ou
+  0.6.4, além de 1.0.0 com 0.5.8. `SUPPORTED_RUNTIMES` lista os pares aceitos, e
+  qualquer outro continua recusado. `NormalizationProvenance.provider_version` é a
+  versão recebida, e um `model_versions.provider` diferente é recusado. `PROVIDER_VERSION` e `DOCSTRUCT_VERSION` mantêm seus valores e
+  agora nomeiam só a primeira combinação aceita.
 - **Corrigido** O `make_client` leva `toolbox_math_recognize_v2_provider` de
   `ToolboxClientConfig.providers` para o `ToolboxMathClient`, que ignorava a
   chave e sempre pedia o padrão. Uma configuração que já define um provider ali
   passa a chamá-lo: se ele não atende ao `math.recognize@2`, a chamada falha com
   o erro tipado da Toolbox e nenhum outro provider é tentado. Chave ausente ou
-  vazia mantém o padrão (`rapid-latex-ocr`), um `recognize_v2_provider`
+  vazia mantém o padrão (`pp-formulanet`), um `recognize_v2_provider`
   explícito continua vencendo e `toolbox_math_recognize_provider` escolhe só a
   versão 1.
+- **Adicionado** `ToolboxDurableClient.confirm_provider` e `toolbox.catalog.published_providers` (#1068): se o endpoint primário atende uma versão de uma capacidade com um provider, lido do catálogo. `/v1/providers` não informa a versão, então um snapshot não permite saber.
 - **Adicionado** `ToolboxDurableClient.submission_authority` (#1068): a autoridade do endpoint primário quando ele aceita submissões duráveis de uma capacidade, confirmada sem admitir nada, e `ToolboxAuthorityUnconfirmed` caso contrário.
 - **Adicionado** `ToolboxAudioClient` para `audio.synthesize@1` (#643): envia o texto, repassa a voz e o idioma e baixa o artefato MP3 verificado que a Toolbox armazena. A configuração `toolbox_audio_provider` tem padrão `edge-tts`, e `toolbox_audio_timeout_seconds` é o timeout próprio do cliente.
 - **Incompatível** `acessilia_sdk.operations.fusion.extract_dual_fused` é um alias descontinuado sobre `document.fusion.candidate@1` (#1136, D-F3-5): o argumento `policy` foi removido e o argumento nomeado `candidate` (`ToolboxFusionCandidateClient`) passou a ser obrigatório; uma chamada que passe `policy=` ou omita `candidate` levanta `TypeError`. O candidato roda sua estratégia `default`; quem precisa de uma `FusionPolicy` chama `extract_dual_payloads` e funde os dois payloads por conta própria. Emite `DeprecationWarning` ao ser aguardado e é removido quando nenhum chamador de primeira parte restar e pelo menos uma versão minor do SDK tiver sido publicada com a descontinuação, ou na próxima major do SDK, o que ocorrer primeiro.
@@ -55,6 +63,17 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
   mapeamento em dia com essa versão. Nenhum erro público novo, nenhuma mudança
   na semântica existente de `upload_too_large`, e a fixture de contrato do SDK
   agora fixa o par.
+- **Descontinuado** Os comandos `formula` e `judge` do `python -m acessilia_sdk`
+  (#639, #804). Eles serão removidos na próxima versão principal. Cada um
+  imprime na saída de erro uma linha, também mostrada na ajuda e quando os
+  argumentos são inválidos, com as capacidades a chamar pelos clientes Python no
+  lugar: `pdf.render@3`, `math.recognize@2`,
+  `math.convert` e `math.verbalize` para o `formula`; `pdf.render@2` e
+  `document.adjudicate.page` para o `judge`. O JSON na saída padrão e os códigos
+  de saída não mudam, e os dois ainda rodam a composição no SDK. Essa
+  composição sai depois que uma versão minor for lançada com este aviso e antes
+  do gate G04 da release 0.3.0 do Core, que pode vir antes da versão principal; "Comandos descontinuados", no README, descreve
+  os dois passos.
 - **Descontinuado** `acessilia_sdk.operations.formula`: `crop_formula_region`,
   `recognize_formula`, `convert_formula`, `verbalize_formula`, `speak_formula`
   e `formula_chain` emitem um `DeprecationWarning` quando aguardadas (`await`)
@@ -63,7 +82,7 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
   `verbalize` no lugar; nenhuma capacidade composta as substitui. O módulo não
   importa mais docstruct: seu tipo de caixa é estrutural e sua regra de origem
   é local, fixada contra a comparação do próprio docstruct por um teste. O
-  comando `formula` não mudou e não avisa. O alias é removido quando não restar
+  comando `formula` não emite esse aviso; a descontinuação dele está acima. O alias é removido quando não restar
   nenhum chamador do próprio projeto e pelo menos uma versão minor do SDK
   tiver sido lançada com a descontinuação, ou na próxima versão major do SDK,
   o que ocorrer primeiro; `FormulaCrop` e `Step` então passam a módulos
@@ -76,8 +95,8 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
   `judge_page` e `page_judgement` emitem um `DeprecationWarning` quando
   aguardadas (`await`) e, no mais, se comportam como antes. Chame
   `ToolboxPdfClient.render` e `ToolboxAdjudicateClient.judge_page` no lugar;
-  nenhuma capacidade composta as substitui. O comando `judge` não mudou e não
-  avisa. O alias é removido quando não restar nenhum chamador do próprio projeto
+  nenhuma capacidade composta as substitui. O comando `judge` não
+  emite esse aviso; a descontinuação dele está acima. O alias é removido quando não restar nenhum chamador do próprio projeto
   e pelo menos uma versão minor do SDK tiver sido lançada com a
   descontinuação, ou na próxima versão major do SDK, o que ocorrer primeiro. O
   README informa os consumidores conhecidos (#1136, D-F3-5).

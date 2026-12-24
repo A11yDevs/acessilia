@@ -42,7 +42,15 @@ from acessilia_core.manifest.models import (
     PageDescriptor,
     ProcessingManifest,
 )
-from acessilia_core.manifest.toolbox_fusion_candidate import FusionCandidateBindingError
+from acessilia_core.manifest.toolbox_fusion_candidate import (
+    FusionCandidateBindingError,
+    FusionCandidateError,
+    FusionCandidateStrategyUnsupportedError,
+)
+from acessilia_core.manifest.toolbox_fusion_candidate_records import (
+    TOOLBOX_PRODUCER,
+    storing_fusion_evidence,
+)
 from acessilia_core.pipeline.fusion_compare_answers import TableSelection
 from acessilia_core.pipeline.fusion_compare_evidence import decide, failure_result
 from acessilia_core.pipeline.fusion_compare_wire import (
@@ -84,7 +92,7 @@ from acessilia_core.pipeline.toolbox_fusion_compare import (
     compare_context,
     compare_operation,
 )
-from acessilia_core.ports import RunPorts
+from acessilia_core.ports import RemoteOperations, RunPorts
 from acessilia_core.run_identity import fusion_reuse_identity
 from acessilia_core.toolbox.toolbox_client import resume_config
 from acessilia_sdk.runtime import run_sync
@@ -95,6 +103,7 @@ from acessilia_sdk.toolbox import (
     ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
 )
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 
 #: Accepted Dr.DocBench table preference (TEDS): MinerU's table, unless Docling's
 #: has spans or is the only one.
@@ -395,7 +404,9 @@ def _run_extract_fused(
     secondary_provider: str,
     toolbox: ToolboxConfig,
     artifact_id: str | None = None,
-    policy=None,
+    operations: RemoteOperations | None = None,
+    target_id: str = "document",
+    data_dir: Path | None = None,
 ) -> dict:
     """Run ``extract_fused`` synchronously via ``acessilia_sdk.runtime.run_sync``.
 
@@ -411,9 +422,11 @@ def _run_extract_fused(
         extract_fused(
             source_path,
             artifact_id=artifact_id,
-            policy=policy,
             secondary_provider=secondary_provider,
             toolbox=toolbox,
+            operations=operations,
+            target_id=target_id,
+            data_dir=data_dir,
         )
     )
 
@@ -425,9 +438,9 @@ def _reusable_fusion_payload_source(
 
     Reused only when the record's identity is the run's
     (:func:`~acessilia_core.run_identity.fusion_reuse_identity`: fusion options,
-    deployment, providers, strategy version) and, for a local producer, the
-    policy matches (#544). A Toolbox-candidate record is verified against its
-    retained digest and request instead; its contract strategy is opaque.
+    deployment, providers, strategy version, #544) and it holds a Toolbox
+    candidate, which is verified against its retained digest and request. A
+    record the Core's former local fusion wrote is never reused (#804).
     """
     record = reusable_fusion_record(manifest)
     if record is None:
@@ -441,23 +454,9 @@ def _reusable_fusion_payload_source(
                 "The reusable fusion record does not belong to this run"
             )
         return None
-    if record.get("producer") == "toolbox-fusion-candidate" or record.get("candidate"):
+    if record.get("producer") == TOOLBOX_PRODUCER or record.get("candidate"):
         return verified_candidate_source(manifest, record)
-    from dataclasses import asdict
-
-    from docstruct.policy import FusionPolicy
-
-    expected_policy = manifest.extractor.configuration.get("fusion_policy")
-    if expected_policy is None:
-        expected_policy = asdict(FusionPolicy())
-    if record.get("policy") != expected_policy:
-        return None
-    payload = record["payload"]
-    return (
-        FusionPayloadSource(payload=payload, producer="core-local")
-        if isinstance(payload, dict)
-        else None
-    )
+    return None
 
 
 def _reusable_fusion_payload(
@@ -475,8 +474,10 @@ def _obtain_fusion_payload(
     source_path: Path,
     artifact_id: str | None,
     toolbox: ToolboxConfig,
+    operations: RemoteOperations | None = None,
+    obligation_id: str = "document",
 ) -> FusionPayloadSource:
-    """The reusable fusion record, or a new dual extraction with ``toolbox``.
+    """The retained candidate, or a new dual extraction the Toolbox fuses.
 
     ``toolbox`` is the run's effective config (already elevated by
     :func:`~acessilia_core.toolbox.toolbox_client.resume_config`), so a resumed
@@ -485,27 +486,24 @@ def _obtain_fusion_payload(
     source = _reusable_fusion_payload_source(manifest, config)
     if source is not None:
         return source
-    from docstruct.policy import FusionPolicy
-
-    policy_config = manifest.extractor.configuration.get("fusion_policy")
-    policy = FusionPolicy.from_dict(policy_config) if policy_config else None
-    secondary = config.fusion.secondary_provider
-    if policy is None:
-        payload = _run_extract_fused(
+    if manifest.extractor.configuration.get("fusion_policy"):
+        raise FusionCandidateStrategyUnsupportedError(
+            "The manifest records a custom fusion policy, and the Toolbox fuses "
+            "only with its default strategy"
+        )
+    payload = dict(
+        _run_extract_fused(
             source_path,
             artifact_id=artifact_id,
-            secondary_provider=secondary,
+            secondary_provider=config.fusion.secondary_provider,
             toolbox=toolbox,
+            operations=operations,
+            target_id=obligation_id,
+            data_dir=config.paths.data_dir,
         )
-    else:
-        payload = _run_extract_fused(
-            source_path,
-            artifact_id=artifact_id,
-            policy=policy,
-            secondary_provider=secondary,
-            toolbox=toolbox,
-        )
-    return FusionPayloadSource(payload=payload, producer="core-local")
+    )
+    candidate = payload.pop("fusion_candidate", None)
+    return FusionPayloadSource(payload=payload, candidate=candidate)
 
 
 def _replace_manifest_with_fused_elements(
@@ -568,19 +566,19 @@ def _handle_dual_provider_fusion_method(
     Reuses ``acessilia_core.pipeline.fusion.extract_fused`` (phase 4) to produce the
     fused payload, writes the JSON to ``data_dir/artifacts/fusion/`` and returns
     it in ``MethodResult.artifacts``, leaving the ``ExecutorAgent`` to fold it
-    into the manifest and record the provenance on the attempt. Not admissible
-    in single mode (FUSION_MODE=single).
+    into the manifest. Not admissible in single mode (FUSION_MODE=single).
 
     Reuses the initial fusion when the hash, document and configuration match.
-    With no retained Toolbox candidate, missing, corrupt or incompatible
-    evidence triggers a new dual extraction. Once a Toolbox
+    With no retained Toolbox candidate, both providers extract again and the
+    Toolbox fuses them, as one journaled operation per request. Once a
     ``fusion-candidate@1`` record exists for this run instead, a missing,
     corrupt, stale or mismatched candidate raises the contract's typed
-    ``FusionCandidateBindingError`` rather than quietly becoming a fresh local
+    ``FusionCandidateBindingError`` rather than quietly becoming a fresh
     extraction (#804 F1b, MG-07).
 
-    ``ToolboxOperationCancelled``, ``ToolboxProviderOutputInvalid`` and
-    ``FusionCandidateBindingError`` all propagate uncaught below: each is the
+    ``ToolboxRecoveryRequired`` suspends the job: automatic recovery admits no
+    new call, and evidence that cannot be written is not adopted. ``ToolboxOperationCancelled``, ``ToolboxProviderOutputInvalid``
+    and ``FusionCandidateError`` propagate uncaught below: each is the
     input's own evidence failing on its own terms (cancellation, a provider's
     output failing its own published schema, a retained candidate failing its
     own contract's invariants), not a quality gap the executor's
@@ -604,12 +602,14 @@ def _handle_dual_provider_fusion_method(
             source_path=source_path,
             artifact_id=artifact_id,
             toolbox=resume_config(config.toolbox, ports.operations),
+            operations=ports.operations,
+            obligation_id=obligation_id,
         )
     # Authority refusals must reach the executor without alternative-method recovery.
     except (
         ToolboxAuthorityMismatch, ToolboxAuthoritySubstituted,
         ToolboxAuthorityUnconfirmed, ToolboxOperationCancelled,
-        ToolboxProviderOutputInvalid, FusionCandidateBindingError,
+        ToolboxProviderOutputInvalid, ToolboxRecoveryRequired, FusionCandidateError,
     ):
         raise
     except Exception as exc:  # noqa: BLE001
@@ -630,27 +630,20 @@ def _handle_dual_provider_fusion_method(
     except (TypeError, ValueError) as exc:
         return MethodResult(success=False, validated=False, message=str(exc))
 
-    artifact = _persist_fusion_payload(
-        manifest,
-        payload,
-        obligation_id,
-        kind="fusion-payload",
-        data_dir=config.paths.data_dir,
-    )
-    _replace_manifest_with_fused_elements(manifest, elements)
-    artifacts = [artifact]
-    if source.producer == "toolbox-fusion-candidate":
-        # Distinct adoption evidence: the candidate identity is above, the
-        # adoption records which obligation consumed which verified candidate.
-        artifacts.append(
-            persist_fusion_adoption(
-                manifest,
-                source,
-                obligation_id,
-                payload_artifact=artifact,
-                data_dir=config.paths.data_dir,
-            )
+    # Every record is written before the manifest changes, so a failed write
+    # suspends the run without an adoption nobody could verify (#1254).
+    data_dir = config.paths.data_dir
+    with storing_fusion_evidence():
+        artifact = _persist_fusion_payload(
+            manifest, payload, obligation_id, kind="fusion-payload", data_dir=data_dir
         )
+        artifacts = [artifact]
+        if source.candidate is not None:
+            # Distinct adoption evidence: which obligation consumed which candidate.
+            artifacts.append(persist_fusion_adoption(
+                manifest, source, obligation_id, payload_artifact=artifact, data_dir=data_dir
+            ))
+    _replace_manifest_with_fused_elements(manifest, elements)
     return MethodResult(
         success=True,
         validated=True,

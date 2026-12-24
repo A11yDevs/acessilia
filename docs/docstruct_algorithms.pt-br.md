@@ -37,8 +37,9 @@ combina em uma única sequência de blocos de maior qualidade.
 
 ### 1.2 Pipeline (`libs/core/src/acessilia_core/pipeline/fusion.py`)
 
-`extract_fused()` orquestra os dois providers e chama o puro
-`docstruct.fusion.merge_blocks()`:
+`extract_fused()` orquestra os dois providers e pede a fusão ao
+`document.fusion.candidate@1` da Toolbox (#804), que executa o puro
+`docstruct.fusion.merge_blocks()`. Os passos 3 a 6 acontecem na Toolbox:
 
 1. Extrai com o provider **primário** (por padrão `docling`).
 2. Extrai com o provider **secundário** (por padrão `mineru`), em paralelo.
@@ -330,7 +331,7 @@ _handle_dual_provider_fusion_method (libs/core/src/acessilia_core/pipeline/handl
 acessilia_core.pipeline.fusion.extract_fused
    │  extrai com docling + mineru (em paralelo)
    ▼
-docstruct.fusion.merge_blocks (Tree Differ)
+Toolbox document.fusion.candidate@1: docstruct.fusion.merge_blocks (Tree Differ)
    │  devolve blocos markdown fundidos
    ▼
 o handler persiste o payload em data_dir/artifacts/fusion/<obligation_id>.json
