@@ -650,6 +650,7 @@ async def mark_inline_math(
                 slot,
                 capability=CAPABILITY,
                 request_fingerprint=fingerprint,
+                verify_authority=toolbox.verify_authority,
                 fallback_task_id=str(manifest.source.document_id),
             ) as identifier:
                 envelope = await client.mark_inline_math(
