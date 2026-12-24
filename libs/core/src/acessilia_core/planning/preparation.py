@@ -18,6 +18,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
 
+from acessilia_core.config import EXTRACTION_PROVIDERS
+
 
 @dataclass(frozen=True)
 class RequestRule:
@@ -54,13 +56,15 @@ class RequestRule:
 
 _VERSION_1 = RequestRule()
 
-#: The extraction takes the source and nothing else. A provider's own options can
-#: ask it to recognize content (Docling's ``do_formula_enrichment``, ``pipeline``
-#: and ``vlm_engine``), so ``parameters`` and every other field are refused. This
+#: The extraction takes the source and nothing else, from a provider that obtains
+#: the content instead of recognizing it. A provider's own options can ask it to
+#: recognize content (Docling's ``do_formula_enrichment``, ``pipeline`` and
+#: ``vlm_engine``), so ``parameters`` and every other field are refused. This
 #: covers what the Core sends. The options the Toolbox's own configuration gives
 #: a provider are not in the request, and no rule here can see them.
 _PLAIN_EXTRACTION = RequestRule(
-    only=frozenset({"artifact_id", "language", "provider", "version", "no_cache"})
+    requires={"provider": EXTRACTION_PROVIDERS},
+    only=frozenset({"artifact_id", "language", "provider", "version", "no_cache"}),
 )
 
 #: The repairs a run may ask to detect. The dry run uses the engine that repairs:

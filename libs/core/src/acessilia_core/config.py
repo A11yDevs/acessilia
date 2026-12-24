@@ -27,6 +27,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
+#: The providers a run may extract the document with, primary or secondary. The
+#: extraction comes before the first plan, when content may be obtained but not
+#: recognized (constitution, section 4.7), and these two obtain it; their OCR of
+#: a scanned page gives the original text. A provider that transcribes the page
+#: with a model (``nougat``, ``teleocr``, ``mineru-hyb``) needs a plan. Adding one
+#: is an architecture decision (``planning.preparation``).
+EXTRACTION_PROVIDERS: tuple[str, ...] = ("docling", "mineru")
+
 
 @dataclass(frozen=True)
 class ToolboxConfig:

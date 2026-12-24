@@ -2,6 +2,22 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.71 — a primeira extração só aceita docling e mineru (#1262)
+
+- **Quebra** `config.EXTRACTION_PROVIDERS` lista os provedores com que uma
+  execução pode extrair antes do primeiro plano: `docling` e `mineru`. A lista
+  fechada de `planning.preparation` recusa `document.structure.extract` com
+  qualquer outro provedor, ou sem nenhum.
+- **Quebra** o serviço não inicia com outro provedor em `TOOLBOX_PROVIDER` ou
+  `FUSION_SECONDARY_PROVIDER`, seja qual for o `FUSION_MODE`. Uma instalação que
+  usa `nougat`, `teleocr` ou `mineru-hyb` precisa trocá-lo. Um valor vazio
+  continua significando o padrão.
+- A opção `FUSION_HYBRID_PROVIDER` do serviço, que não escolhia nada, foi
+  removida; uma variável que ficou no `.env` é ignorada. Ela fazia parte da chave
+  do cache de processamento: os resultados guardados antes da atualização, que
+  valem por uma hora, não são reaproveitados. Os checkpoints de jobs em andamento
+  continuam válidos.
+
 ## 0.3.70 — o documento entregue não descreve mais a máquina que o gerou (#804)
 
 - **Quebra** `source.path`, o caminho absoluto da cópia de trabalho do serviço,

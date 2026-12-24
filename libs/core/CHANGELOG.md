@@ -2,6 +2,21 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.71 — the first extraction accepts only docling and mineru (#1262)
+
+- **Breaking** `config.EXTRACTION_PROVIDERS` lists the providers a run may
+  extract with before its first plan: `docling` and `mineru`. The closed list of
+  `planning.preparation` refuses `document.structure.extract` with any other
+  provider, or with none.
+- **Breaking** the service does not start with another provider in
+  `TOOLBOX_PROVIDER` or `FUSION_SECONDARY_PROVIDER`, whatever `FUSION_MODE` is. A
+  deployment that uses `nougat`, `teleocr` or `mineru-hyb` has to change it. An
+  empty value still means the default.
+- The service option `FUSION_HYBRID_PROVIDER`, which chose nothing, was removed;
+  a variable left in `.env` is ignored. It was part of the processing cache's
+  key, so the results cached before the update, valid for one hour, are not
+  reused. The checkpoints of running jobs stay valid.
+
 ## 0.3.70 — the delivered document no longer tells about the machine that made it (#804)
 
 - **Breaking** `source.path`, the absolute path of the service's working copy,

@@ -177,8 +177,10 @@ copy that pattern into new code; a local or offline executor needs its own ADR.
 ## 3. Scenario A — New provider for an existing capability
 
 When the Toolbox exposes a **new provider** for a capability the core already consumes
-(e.g. a new `document.structure.extract` service), **no core code change is needed**.
-Just:
+(e.g. a new `math.recognize` service), **no core code change is needed**, except for
+`document.structure.extract`: the extraction runs before the first plan, so the core
+accepts only `docling` and `mineru` there, and another provider is an architecture
+decision (`EXTRACTION_PROVIDERS` in `acessilia_core/config.py`). Just:
 
 1. **Register the provider in the Toolbox** (external repo): add the service to the
    Toolbox `providers-config.yaml`, mapping the provider name to the service endpoint
@@ -585,7 +587,7 @@ Defined in `backend/config/settings.py` and documented in `.env.example`:
 |---|---|---|
 | `TOOLBOX_BASE_URL` | `http://localhost:8002` | Service base URL; in production, the load balancer in front of the replicas (ADR-0006) |
 | `TOOLBOX_BASE_URLS` | *(empty)* | Comma-separated URLs of independent Toolbox deployments, tried in order by the capability clients; the availability gate reads the first one's catalogue; empty means `TOOLBOX_BASE_URL` only |
-| `TOOLBOX_PROVIDER` | `docling` | Primary extraction provider |
+| `TOOLBOX_PROVIDER` | `docling` | Primary extraction provider: `docling` or `mineru`. The service does not start with another one |
 | `TOOLBOX_API_KEY` | *(empty)* | Key for `Authorization: Bearer` |
 | `TOOLBOX_AVAILABILITY_GATE` | `enforce` | Availability gate: `enforce` or `off`; the removed `observe` falls back to `enforce` (section 4.3) |
 | `TOOLBOX_CATALOG_REFRESH_SECONDS` | `60` | How long a catalogue snapshot is reused |
@@ -620,12 +622,11 @@ Defined in `backend/config/settings.py` and documented in `.env.example`:
 | `TOOLBOX_DOCX_ENABLED` | `true` | Render DOCX on the Toolbox (pinned Pandoc) or skip it. There is no local fallback: when `false`, the worker skips the format without an error; a Toolbox failure is reported as an optional export error |
 | `TOOLBOX_DOCX_TIMEOUT_SECONDS` | `300` | How long to wait for the Toolbox render before the export is reported as an optional error |
 | `FUSION_MODE` | `single` | `single` (one provider) or `dual` (two providers + fusion) |
-| `FUSION_SECONDARY_PROVIDER` | `mineru` | Secondary provider for `FUSION_MODE=dual` |
+| `FUSION_SECONDARY_PROVIDER` | `mineru` | Secondary provider for `FUSION_MODE=dual`: `docling` or `mineru`, checked at startup in either mode |
 | `TOOLBOX_PAGE_OCR_PROVIDER` | `qwen3-vl-8b` | Whole-page VLM transcription (`document.ocr.page`) |
 | `TOOLBOX_ADJUDICATE_PROVIDER` | `qwen3-vl-8b` | Pairwise judge / region transcription (`document.adjudicate.*`) |
 | `TOOLBOX_TABLE_PROVIDER` | `qwen3-vl-8b` | Table re-generation for the table specialist (`table.recognize`) |
 | `TOOLBOX_ORIENTATION_PROVIDER` | `rapidocr-orient` | Rotation detection (`image.page.orient`) |
-| `FUSION_HYBRID_PROVIDER` | `mineru-hyb` | MinerU hybrid-VLM provider id (the B source of the best submission within the paper's method) |
 | `FUSION_JUDGE_MAX_PAGES` | `5` | Pages per document the VLM judge may check in `FUSION_MODE=dual`: only the ones the deterministic router cannot settle (both providers found a table or a formula) and that diverge, least similar first. The verdict is recorded, not applied; a disagreement is a technical warning. `0` turns the judge off |
 | `FUSION_APPLY_PAGE_ROUTES` | `true` | In `FUSION_MODE=dual`, take the secondary provider's page where the deterministic router prefers it (tables, formulas, a nearly empty primary page); running text stays with `TOOLBOX_PROVIDER`. `false` keeps every page from the primary provider |
 | `FUSION_CANDIDATE_TOOLBOX_ENABLED` | `false` | **Deprecated, without effect** (#804); it will be removed in a later version. With `FUSION_MODE=dual` the Toolbox's `document.fusion.candidate@1` always makes the fusion, and the Core has no local one: a Toolbox without the capability, a failure or an answer outside the contract ends the job with a typed error. The contract accepts requests up to 8 MiB, with 20,000 elements and 2,000 pages per provider. Setting it to `false` logs a warning at startup. A dual-provider job that an earlier version fused locally runs its extraction again when resumed; an automatic restart suspends it instead, since it admits no new call |
@@ -732,8 +733,16 @@ config that mirrors them is `scripts/bench/slurm/providers-config-vlm.yaml`.
 `document.structure.extract` / `document.layout.analyze` / `document.ocr`
 provider. It is the B source of the best submission within the paper's method
 (`differ-v15-hyb`, EvalAI 70.37): the real test gain came from reading order
-(+16.4) with this source, not from TEDS. Adopt it explicitly with
-`FUSION_SECONDARY_PROVIDER=mineru-hyb`; the dual-fusion default stays `mineru`.
+(+16.4) with this source, not from TEDS.
+
+The service no longer accepts it, as primary or as secondary
+([#1262](https://github.com/A11yDevs/acessilia/issues/1262)): it transcribes the
+page with a vision model, and recognizing content takes a plan. A new benchmark
+run through the service with `mineru-hyb` needs an earlier version. The tag
+[`drbench-2026-snapshot`](https://github.com/A11yDevs/acessilia/tree/drbench-2026-snapshot)
+has the code and the provider configuration of the published result; what was not
+pinned at the time, such as the model weights, is listed in
+[scripts/drbench/VERSIONS.md](../scripts/drbench/VERSIONS.md).
 
 ## Cancelling a job during remote extraction
 

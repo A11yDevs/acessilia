@@ -76,10 +76,16 @@ whole pipeline up to that point to check it:
 | Capability | Allowed requests |
 | --- | --- |
 | `media.inspect`, `document.fusion.candidate`, `document.structure.arrange` | any of version 1 |
-| `document.structure.extract` | only the source, language, provider, version and cache option; no provider parameters, which could ask for recognition |
+| `document.structure.extract` | only the source, language, provider, version and cache option; `docling` or `mineru` as the provider; no provider parameters, which could ask for recognition |
 | `document.structure.repair` | `dry_run: true`, for `chunk_verse`, `extract_line_numbers`, `join_tail` and `xycut_order` |
 | `document.text.repair_unicode` | `mode: detect` |
 | `document.visual.context` | `operation: analyze_ownership` |
+
+`nougat`, `teleocr` and `mineru-hyb` transcribe the page with a model, so they
+need a plan. The service applies the same list (`EXTRACTION_PROVIDERS`) to
+`TOOLBOX_PROVIDER` and `FUSION_SECONDARY_PROVIDER` and does not start with another
+provider. The OCR of a scanned page by `docling` or `mineru` is allowed: without
+it there is no original text.
 
 Every request must name version 1 of its contract. Another version, a new
 operation, or a value of another type (`dry_run: 1`) is refused until the list is
