@@ -22,6 +22,9 @@ Do not turn it on in production.
   the job is refused in the same way.
 - `PDDL_PLANNING_PROFILE=obligations@2.4`. The service does not start with the
   option and another profile.
+- `PDDL_EXECUTE_DRY_RUN=false`. The default is `true`, which only simulates the plan:
+  the job would end as done with no formula recognized. The service does not start
+  with the option and a dry run.
 
 ## When the option counts
 
@@ -33,6 +36,8 @@ It is read once, when the job is created. The job's record then keeps its mode.
   the option off. Resumed under another profile, it suspends before the pipeline
   starts (`commitment_planning_profile`), because that profile writes LaTeX without
   a commitment.
+- It also needs `PDDL_EXECUTE_DRY_RUN=false` until it ends. Resumed under a dry run,
+  it suspends before the pipeline starts (`commitment_dry_run`) and writes nothing.
 - A pilot job that cannot go on fails or suspends, with a reason. It never moves
   to the ordinary path.
 

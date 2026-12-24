@@ -878,6 +878,11 @@ class Settings:
     def _validate_pilot(self) -> None:
         if self.logical_commitment_pilot and self.pddl_planning_profile != "obligations@2.4":
             raise ValueError("LOGICAL_COMMITMENT_PILOT requires PDDL_PLANNING_PROFILE=obligations@2.4")
+        if self.logical_commitment_pilot and self.pddl_execute_dry_run:
+            raise ValueError(
+                "LOGICAL_COMMITMENT_PILOT requires PDDL_EXECUTE_DRY_RUN=false: "
+                "a dry run only simulates the plan, so no formula would be recognized"
+            )
 
     def validate_queue_concurrency(self) -> None:
         """Refuse multi-job queue execution without the explicit opt-in.

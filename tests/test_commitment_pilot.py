@@ -74,9 +74,31 @@ def test_the_option_is_off_by_default(monkeypatch):
 
 def test_the_option_refuses_another_planning_profile(monkeypatch):
     monkeypatch.setenv("LOGICAL_COMMITMENT_PILOT", "true")
+    monkeypatch.setenv("PDDL_EXECUTE_DRY_RUN", "false")
     monkeypatch.setenv("PDDL_PLANNING_PROFILE", "causal@1")
-    with pytest.raises(ValueError, match="LOGICAL_COMMITMENT_PILOT"):
+    with pytest.raises(ValueError, match="PDDL_PLANNING_PROFILE"):
         Settings()
+
+
+@pytest.mark.parametrize("dry_run", ["true", None])
+def test_the_option_refuses_a_dry_run_even_by_default(monkeypatch, dry_run):
+    monkeypatch.setenv("LOGICAL_COMMITMENT_PILOT", "true")
+    monkeypatch.setenv("PDDL_PLANNING_PROFILE", PROFILE)
+    monkeypatch.delenv("PMV_EXECUTE_DRY_RUN", raising=False)
+    if dry_run is None:
+        monkeypatch.delenv("PDDL_EXECUTE_DRY_RUN", raising=False)
+    else:
+        monkeypatch.setenv("PDDL_EXECUTE_DRY_RUN", dry_run)
+    with pytest.raises(ValueError, match="PDDL_EXECUTE_DRY_RUN=false"):
+        Settings()
+    monkeypatch.setenv("PDDL_EXECUTE_DRY_RUN", "false")
+    assert Settings().logical_commitment_pilot is True
+
+
+def test_a_dry_run_without_the_option_still_starts(monkeypatch):
+    monkeypatch.delenv("LOGICAL_COMMITMENT_PILOT", raising=False)
+    monkeypatch.setenv("PDDL_EXECUTE_DRY_RUN", "true")
+    assert Settings().pddl_execute_dry_run is True
 
 
 def test_each_new_job_gets_an_opaque_scope_of_its_own(monkeypatch):
@@ -139,7 +161,7 @@ async def test_the_worker_hands_the_recorded_scope_to_the_run(monkeypatch, sourc
 async def test_a_job_outside_the_pilot_makes_no_call_and_no_table(toolbox, monkeypatch, source, resumed):
     monkeypatch.setattr(settings, "logical_commitment_pilot", True)  # turned on later
     assert await commitment_pilot.enroll_job(
-        TASK, None, source, core_config().toolbox, planning_profile="causal@1", resumed=resumed) is None
+        TASK, None, source, core_config().toolbox, planning_profile="causal@1", dry_run=True, resumed=resumed) is None
     ports = service_run_ports(TASK, pilot=None)
     assert ports.logical_commitments is None and ports.identified_recognitions is None
     journal.reserve(TASK, "primary")
@@ -150,7 +172,7 @@ async def test_a_job_outside_the_pilot_makes_no_call_and_no_table(toolbox, monke
 # -- one execution of the service --------------------------------------------
 
 
-async def process(monkeypatch, source, *, scope, resumed=False, failure=None, profile=PROFILE):
+async def process(monkeypatch, source, *, scope, resumed=False, failure=None, profile=PROFILE, dry_run=False):
     """Run ``service.process`` with a stand-in pipeline; what it saw."""
     from backend import service
 
@@ -169,7 +191,8 @@ async def process(monkeypatch, source, *, scope, resumed=False, failure=None, pr
     async def set_cache(*_args):
         seen.cache.append("write")
 
-    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=execute, planning_profile=profile))
+    monkeypatch.setattr(service, "agente", SimpleNamespace(
+        execute=execute, planning_profile=profile, execute_dry_run=dry_run))
     monkeypatch.setattr(service, "get_cached", get_cached)
     monkeypatch.setattr(service, "set_cache", set_cache)
     monkeypatch.setattr(service, "_salvar_json_canonico", lambda *_args: None)
@@ -191,8 +214,9 @@ async def test_a_pilot_job_is_enrolled_and_never_uses_the_document_cache(toolbox
 
 
 @pytest.mark.asyncio
-async def test_an_ordinary_job_uses_the_cache_and_has_no_lineage(toolbox, monkeypatch, source):
-    seen = await process(monkeypatch, source, scope=None)
+@pytest.mark.parametrize("dry_run", [False, True])
+async def test_an_ordinary_job_uses_the_cache_and_has_no_lineage(toolbox, monkeypatch, source, dry_run):
+    seen = await process(monkeypatch, source, scope=None, dry_run=dry_run)
     assert seen.cache == ["read", "write"] and seen.ports.logical_commitments is None
     assert logical_tables() == []
 
@@ -207,8 +231,13 @@ async def test_a_pilot_job_that_stopped_keeps_its_journal(toolbox, monkeypatch, 
 
 
 @pytest.mark.asyncio
-async def test_a_job_resumed_under_another_profile_never_reaches_the_pipeline(toolbox, monkeypatch, source):
-    """The option is off by then, so only the job itself can ask for its profile."""
+@pytest.mark.parametrize(("profile", "dry_run", "reason"), [
+    ("causal@1", False, "commitment_planning_profile"), (PROFILE, True, "commitment_dry_run"),
+])
+async def test_a_job_resumed_under_another_configuration_never_reaches_the_pipeline(
+    toolbox, monkeypatch, source, profile, dry_run, reason
+):
+    """The option is off by then, so only the job itself can ask for its configuration."""
     from backend import service
     from backend.api.worker import JobExecutor
 
@@ -219,11 +248,12 @@ async def test_a_job_resumed_under_another_profile_never_reaches_the_pipeline(to
     kept = SqliteLogicalCommitments().lineage(TASK)
 
     async def never(*_args, **_kwargs):
-        pytest.fail("a pilot job reached a pipeline of another profile")
+        pytest.fail("a pilot job reached a pipeline it cannot run")
 
     monkeypatch.setattr(settings, "logical_commitment_pilot", False)
-    monkeypatch.setattr(settings, "pddl_planning_profile", "causal@1")
-    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=never, planning_profile="causal@1"))
+    monkeypatch.setattr(settings, "pddl_planning_profile", profile)
+    monkeypatch.setattr(service, "agente", SimpleNamespace(
+        execute=never, planning_profile=profile, execute_dry_run=dry_run))
     suspended = []
 
     async def suspend(_self, _task_id, _attempt_id, _outcome, error):
@@ -231,7 +261,7 @@ async def test_a_job_resumed_under_another_profile_never_reaches_the_pipeline(to
 
     monkeypatch.setattr(JobExecutor, "_suspend_recovery", suspend)
     assert await JobExecutor().run(_job_from_record({"request": record})) == "interrupted"
-    assert suspended == ["commitment_planning_profile"] and toolbox.submissions == []
+    assert suspended == [reason] and toolbox.submissions == []
     assert [entry.slot for entry in journal.list_task_entries(TASK)] == ["primary"]
 
     seen = await process(monkeypatch, source, scope=job.commitment_scope, resumed=True)
@@ -274,7 +304,7 @@ def enrolled(toolbox, source):
     import asyncio
 
     config = core_config(toolbox={"base_url": URL, "base_urls": "", "retries": 0})
-    asyncio.run(commitment_pilot.enroll_job(TASK, "scope-1", source, config.toolbox, planning_profile=PROFILE, resumed=False))
+    asyncio.run(commitment_pilot.enroll_job(TASK, "scope-1", source, config.toolbox, planning_profile=PROFILE, dry_run=False, resumed=False))
     return config
 
 

@@ -22,6 +22,9 @@ Não ligue em produção.
   job é recusado do mesmo modo.
 - `PDDL_PLANNING_PROFILE=obligations@2.4`. O serviço não inicia com a opção e
   outro perfil.
+- `PDDL_EXECUTE_DRY_RUN=false`. O padrão é `true`, que apenas simula o plano: o job
+  terminaria como concluído sem reconhecer nenhuma fórmula. O serviço não inicia com
+  a opção e a simulação ligadas.
 
 ## Quando a opção vale
 
@@ -33,6 +36,9 @@ Ela é lida uma vez, na criação do job. Depois, o registro do job guarda o mod
   mesmo com a opção desligada. Se for retomado com outro perfil, ele é suspenso antes
   de o pipeline começar (`commitment_planning_profile`), porque esse perfil grava
   LaTeX sem compromisso.
+- Ele também precisa de `PDDL_EXECUTE_DRY_RUN=false` até terminar. Se for retomado em
+  simulação, ele é suspenso antes de o pipeline começar (`commitment_dry_run`) e não
+  grava nada.
 - Um job do piloto que não pode seguir falha ou é suspenso, com o motivo. Ele
   nunca passa para o caminho comum.
 

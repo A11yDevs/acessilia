@@ -108,7 +108,7 @@ class Job:
 
     def enroll(self, *, resumed: bool = False, scope: str | None = SCOPE) -> PilotPorts | None:
         return asyncio.run(enroll_job(TASK, scope, self.source, self.config.toolbox,
-                                      planning_profile="obligations@2.4", resumed=resumed))
+                                      planning_profile="obligations@2.4", dry_run=False, resumed=resumed))
 
     def pilot(self, *, failpoint=None, cancelled=lambda: False) -> PilotPorts:
         """The ports of a job already enrolled."""
