@@ -122,7 +122,7 @@ def _recognition(*latex: str, outcome: str = "recognized") -> httpx.Response:
                 "provenance": {
                     "capability": "math.recognize",
                     "capability_version": 2,
-                    "provider": "rapid-latex-ocr",
+                    "provider": "pp-formulanet",
                     "provider_version": "0.1",
                     "docstruct_version": "0.6.2",
                     "cache_hit": False,
@@ -214,7 +214,7 @@ def _expected_requests(
     artifact_id: str | None = None,
     dpi: int = 200,
     language: str = "pt-BR",
-    recognize_provider: str = "rapid-latex-ocr",
+    recognize_provider: str = "pp-formulanet",
     no_cache: bool = False,
 ) -> list[tuple[str, str, dict[str, str]]]:
     clip = clip or {
@@ -278,14 +278,14 @@ def _expected_requests(
             {
                 "dpi": 300,
                 "language": "en",
-                "recognize_provider": "pp-formulanet",
+                "recognize_provider": "rapid-latex-ocr",
                 "transform_provider": "math-speech",
                 "use_remote_cache": False,
             },
             {
                 "dpi": 300,
                 "language": "en",
-                "recognize_provider": "pp-formulanet",
+                "recognize_provider": "rapid-latex-ocr",
                 "no_cache": True,
             },
         ),
@@ -304,7 +304,7 @@ def test_a_formula_s_requests_and_result(tmp_path, options, expected) -> None:
     assert (chain.speech.mathml, chain.speech.verbalization) == ("<math/>", "x squared")
     assert [(step.capability, step.provider) for step in chain.steps] == [
         ("pdf.render", "pymupdf-pdf"),
-        ("math.recognize", expected.get("recognize_provider", "rapid-latex-ocr")),
+        ("math.recognize", expected.get("recognize_provider", "pp-formulanet")),
         ("math.convert", "math-speech"),
         ("math.verbalize", "math-speech"),
     ]
@@ -352,12 +352,12 @@ def test_a_provider_without_version_2_fails_without_a_substitute(tmp_path) -> No
     refusal = _failure(502, "provider_execution_failed")
 
     requests, raised = _chain(
-        tmp_path, _answers(math_recognize=refusal), recognize_provider="pp-formulanet"
+        tmp_path, _answers(math_recognize=refusal), recognize_provider="rapid-latex-ocr"
     )
 
     assert isinstance(raised, ToolboxError)
     (form,) = _recognition_forms(requests)
-    assert (form["provider"], form["version"]) == (["pp-formulanet"], ["2"])
+    assert (form["provider"], form["version"]) == (["rapid-latex-ocr"], ["2"])
 
 
 @pytest.mark.parametrize(
@@ -490,7 +490,7 @@ def test_a_crop_without_an_artifact_is_uploaded(tmp_path) -> None:
     uploaded: list[bytes] = []
 
     class Math:
-        recognize_v2_provider = "rapid-latex-ocr"
+        recognize_v2_provider = "pp-formulanet"
 
         async def recognize_v2_result(self, *, file_path, use_remote_cache):
             uploaded.append(file_path.read_bytes())
