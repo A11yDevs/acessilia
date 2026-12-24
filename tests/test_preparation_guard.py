@@ -149,6 +149,7 @@ def test_the_list_is_closed():
 
 
 EXTRACT, REPAIR = "document.structure.extract", "document.structure.repair"
+ARRANGE = "document.structure.arrange"
 VISUAL, UNICODE = "document.visual.context", "document.text.repair_unicode"
 
 
@@ -438,8 +439,11 @@ def test_a_job_journals_its_preparation_and_stays_inside_the_list(runs, job):
     assert _states(job) == dict.fromkeys((EXTRACT, "document.structure.arrange", VISUAL), "finished")
 
 
-@pytest.mark.parametrize("capability", [EXTRACT, "document.structure.arrange", VISUAL])
-def test_a_recovery_of_the_preparation_executes_nothing(job, capability):
+@pytest.mark.parametrize(
+    ("capability", "reaches_plan"),
+    [(EXTRACT, False), (ARRANGE, False), (VISUAL, True)],
+)
+def test_a_recovery_of_the_preparation_executes_nothing(job, capability, reaches_plan):
     """The run dies without an answer; the recovery only reads what was retained."""
     job.dies_at = capability
     interrupted = _run("text-and-picture", job=job)
@@ -449,9 +453,10 @@ def test_a_recovery_of_the_preparation_executes_nothing(job, capability):
 
     recovered = _run("text-and-picture", job=job)
 
-    # What it cannot read it does not ask for: it suspends.
-    assert isinstance(recovered.stopped, ToolboxRecoveryRequired)
-    assert not recovered.reached_plan
+    # What it cannot read it does not ask for: it suspends. The visual context is
+    # the last call, so a recovery that reads its answer has all it needs.
+    assert recovered.reached_plan is reaches_plan
+    assert isinstance(recovered.stopped, ToolboxRecoveryRequired) is not reaches_plan
     assert recovered.executed == []
     _assert_inside_the_list(recovered)
 
