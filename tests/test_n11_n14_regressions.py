@@ -11,6 +11,7 @@ from backend.api import worker
 from backend.api.limiter import limiter
 from backend.api.routes import health, jobs
 from backend.config.settings import settings
+from tests.readiness_support import export_readiness
 
 
 @pytest.mark.asyncio
@@ -26,6 +27,9 @@ async def test_readiness_rejects_invalid_contract_and_tries_next_endpoint(
 
     def upstream(request):
         seen.append(request.url.host)
+        published = export_readiness(request.url.path)
+        if request.url.host == "second.test" and published is not None:
+            return published
         return httpx.Response(
             200,
             content=json.dumps(
@@ -55,8 +59,9 @@ async def test_readiness_rejects_invalid_contract_and_tries_next_endpoint(
     ) as client:
         response = await client.get("/ready")
     assert response.status_code == (200 if fallback else 503)
-    # The second endpoint answers for the extraction and the TXT/HTML export.
-    assert seen == (["first.test", "second.test", "second.test"] if fallback else ["first.test"])
+    # The second endpoint answers for the extraction, then for the TXT/HTML
+    # export: its health, its catalogue and the storage.
+    assert seen == ["first.test", *(["second.test"] * 5 if fallback else [])]
 
 
 @pytest.mark.asyncio
@@ -67,7 +72,9 @@ async def test_readiness_probes_each_structural_provider_with_the_toolbox_key(mo
     def upstream(request):
         seen.append((request.url.path, request.headers.get("authorization")))
         provider = request.url.path.split("/")[-2]
-        return httpx.Response(200, json={"provider": provider, "healthy": True})
+        return export_readiness(request.url.path) or httpx.Response(
+            200, json={"provider": provider, "healthy": True}
+        )
 
     monkeypatch.setattr(settings, "toolbox_base_urls", "http://first.test")
     monkeypatch.setattr(settings, "toolbox_api_key", "global-key")
@@ -87,11 +94,14 @@ async def test_readiness_probes_each_structural_provider_with_the_toolbox_key(mo
     ) as client:
         response = await client.get("/ready")
     assert response.status_code == 200
-    assert seen == [
-        ("/v1/providers/docling/health", "Bearer global-key"),
-        ("/v1/providers/docstruct-export/health", "Bearer global-key"),
-        ("/v1/providers/mineru/health", "Bearer global-key"),
+    assert {key for _, key in seen} == {"Bearer global-key"}
+    paths = [path for path, _ in seen]
+    assert paths[:3] == [
+        "/v1/providers/docling/health",
+        "/v1/providers/docstruct-export/health",
+        "/v1/providers/mineru/health",
     ]
+    assert sorted(paths[3:]) == ["/v1/capabilities", "/v1/providers", "/v1/ready"]
 
 
 @pytest.mark.asyncio

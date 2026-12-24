@@ -22,6 +22,7 @@ from tests.core_config_support import (
     toolbox_config,
 )
 from tests.test_pending_fixes import isolated_runtime as isolated_runtime_fixture
+from tests.readiness_support import export_readiness
 
 isolated_runtime = isolated_runtime_fixture
 
@@ -329,15 +330,7 @@ async def test_core_readiness_follows_toolbox(monkeypatch, unhealthy, without_st
         if path.endswith("/health"):
             provider = path.rsplit("/", 2)[-2]
             return httpx.Response(200, json={"healthy": (host, provider) not in unhealthy})
-        if path == "/v1/ready":
-            stored = host not in without_storage
-            return httpx.Response(200 if stored else 503, json={"checks": {"storage": stored}})
-        if path == "/v1/capabilities":
-            return httpx.Response(200, json=[{"id": "document.export.canonical", "version": 1}])
-        assert path == "/v1/providers"
-        return httpx.Response(
-            200, json=[{"id": "docstruct-export", "capabilities": ["document.export.canonical"]}]
-        )
+        return export_readiness(path, storage=host not in without_storage)
 
     transport = httpx.MockTransport(respond)
     monkeypatch.setattr(health.settings, "toolbox_base_urls", "http://first,http://second")

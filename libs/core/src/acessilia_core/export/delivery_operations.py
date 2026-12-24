@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from typing import Any
 
 from acessilia_core.config import ToolboxConfig
+from acessilia_core.context_scope import scoped
 from acessilia_core.ports import (
     RemoteOperations,
     operation_fingerprint,
@@ -31,14 +32,9 @@ _OPERATIONS: ContextVar[RemoteOperations | None] = ContextVar(
 )
 
 
-@contextmanager
-def delivery_operations(operations: RemoteOperations | None) -> Iterator[None]:
+def delivery_operations(operations: RemoteOperations | None) -> AbstractContextManager[None]:
     """Journal every delivery call made inside the block in ``operations``."""
-    token = _OPERATIONS.set(operations)
-    try:
-        yield
-    finally:
-        _OPERATIONS.reset(token)
+    return scoped(_OPERATIONS, operations)
 
 
 @contextmanager
