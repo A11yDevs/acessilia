@@ -25,6 +25,7 @@ from acessilia_core.toolbox.toolbox_math_tools import (
 from acessilia_sdk.toolbox.capabilities import provider_default
 from acessilia_sdk.toolbox.errors import (
     ToolboxOperationCancelled,
+    ToolboxProviderExecutionFailed,
     ToolboxProviderOutputInvalid,
 )
 from backend.config.core_config import core_config_from_settings
@@ -207,6 +208,28 @@ class TestMathTools:
             toolbox_recognize_formula(b"not-a-real-image", raise_on_unavailable=True, toolbox=toolbox_config())
         assert excinfo.value.capability == "math.recognize"
         assert excinfo.value.reason == "ToolboxProviderUnavailable"
+
+    @respx.mock
+    @pytest.mark.parametrize("status, code, error", [
+        (502, "provider_execution_failed", ToolboxProviderExecutionFailed),
+        (502, "", MathCapabilityUnavailable),
+        (503, "provider_unavailable", MathCapabilityUnavailable),
+        (504, "provider_timeout", MathCapabilityUnavailable),
+        (401, "authorization_failed", MathCapabilityUnavailable),
+        (409, "provider_not_bound", MathCapabilityUnavailable),
+        (422, "", MathCapabilityUnavailable),
+        (502, "provider_output_invalid", ToolboxProviderOutputInvalid),
+        (409, "operation_cancelled", ToolboxOperationCancelled),
+    ])
+    def test_only_a_failure_on_the_image_is_not_an_outage(self, status, code, error):
+        route = respx.post(f"{TOOLBOX_URL}/v1/capabilities/math.recognize:execute").mock(
+            return_value=httpx.Response(status, json={"code": code, "message": "x"})
+        )
+        with pytest.raises(error):
+            toolbox_recognize_formula(
+                b"png", raise_on_unavailable=True, toolbox=toolbox_config(retries=0)
+            )
+        assert route.call_count == 1
 
     @respx.mock
     def test_recognize_reads_the_published_document(self):

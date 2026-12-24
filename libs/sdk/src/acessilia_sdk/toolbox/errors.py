@@ -51,6 +51,16 @@ class ToolboxOperationWaitTimeout(ToolboxError):
     code = "operation_wait_timeout"
 
 
+class ToolboxProviderExecutionFailed(ToolboxError):
+    """The provider was reached and failed on this input (HTTP 502, ``provider_execution_failed``).
+
+    It says something about one input, not about the provider's availability
+    (#608): it is neither retried nor failed over, and a caller with other
+    inputs may go on sending them. No reading was made, so it is not an answer
+    such as "nothing recognized" either.
+    """
+
+
 class ToolboxUnsupportedMediaType(ToolboxError):
     """Tipo de mídia não suportado pela capacidade solicitada."""
 
@@ -282,6 +292,7 @@ __all__ = [
     "ToolboxOperationFailed",
     "ToolboxOperationNotFound",
     "ToolboxOperationWaitTimeout",
+    "ToolboxProviderExecutionFailed",
     "ToolboxProviderNotBound",
     "ToolboxProviderNotFound",
     "ToolboxProviderOutputInvalid",
