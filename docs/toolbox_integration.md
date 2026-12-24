@@ -102,6 +102,7 @@ All exceptions inherit from `ToolboxError` (defined in the SDK, `acessilia_sdk.t
 - `ToolboxOperationCancelled` — a cancellation won the Toolbox's terminal transition (HTTP 409, `operation_cancelled`); an intentional terminal outcome, never a provider failure, so it is not retried, failed over, or used to call a dual-mode secondary provider ([ADR-0035](adr/0035-cancellation-publication-boundary.md), #1003)
 - `ToolboxAuthenticationError` — invalid credentials
 - `ToolboxProviderUnavailable` — HTTP 502/503 or a transport failure; eligible for retry
+- `ToolboxProviderExecutionFailed` — the provider was reached and failed on this input (HTTP 502, `provider_execution_failed`); neither retried nor failed over, and other inputs may still be sent. In formula recognition, only that crop goes to the next reader
 - `ToolboxTimeout` — timeout; eligible for retry
 - `ToolboxUnavailable` — every endpoint failed; `causes` keeps each typed cause
 
@@ -109,8 +110,7 @@ Only `ToolboxTimeout` and `ToolboxProviderUnavailable` are in `FAILOVER_ERRORS`
 and are retried. A typed capability/provider 404 does not fail over on
 capability execution; artifact download treats it like other 404s (ADR-0014).
 Each published `(status, code)` pair has a deliberate mapping, including the
-generic `ToolboxError` decisions for `provider_execution_failed` and
-configuration errors. `dataset_provider_error` stays
+generic `ToolboxError` decision for configuration errors. `dataset_provider_error` stays
 a 502 `ToolboxProviderUnavailable` so retry/failover is preserved until the
 Toolbox separates transient from permanent dataset-provider failures. The
 fixture also records the status-only classifications (401, 415, 503, 504 and
