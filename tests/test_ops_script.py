@@ -191,7 +191,6 @@ def server(tmp_path):
 
     return {
         "bin": bin_dir,
-        "bin": bin_dir,
         "clone": clone,
         "origin": origin,
         "seed": seed,
