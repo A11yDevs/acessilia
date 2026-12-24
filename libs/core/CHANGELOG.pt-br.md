@@ -22,8 +22,7 @@ leitura e as lacunas de título, e o Core a confere antes de montar o manifesto.
 - `TOOLBOX_STRUCTURE_ARRANGE_PROVIDER` escolhe o provider (`docstruct-arrange`).
   O padrão não muda as identidades da execução: checkpoints e resultados em
   cache existentes continuam válidos.
-- Um elemento de slide cujo pai foi absorvido fica com `parent_id` nulo, em vez
-  de citar um elemento ausente. Identidades inteiras são recusadas.
+- Identidades inteiras são recusadas; antes, viravam texto.
 - Uma apresentação cujo nome de arquivo é só a extensão (`.pdf`) e cujo primeiro
   slide não tem título recebe esse nome como título, em vez de um título vazio.
 

@@ -20,8 +20,7 @@ gaps, and the Core verifies it before building the manifest.
 - `TOOLBOX_STRUCTURE_ARRANGE_PROVIDER` selects the provider
   (`docstruct-arrange`). The default does not change the run identities, so
   existing checkpoints and cached results stay valid.
-- A slide element whose parent was folded away has a null `parent_id`, instead
-  of naming an absent element. Integer element ids are refused.
+- Integer element ids are refused, where they used to become strings.
 - A presentation whose file name is only an extension (`.pdf`) and whose first
   slide has no title gets that name as its title, instead of an empty one.
 
