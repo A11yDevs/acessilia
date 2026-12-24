@@ -10,6 +10,7 @@ from acessilia_core.cache_keys import options_cache_key
 from acessilia_core.config import CoreConfig
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
+    LOG_CACHE_ENTRY_NOT_DELIVERABLE,
     LOG_CANONICAL_JSON_SAVE_FAILED,
     LOG_ORCHESTRATOR_EMPTY_AGENT_RESPONSE,
     LOG_PIPELINE_ERROR,
@@ -30,6 +31,7 @@ from acessilia_core.pipeline.delivery import (
     Delivery,
     EmptyDocumentError,
     ExecutedRun,
+    cached_pages_fault,
     deliver_cached,
     deliver_run,
 )
@@ -55,7 +57,10 @@ from backend.services.commitment_pilot import enroll_job
 from backend.services.history_service import finalizar_conversao, registrar_conversao
 from backend.services.model_call_metrics import record_payload_metadata
 from backend.services.model_calls import get_model_calls
-from backend.services.operation_registry import operation_registry
+from backend.services.operation_registry import (
+    UNSETTLED_DELIVERY_ERRORS,
+    operation_registry,
+)
 from backend.services.run_ports import service_run_ports
 from docstruct.profiles import verbosity_for_mode
 from docstruct.text.paragraphs import merge_broken_paragraphs
@@ -179,14 +184,21 @@ def _usable_cache(cached: Any, service_settings: Settings) -> dict[str, Any] | N
 
     A run degraded by a Toolbox or model failure is marked ``cacheable: false``
     and never written; the ``cacheable`` check also keeps that invariant
-    explicit for entries written before the flag existed.
+    explicit for entries written before the flag existed. An entry whose pages
+    cannot be sent to the assembly counts as absent, and the document is
+    processed again.
     """
     if not isinstance(cached, dict):
         return None
     metadata = cached.get("canonical_metadata")
     if not isinstance(metadata, dict):
         metadata = {}
-    return None if _cache_entry_is_refused(cached, metadata, service_settings) else cached
+    if _cache_entry_is_refused(cached, metadata, service_settings):
+        return None
+    if fault := cached_pages_fault(cached):
+        logger.warning(t(LOG_CACHE_ENTRY_NOT_DELIVERABLE).format(fault=fault))
+        return None
+    return cached
 
 
 async def _lookup_cache(
@@ -217,11 +229,14 @@ async def _assembled(
     mode: str,
     shown_name: str,
     file_path: Path,
+    recovery: bool,
 ) -> Delivery:
     """Assemble the canonical document as the ``canonical`` stage (#370).
 
     The Toolbox assembles it, so it runs off the event loop: another job must
     not wait for the answer. A cancellation wins over the error it may cause.
+    In a resumed job, as in the exports, a failure that says nothing of the
+    attempt before suspends the job, which keeps its document and its journal.
     """
     with Span("canonical", task_id=task_id) as stage:
         try:
@@ -244,6 +259,8 @@ async def _assembled(
             state_manager.verificar_cancelamento(task_id)
             if isinstance(error, EmptyDocumentError):
                 raise RuntimeError(t(LOG_ORCHESTRATOR_EMPTY_AGENT_RESPONSE)) from error
+            if recovery and isinstance(error, UNSETTLED_DELIVERY_ERRORS):
+                raise ToolboxRecoveryRequired("delivery_unsettled") from error
             raise
         stage.annotate(page_count=delivery.payload.get("page_count"))
     return delivery
@@ -284,6 +301,7 @@ async def _serve_cached(
     status_callback: Callable[[str], Coroutine] | None,
     service_settings: Settings,
     inicio: float,
+    recovery: bool,
 ) -> dict[str, Any]:
     """Rebuild and return a cached canonical document for this submission."""
     logger.info("Cache hit para {}", file_path.name)
@@ -295,6 +313,7 @@ async def _serve_cached(
         mode=mode,
         shown_name=shown_name,
         file_path=file_path,
+        recovery=recovery,
     )
     canonical_document = delivery.document
     if not external_task_id:
@@ -510,7 +529,7 @@ async def process(
                 task_id=task_id,
                 status_callback=status_callback,
                 service_settings=service_settings,
-                inicio=inicio,
+                inicio=inicio, recovery=recovery,
             )
             # A cache hit neither reuses checkpoints nor retires obligations.
             run_outcome.mark_cached()
@@ -542,7 +561,7 @@ async def process(
             config=config,
             mode=mode,
             shown_name=shown_name,
-            file_path=file_path,
+            file_path=file_path, recovery=recovery,
         )
         canonical_document = delivery.document
         processed_result = {**delivery.payload, "text": merge_broken_paragraphs(delivery.payload["text"])}

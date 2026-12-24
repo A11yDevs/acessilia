@@ -21,7 +21,8 @@ dito abaixo.
   `invalidate_affected_conversions`, foram removidas: a Toolbox responde quais
   conversões registradas mudam com as variáveis finais do documento.
 - Um job reiniciado depois do plano agora entrega o documento. Antes, ele
-  suspendia sempre que faltasse a uma fórmula o MathML ou a fala.
+  suspendia sempre que faltasse a uma fórmula o MathML ou a fala. A montagem e as
+  conversões feitas para ela são operações do journal do job.
 - O documento não traz mais metadados que ninguém listou, um `source_ref` que não
   seja uma referência dentro da extração, nem propriedades de tabela fora do
   contrato. Eles ficam no manifesto, e o log cita os nomes, nunca os valores. O

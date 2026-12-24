@@ -602,6 +602,10 @@ LOG_ASSEMBLY_SOURCE_REFERENCES_LEFT_OUT: str = (
 LOG_ASSEMBLY_ELEMENTS_ON_NO_PAGE: str = (
     "Document assembly: elements with text listed on no page: {names}"
 )
+#: Warning logged when a processing cache entry cannot be sent to the document assembly, so the document is processed again; {fault} names the problem, never the document's text.
+LOG_CACHE_ENTRY_NOT_DELIVERABLE: str = (
+    "Processing cache: the entry cannot be delivered and the document is processed again: {fault}"
+)
 #: Exception logged when extracting an element's image clip from the source PDF for the PDDL pipeline fails; {element_id} is the failing element's id.
 LOG_PDDL_ELEMENT_CROP_FAILED: str = (
     "Failed to extract the image clip for element {element_id}"

@@ -183,7 +183,7 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.export.filters` | operation | `strip_internal_audit_blocks` | `export/pandoc_exporter` |
 | `docstruct.export.markdown` | operation | `document_to_markdown` | `export/exporters/drbench_md_exporter` |
 | `docstruct.export.markers` | operation | `wrap_object_markers` | `export/markers` |
-| `docstruct.export.page_text` | operation | `pages_text` | `pipeline/delivery` |
+| `docstruct.export.page_text` | operation | `pages_text` | `pipeline/payload` |
 | `docstruct.export.pandoc_ast` | operation | `build_pandoc_ast`, `count_math_nodes`, `degrade_math_to_text`, `unconverted_math_indices` | `export/pandoc_exporter` |
 | `docstruct.data_uri` | algorithm | `decode_data_uri` | `pipeline/enrichment/common` |
 | `docstruct.fusion.judge` | algorithm | `DEFAULT_NEW_THR`, `decide_pair`, `should_judge` | `pipeline/judge` (`pipeline/handlers/judge` dropped `should_judge` when the prefilter moved to `document.fusion.compare@1`, #1130) |

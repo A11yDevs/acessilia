@@ -9,13 +9,16 @@ as it does for formulas whose LaTeX the Toolbox rejected.
 """
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from typing import Any
 from uuid import uuid4
 
 from acessilia_core.config import ToolboxConfig
+from acessilia_core.export.delivery_operations import delivery_operation
 from acessilia_core.formula_tools import label_spoken_formula
 from acessilia_core.i18n import t
 from acessilia_core.logger import logger
+from acessilia_core.toolbox.toolbox_client import toolbox_endpoints
 from acessilia_core.toolbox.toolbox_math_tools import (
     MSG_MATHML_REJECTED,
     MSG_MATHML_UNAVAILABLE,
@@ -25,6 +28,7 @@ from acessilia_core.toolbox.toolbox_math_tools import (
     toolbox_convert_latex,
     toolbox_verbalize_latex,
 )
+from acessilia_sdk.toolbox.config import MATH_TRANSFORM_PROVIDER_KEY
 from docstruct.canonical import (
     MathEnricher,
     build_canonical_document as _lib_build,
@@ -63,6 +67,10 @@ class ToolboxMathEnricher(MathEnricher):
     Formulas the Toolbox answered with nothing (rejected LaTeX) are counted in
     ``rejected`` so the degradation is reported too, not only logged.
 
+    Each call is an operation of the job being delivered, so a resumed delivery
+    names it again and a cancellation reaches it. The identity is given here:
+    the plan's own steps use the same conversion functions.
+
     ``MathCapabilityUnavailable`` is the only failure the conversion functions
     are expected to raise: the SDK maps every transport and HTTP error to a
     ``ToolboxError``, so anything else is a bug and deliberately fails the build.
@@ -97,7 +105,9 @@ class ToolboxMathEnricher(MathEnricher):
         try:
             result = self._answers.get((function, latex))
             if result is None:
-                result = self._answers[function, latex] = function(latex, self.toolbox)
+                with self._operation(capability, latex):
+                    result = function(latex, self.toolbox)
+                self._answers[function, latex] = result
         except MathCapabilityUnavailable as exc:
             logger.warning(
                 "{} unavailable; formulas keep their LaTeX ({})", exc.capability, exc
@@ -107,6 +117,15 @@ class ToolboxMathEnricher(MathEnricher):
         if not result:
             self.rejected[capability] = self.rejected.get(capability, 0) + 1
         return result
+
+    def _operation(self, capability: str, latex: str) -> AbstractContextManager[None]:
+        return delivery_operation(
+            capability,
+            latex.encode("utf-8"),
+            toolbox=self.toolbox,
+            provider=self.toolbox.providers.get(MATH_TRANSFORM_PROVIDER_KEY),
+            authority=toolbox_endpoints(self.toolbox)[0].authority_id,
+        )
 
     def warnings(self) -> list[str]:
         unavailable = {

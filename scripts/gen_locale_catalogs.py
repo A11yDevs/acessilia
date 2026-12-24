@@ -130,6 +130,7 @@ from acessilia_core.i18n.log_messages import (
     LOG_CACHE_CLEARED,
     LOG_CACHE_DEBUG_HIT,
     LOG_CACHE_DEBUG_SET,
+    LOG_CACHE_ENTRY_NOT_DELIVERABLE,
     LOG_CACHE_HIT,
     LOG_CACHE_SAVE_FAILED,
     LOG_CANONICAL_JSON_SAVE_FAILED,
@@ -969,6 +970,7 @@ MESSAGES: tuple[str, ...] = (
     LOG_ASSEMBLY_SOURCE_REFERENCES_LEFT_OUT,
     LOG_ASSEMBLY_TABLE_KEYS_LEFT_OUT,
     LOG_ASSEMBLY_UNKNOWN_KEYS,
+    LOG_CACHE_ENTRY_NOT_DELIVERABLE,
     LOG_PDDL_EMPTY_LIST_ITEMS_DROPPED,
     LOG_PDDL_PREFERRED_PLAN_MISSING,
     LOG_PDDL_PROBLEM_HASH_MISMATCH,
@@ -2115,6 +2117,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "as chamadas restantes deste job serão puladas"
         ),
         # List items with no text left out of the document; {count}, {page}, {element_ids}.
+        LOG_CACHE_ENTRY_NOT_DELIVERABLE: "Cache de processamento: a entrada não pode ser entregue e o documento é processado de novo: {fault}",
         LOG_ASSEMBLY_UNKNOWN_KEYS: "Montagem do documento: metadados desconhecidos mantidos só no manifesto: {names}",
         LOG_ASSEMBLY_TABLE_KEYS_LEFT_OUT: "Montagem do documento: propriedades de tabela deixadas de fora: {names}",
         LOG_ASSEMBLY_SOURCE_REFERENCES_LEFT_OUT: "Montagem do documento: referência de origem deixada fora dos elementos {names}",

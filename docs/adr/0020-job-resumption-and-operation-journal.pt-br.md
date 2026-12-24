@@ -273,7 +273,11 @@ os mesmos limites:
   resultado do cache; o plano, os efeitos dele e a aceitação do piloto já
   acabaram, e a montagem não reabre nenhum deles;
 - `document.canonical.prepare`, `math.convert` e `math.verbalize`, as três
-  capacidades que ela chama, são idempotentes, e nenhum modelo é chamado;
+  capacidades que ela chama, são idempotentes, e nenhum modelo é chamado. Cada
+  chamada é uma operação do journal do job, inclusive as conversões;
+- um job retomado cuja montagem fica sem resposta, ou não consegue ler ou
+  confirmar a operação dela, suspende com `delivery_unsettled`, como no TXT e no
+  HTML. Sem uma conversão, a fórmula mantém o LaTeX, e o job segue;
 - um job retomado durante o plano continua sem admitir execução nova, e uma
   recusa ali continua suspendendo o job.
 

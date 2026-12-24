@@ -60,14 +60,7 @@ from acessilia_core.logger import logger
 from acessilia_core.ports import RunOutcome
 from acessilia_core.telemetry import Span, file_bytes
 from acessilia_core.toolbox.pdf_ua_audit import audit_pdf_ua, summarize_audit
-from acessilia_sdk.toolbox.errors import (
-    ToolboxAuthorityMismatch,
-    ToolboxAuthoritySubstituted,
-    ToolboxAuthorityUnconfirmed,
-    ToolboxProviderUnavailable,
-    ToolboxTimeout,
-    ToolboxUploadTooLarge,
-)
+from acessilia_sdk.toolbox.errors import ToolboxUploadTooLarge
 from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 from backend.agents.state_manager import TaskCancelledError, state_manager, trim_stage
 from backend.api.export_plan import (
@@ -99,8 +92,11 @@ from backend.services.job_store import (
     save_attempt_start,
     save_status,
 )
-from backend.services.operation_journal import OperationJournalError
-from backend.services.operation_registry import JobOperations, operation_registry
+from backend.services.operation_registry import (
+    UNSETTLED_DELIVERY_ERRORS,
+    JobOperations,
+    operation_registry,
+)
 
 queued_jobs: dict[str, dict[str, Any]] = {}
 
@@ -314,18 +310,6 @@ def _receipt_recorder(span: Span) -> Callable[[str], None]:
     return lambda receipt_id: span.annotate(receipt=receipt_id)
 
 
-#: What leaves the earlier attempt of a resumed job's call unsettled: its
-#: identity could not be read, or the Toolbox that has it did not answer.
-_UNSETTLED_ERRORS = (
-    OperationJournalError,
-    ToolboxAuthorityMismatch,
-    ToolboxAuthoritySubstituted,
-    ToolboxAuthorityUnconfirmed,
-    ToolboxProviderUnavailable,
-    ToolboxTimeout,
-)
-
-
 def _journaled_delivery(run: Callable[..., Coroutine[Any, Any, JobOutcome]]) -> Callable[..., Coroutine[Any, Any, JobOutcome]]:
     """Keep the Toolbox calls of a job's delivery in the job's journal.
 
@@ -482,7 +466,7 @@ class JobExecutor:
         except Exception as exc:
             too_large = step.too_large_msgid if isinstance(exc, ToolboxUploadTooLarge) else None
             if not step.optional and too_large is None:
-                if job.recovery and isinstance(exc, _UNSETTLED_ERRORS):
+                if job.recovery and isinstance(exc, UNSETTLED_DELIVERY_ERRORS):
                     raise ToolboxRecoveryRequired("delivery_unsettled") from exc
                 raise
             logger.warning("{} export failed: {}", step.format_id, exc)

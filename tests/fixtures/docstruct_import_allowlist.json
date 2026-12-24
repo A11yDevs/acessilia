@@ -48,7 +48,7 @@
   "docstruct.export.page_text": {
     "class": "operation",
     "files": {
-      "libs/core/src/acessilia_core/pipeline/delivery.py": [
+      "libs/core/src/acessilia_core/pipeline/payload.py": [
         "pages_text"
       ]
     }

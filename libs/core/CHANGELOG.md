@@ -20,7 +20,8 @@ versions are known and no other metadata comes back. There is no local fallback
   `invalidate_affected_conversions`, are removed: the Toolbox answers which
   recorded conversions the document's final variables change.
 - A job restarted after its plan now delivers its document. Before, it suspended
-  whenever a formula still lacked its MathML or its speech.
+  whenever a formula still lacked its MathML or its speech. The assembly and the
+  conversions made for it are operations of the job's journal.
 - The document no longer carries metadata nobody listed, a `source_ref` that is
   not a reference into the extraction, or table properties outside the contract.
   They stay in the manifest, and the log names the keys, never their values. A

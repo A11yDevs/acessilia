@@ -190,7 +190,7 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.export.filters` | operação | `strip_internal_audit_blocks` | `export/pandoc_exporter` |
 | `docstruct.export.markdown` | operação | `document_to_markdown` | `export/exporters/drbench_md_exporter` |
 | `docstruct.export.markers` | operação | `wrap_object_markers` | `export/markers` |
-| `docstruct.export.page_text` | operação | `pages_text` | `pipeline/delivery` |
+| `docstruct.export.page_text` | operação | `pages_text` | `pipeline/payload` |
 | `docstruct.export.pandoc_ast` | operação | `build_pandoc_ast`, `count_math_nodes`, `degrade_math_to_text`, `unconverted_math_indices` | `export/pandoc_exporter` |
 | `docstruct.data_uri` | algoritmo | `decode_data_uri` | `pipeline/enrichment/common` |
 | `docstruct.fusion.judge` | algoritmo | `DEFAULT_NEW_THR`, `decide_pair`, `should_judge` | `pipeline/judge` (`pipeline/handlers/judge` deixou de importar `should_judge` quando o pré-filtro migrou para `document.fusion.compare@1`, #1130) |

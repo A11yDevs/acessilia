@@ -23,8 +23,9 @@ from acessilia_core.pipeline.assembly import (
     assemble_pages,
 )
 from acessilia_core.pipeline.assembly_messages import WARNING_NO_TEXT_IN_DOCUMENT
+from acessilia_core.pipeline.assembly_wire import project_pages
 from acessilia_core.pipeline.canonical_builder import ToolboxMathEnricher
-from docstruct.export.page_text import pages_text
+from acessilia_core.pipeline.payload import with_assembled_pages
 
 
 class EmptyDocumentError(RuntimeError):
@@ -71,16 +72,23 @@ def deliver_run(
         converter=converter,
         check_cancelled=check_cancelled,
     )
-    text = pages_text(assembled.pages)
-    if not text.strip():
+    payload = with_assembled_pages(run.payload, assembled.pages)
+    if not payload["text"].strip():
         raise EmptyDocumentError
-    payload = {
-        "text": text,
-        "pages": assembled.pages,
-        "page_count": len(assembled.pages),
-        **run.payload,
-    }
     return Delivery(_document(assembled, payload, source_path, converter), payload)
+
+
+def cached_pages_fault(payload: Mapping[str, Any]) -> str | None:
+    """Why :func:`deliver_cached` could not send the pages of ``payload``; ``None`` when it can.
+
+    Asked before the entry is used: a document processed again replaces it,
+    while a delivery that failed on it would fail until the entry expires.
+    """
+    try:
+        project_pages(payload["pages"], payload["text"])
+    except (AttributeError, LookupError, TypeError, ValueError) as exc:
+        return f"{type(exc).__name__}: {exc}"
+    return None
 
 
 def deliver_cached(
@@ -146,6 +154,7 @@ __all__ = [
     "Delivery",
     "EmptyDocumentError",
     "ExecutedRun",
+    "cached_pages_fault",
     "deliver_cached",
     "deliver_run",
 ]

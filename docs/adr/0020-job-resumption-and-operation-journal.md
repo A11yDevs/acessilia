@@ -270,7 +270,11 @@ journal and the same limits:
   cached result; the plan, its effects and the pilot's acceptance are over, and
   the assembly reopens none of them;
 - `document.canonical.prepare`, `math.convert` and `math.verbalize`, the three
-  capabilities it calls, are idempotent, and no model is called;
+  capabilities it calls, are idempotent, and no model is called. Each call is
+  an operation of the job's journal, conversions included;
+- a resumed job whose assembly gets no answer, or cannot read or confirm its
+  operation, suspends with `delivery_unsettled`, as TXT and HTML do. Without a
+  conversion the formula keeps its LaTeX, and the job goes on;
 - a job resumed during the plan still admits no new execution, and a refusal
   there still suspends it.
 

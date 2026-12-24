@@ -26,6 +26,7 @@ from acessilia_core.pipeline.visual_failures import (
     records_visual_failures,
 )
 from acessilia_core.planning.models import NominalPlan, PlanningComparison
+from docstruct.export.page_text import pages_text
 
 #: Canonical English singular/plural msgids for the document's warning on the
 #: pictures and tables a failure left without a description or a reading.
@@ -288,6 +289,18 @@ def build_run_payload(
             facts=facts,
             execution_report=execution_report,
         ),
+    }
+
+
+def with_assembled_pages(
+    run_payload: dict[str, Any], pages: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """The whole payload, as the processing cache keeps it: ``pages``, their text and the run's facts."""
+    return {
+        "text": pages_text(pages),
+        "pages": pages,
+        "page_count": len(pages),
+        **run_payload,
     }
 
 
