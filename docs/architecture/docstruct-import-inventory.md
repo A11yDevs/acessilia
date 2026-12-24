@@ -215,16 +215,10 @@ The SDK imports two docstruct modules, one of them computational -- the "5" in
 - `docstruct.manifest` (contract), in `toolbox/results/layout`;
 - `docstruct.imaging`, in `toolbox/clients/pdf`.
 
-`operations/fusion` imported `docstruct.fusion.payload` and `docstruct.policy`;
-since #1136 `extract_dual_fused` is a deprecated alias over
-`document.fusion.candidate@1` and the module imports no docstruct. The core's
-`extract_fused` uses its `extract_dual_payloads` for the two extractions and
-asks the same capability for the fusion (#804): the Core has no local fusion.
-
-`operations/formula` imported `docstruct.geometry.boxes` and
-`docstruct.text.latex`; since #1136 it is a deprecated alias that imports no
-docstruct (the offload of its remaining decisions is #735's work, and the core
-keeps its own `docstruct` uses).
+`operations/fusion` and `operations/formula` also imported docstruct until #1136
+and were removed with the `operations` package (#639). The core's `extract_fused`
+runs the two extractions with its own `extract_dual_payloads` and asks
+`document.fusion.candidate@1` for the fusion (#804): the Core has no local fusion.
 
 Its operations move with the operational runtime to the Toolbox (#735
 phase 1, ADR-0028). The SDK's own `tests/test_purity.py` guards its

@@ -94,8 +94,8 @@ the same calls:
 | `crop_formula_region`, `recognize_formula`, `convert_formula`, `verbalize_formula` | the four calls of `formula`, one each |
 | `speak_formula`, `formula_chain` | the last two, and all four, in that order |
 | `render_judge_page`, `judge_page`, `page_judgement` | the two calls of `judge`, one each and both |
-| `extract_dual_payloads` | `ToolboxStructureClient.extract_structure` once per provider; what to do when one fails is the caller's decision |
-| `extract_dual_fused` | those two calls, then `ToolboxFusionCandidateClient.candidate` (`document.fusion.candidate@1`) |
+| `extract_dual_payloads` | with the Core installed, the function of the same name in `acessilia_core.pipeline.dual_extraction`, which keeps the artifact fallback, the cancellation and the classification of failures; without it, `ToolboxStructureClient.extract_structure` once per provider, and those three are then the caller's to coordinate |
+| `extract_dual_fused` | the extraction above, then `ToolboxFusionCandidateClient.candidate` (`document.fusion.candidate@1`) |
 
 The command line prints in English: it has no option for another language, and a
 program that calls `acessilia_sdk.cli.main` sets one with

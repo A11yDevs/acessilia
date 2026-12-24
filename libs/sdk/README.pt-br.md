@@ -94,8 +94,8 @@ correspondem às mesmas chamadas:
 | `crop_formula_region`, `recognize_formula`, `convert_formula`, `verbalize_formula` | as quatro chamadas do `formula`, uma cada |
 | `speak_formula`, `formula_chain` | as duas últimas, e as quatro, nessa ordem |
 | `render_judge_page`, `judge_page`, `page_judgement` | as duas chamadas do `judge`, uma cada e ambas |
-| `extract_dual_payloads` | `ToolboxStructureClient.extract_structure` uma vez por provider; o que fazer quando um falha é decisão de quem chama |
-| `extract_dual_fused` | essas duas chamadas e depois `ToolboxFusionCandidateClient.candidate` (`document.fusion.candidate@1`) |
+| `extract_dual_payloads` | com o Core instalado, a função de mesmo nome em `acessilia_core.pipeline.dual_extraction`, que mantém o fallback de artefato, o cancelamento e a classificação das falhas; sem ele, `ToolboxStructureClient.extract_structure` uma vez por provider, e a coordenação dos três passa a ser de quem chama |
+| `extract_dual_fused` | a extração acima e depois `ToolboxFusionCandidateClient.candidate` (`document.fusion.candidate@1`) |
 
 A linha de comando imprime em inglês: não há opção para outro idioma, e um
 programa que chama `acessilia_sdk.cli.main` o define com
