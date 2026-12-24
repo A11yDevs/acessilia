@@ -109,7 +109,11 @@ python3 ops/production_deploy.py verify-running --image "$PRODUCTION_IMAGE"
 Before updating, the Toolbox must serve `document.export.canonical@1`
 (`docstruct-export`): TXT and HTML are mandatory in every job and render only
 there, so an older Toolbox leaves `/ready` at 503 and fails every job at the
-export.
+export. `/ready` is also 503 when no single endpoint has healthy extraction
+providers, that export and its artifact storage available: every delivery
+downloads its files from there. The Toolbox must also accept requests of up to
+96 MiB. One that still has the 32 MiB limit delivers documents with many
+images without the HTML.
 
 Verification checks actual image identity, `/api/v1/ready` for both structural
 providers in dual mode and the TXT/HTML export provider, and `model_reachable=true` from `/api/v1/health` inside

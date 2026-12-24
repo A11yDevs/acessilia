@@ -277,6 +277,10 @@ moves between pinned classes pass. It fails closed: a base ref that does not
 resolve, or a base fixture that cannot be read, fails the check. Only a base
 commit that provably has no fixture has nothing to compare.
 
+The same check compares `tests/fixtures/preparation_docstruct_pending.json`, the
+Docstruct calls the Core still makes before its first plan (#804). A new
+`(caller, function)` pair fails it, even when another one leaves.
+
 ### Exceptions
 
 A new pin is an architectural decision, not a review shortcut. The

@@ -619,7 +619,7 @@ Defined in `backend/config/settings.py` and documented in `.env.example`:
 | `TOOLBOX_DOCX_PROVIDER` | `pandoc-docx` | Provider for the `document.export.docx` capability |
 | `TOOLBOX_DOCX_ENABLED` | `true` | Render DOCX on the Toolbox (pinned Pandoc) or skip it. There is no local fallback: when `false`, the worker skips the format without an error; a Toolbox failure is reported as an optional export error |
 | `TOOLBOX_DOCX_TIMEOUT_SECONDS` | `300` | How long to wait for the Toolbox render before the export is reported as an optional error |
-| `TOOLBOX_CANONICAL_EXPORT_PROVIDER` | `docstruct-export` | Provider for `document.export.canonical@1`, which renders TXT and HTML. Both are always exported and there is no local fallback: a failure fails the job, except an HTML too large to request, which is left out with a warning, and `/ready` requires this provider |
+| `TOOLBOX_CANONICAL_EXPORT_PROVIDER` | `docstruct-export` | Provider for `document.export.canonical@1`, which renders TXT and HTML. Both are always exported and there is no local fallback: a failure fails the job, except an HTML too large to request, which is left out with a warning, and `/ready` requires this provider and the endpoint's artifact storage |
 | `TOOLBOX_CANONICAL_EXPORT_TIMEOUT_SECONDS` | `120` | How long to wait for the TXT or HTML export before the job fails. A request may take up to 96 MiB: the HTML one carries the embedded images and the TXT one does not. A document above it is delivered without the HTML |
 | `FUSION_MODE` | `single` | `single` (one provider) or `dual` (two providers + fusion) |
 | `FUSION_SECONDARY_PROVIDER` | `mineru` | Secondary provider for `FUSION_MODE=dual` |

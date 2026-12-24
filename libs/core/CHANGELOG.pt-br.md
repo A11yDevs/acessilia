@@ -2,16 +2,6 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
-## 0.3.72 — documentos com muitas imagens (AEP-0002, tarefa 12A-2)
-
-- A requisição do TXT vai sem as imagens embutidas (`metadata.src`), que o TXT
-  não mostra. Os arquivos são os mesmos; o documento enviado, e o digest dele,
-  agora dependem do formato.
-- Um documento cuja requisição de HTML passa do limite da Toolbox (96 MiB) é
-  entregue sem o HTML, com um aviso traduzido na página do job, no e-mail de
-  resultado e no Telegram (`LOG_HTML_TOO_MANY_IMAGES`). Antes, o job falhava.
-  Qualquer outra falha do HTML, e toda falha do TXT, continua a falhar o job.
-
 ## 0.3.71 — TXT e HTML são renderizados pela Toolbox (AEP-0002, tarefa 12A-2)
 
 O `export_accessible_document` não renderiza mais TXT e HTML em processo: depois
@@ -32,9 +22,20 @@ fallback local (ADR-0003). Os arquivos entregues são os mesmos, byte a byte.
 - Uma exportação recusada, com falha ou cancelada não deixa arquivo e mantém o
   que já existia. O `check_cancelled` é respeitado antes da chamada e antes de o
   arquivo ir para o lugar, e o `on_receipt` recebe o id de artefato do recibo.
-- As entradas TXT e HTML do catálogo são vínculos remotos. A Toolbox aceita
-  requisições de até 32 MiB, então um documento com mais imagens embutidas do
-  que isso é recusado.
+- As entradas TXT e HTML do catálogo são vínculos remotos.
+- A requisição do TXT vai sem as imagens embutidas (`metadata.src`), que o TXT
+  não mostra. Os arquivos são os mesmos; o documento enviado, e o digest dele,
+  agora dependem do formato.
+- Um documento cuja requisição de HTML passa do limite da Toolbox (96 MiB) é
+  entregue sem o HTML, com um aviso traduzido na página do job, no e-mail de
+  resultado e no Telegram (`LOG_HTML_TOO_MANY_IMAGES`). Qualquer outra falha do HTML, e toda falha do TXT, continua a falhar o job.
+- As chamadas da entrega (as exportações, a auditoria do PDF/UA e o áudio) têm
+  no journal do job uma identidade derivada do que é pedido
+  (`export.delivery_operations`). Um job retomado que repete uma delas informa a
+  operação que já tinha, só na autoridade registrada, e um cancelamento a
+  alcança. Depois da primeira tentativa, a chamada não passa mais a outro
+  endpoint. Fora do escopo aberto pelo serviço, nada muda.
+- O Core exige `acessilia-sdk>=0.9.0,<0.10`.
 
 ## 0.3.70 — o documento entregue não descreve mais a máquina que o gerou (#804)
 
@@ -67,6 +68,8 @@ leitura e as lacunas de título, e o Core a confere antes de montar o manifesto.
   `pipeline.fusion.apply_page_routes` e a ordenação e o conserto de identidades
   do builder foram removidos. O `build_processing_manifest` recebe uma extração
   já organizada.
+- `planning.preparation` guarda a lista fechada do que uma execução pode chamar
+  antes do primeiro plano; um teste a confere em execuções completas.
 - Não há fallback local. Uma chamada que falha ou responde algo inválido encerra
   o job com um erro que cita `document.structure.arrange`. Uma Toolbox que não
   atende à capacidade não consegue processar documentos.

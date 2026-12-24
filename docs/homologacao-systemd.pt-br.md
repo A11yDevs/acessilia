@@ -40,7 +40,8 @@ A branch rastreada é a `develop`, ou o `TRACK_BRANCH` do `.env` durante o ciclo
 
 ## Pré-requisitos
 
-- Docker e Docker Compose, `git`, `curl` e `jq` (`sudo apt install jq`)
+- Docker e Docker Compose, `git`, `curl`, `jq` (`sudo apt install jq`) e `flock` (pacote
+  `util-linux`); sem o `flock` nada é implantado
 - `docker login ghcr.io` com um token de escopo `read:packages` (crie em
   https://github.com/settings/tokens/new?scopes=read:packages)
 - O usuário que roda o timer precisa, concedido uma vez por um administrador:
@@ -111,6 +112,7 @@ para que o servidor nunca se afaste do repositório.
 ./scripts/ops.sh auto-update status          # visão geral
 ./scripts/ops.sh auto-update check           # veredito sobre o timer e suas execuções
 ./scripts/ops.sh auto-update start           # atualiza agora
+./scripts/ops.sh auto-update recreate        # aplica uma mudança no .env
 journalctl --user -u acessilia-staging-update.service -n 50 --no-pager
 systemctl --user stop acessilia-staging-update.timer     # pausa as atualizações
 systemctl --user start acessilia-staging-update.timer    # retoma
@@ -121,7 +123,7 @@ atualização puxa a imagem do GHCR por cima dela.
 
 ## Alerta de prontidão
 
-`auto-update check` também consulta `GET /api/v1/ready`, que verifica todos os providers da Toolbox usados pela cadeia de extração e o que exporta TXT e HTML (`docstruct-export`, obrigatório em todo job: atualize a Toolbox antes do core). Uma falha é um problema, então o comando sai com status 1. Aponte o monitor existente ou um cron/timer systemd para ele, por exemplo:
+`auto-update check` também consulta `GET /api/v1/ready`, que verifica todos os providers da Toolbox usados pela cadeia de extração e o que exporta TXT e HTML (`docstruct-export`, obrigatório em todo job: atualize a Toolbox antes do core), além do armazenamento de artefatos desse endpoint, de onde sai todo arquivo entregue. Uma falha é um problema, então o comando sai com status 1. Aponte o monitor existente ou um cron/timer systemd para ele, por exemplo:
 
 ```bash
 cd /caminho/para/acessilia
@@ -152,16 +154,30 @@ sed -i 's/^MAX_PAGES=.*/MAX_PAGES=50/' .env
 grep -q '^FUSION_MODE=' .env && sed -i 's/^FUSION_MODE=.*/FUSION_MODE=dual/' .env \
   || echo 'FUSION_MODE=dual' >> .env
 grep -nE '^(MAX_PAGES|FUSION_MODE|FUSION_SECONDARY_PROVIDER)=' .env   # uma linha de cada
-docker compose -f docker-compose.staging.yml up -d --force-recreate acessilia
+./scripts/ops.sh auto-update recreate
 docker exec acessilia-staging printenv MAX_PAGES FUSION_MODE
 ./scripts/ops.sh auto-update check
 ```
 
-Rode a partir do clone: o `.env` define o `COMPOSE_PROJECT_NAME` (`acessilia-staging` numa instalação nova; uma migrada pode manter o nome anterior, que o `auto-update check` mostra), e o compose só o lê no diretório do projeto. Quando uma variável aparece duas vezes no `.env`, vale a última linha. Recriar o container interrompe o job em andamento, que é retomado do último checkpoint; quando der, espere a fila esvaziar. O timer de atualização roda `docker compose up -d` com o mesmo `.env`, então mantém a alteração.
+Rode a partir do clone: o `.env` define o `COMPOSE_PROJECT_NAME` (`acessilia-staging` numa instalação nova; uma migrada pode manter o nome anterior, que o `auto-update check` mostra), e o compose só o lê no diretório do projeto. Quando uma variável aparece duas vezes no `.env`, vale a última linha. Use o `recreate` em vez de um `docker compose up` manual: ele espera uma atualização em andamento, e o timer não roda enquanto ele recria. Ele inicia a imagem local da branch rastreada e nunca faz pull: se a imagem não estiver na máquina, ele para e avisa. Recriar o container interrompe o job em andamento, que é retomado do último checkpoint; quando der, espere a fila esvaziar. O timer de atualização roda `docker compose up -d` com o mesmo `.env`, então mantém a alteração.
 
 - **Decisão do preflight:** a checagem antecipada recusa apenas PDF cuja contagem veio do `pymupdf` (`page_count_source == "pymupdf"`). Sem contagem confiável — inspeção falhou, varredura de content stream, formato não-PDF — recusar antes da extração rejeitaria documentos digitalizados legítimos, então o limite vale de forma autoritativa depois da extração (`_check_page_limit` em `libs/core/src/acessilia_core/pipeline/preflight.py`). Não há teto separado para extração dual: o mesmo limite vale para o manifesto extraído e os timeouts dos providers limitam o trabalho remoto.
 - **Decisão do limite de páginas:** a homologação usa `MAX_PAGES=50`, o padrão do `.env.example`. Em 2026-11-18 o container tinha `MAX_PAGES=2000`. Um documento desse tamanho passa pela checagem antecipada e, no modo dual, ocupa os dois providers até o prazo da extração (`TOOLBOX_EXTRACTION_TIMEOUT_SECONDS`, 1500 s): a falha de 30/10, com 201 páginas. Aumente o limite só depois de medir, no modo dual, quantas páginas uma extração completa dentro do prazo com folga.
 - **Decisão do modo de fusão:** a homologação usa `FUSION_MODE=dual` (2026-11-18, no lugar de `single`). A qualidade por adjudicação entre os dois providers é uma hipótese de pesquisa em avaliação, então a homologação roda a fusão. O `/ready` passa a depender também do MinerU: uma queda dele falha a prontidão e dispara o alerta acima. Os jobs continuam rodando, porque uma extração cujo secundário falha degrada para o primário (`fusion.status = "degraded"`) e perde só a adjudicação daquele documento; um secundário que trava degrada do mesmo jeito quando o primário está completo (#603). Monitore os dois providers. Esta é uma decisão do ambiente de homologação, não um padrão do produto.
+
+## O que o atualizador faz com um container que não está rodando
+
+Cada execução lê os containers do serviço antes de olhar o commit, então um commit sem mudança nunca esconde um container parado. O `auto-update check` lê os mesmos estados.
+
+| Estado | O que a execução faz |
+|--------|----------------------|
+| O container novo ficou com um nome temporário (`<id>_acessilia-staging`) | Renomeia. O que já roda é mantido como está; o que nunca iniciou é iniciado |
+| O container novo tem o nome certo, mas nunca iniciou | Inicia, a cada execução, até funcionar |
+| O container antigo parou e o substituto nunca iniciou | Remove o substituto e recria o container a partir da imagem local |
+| Alguém parou ou removeu o container, ou ele fica reiniciando | Não muda nada e falha. Um commit novo ainda o implanta e inicia: para mantê-lo parado, desabilite o timer |
+| Dois ou mais candidatos, ou o nome é de outro projeto | Não muda nada e falha, mesmo com commit novo |
+
+Uma execução que falha termina com status 1 e deixa o `running_sha` vazio no `staging-status.json`.
 
 ## Solução de problemas
 
@@ -174,3 +190,7 @@ Rode a partir do clone: o `.env` define o `COMPOSE_PROJECT_NAME` (`acessilia-sta
 | `image sha-xxxxxxx not yet published` | O CI ainda está construindo o commit | aguarde a próxima checagem |
 | API falha (fallback ativado) | API do GitHub indisponível | o script cai num `docker pull` direto |
 | `acessilia-staging belongs to compose project '…' (dir)` | Outra instalação é dona do container | `./scripts/ops.sh auto-update migrate <dir>` |
+| `acessilia-staging is named <id>_acessilia-staging` | Uma recriação foi interrompida antes de o Compose renomear o container novo | espere a próxima execução do timer, ou `./scripts/ops.sh auto-update start` |
+| `acessilia-staging is not running (exited)` | Alguém parou o container | `./scripts/ops.sh auto-update recreate` |
+| `more than one container could be acessilia-staging` | Mais de uma recriação interrompida | compare com `docker ps -a --filter name=acessilia-staging`, mantenha o que atende os jobs e rode `./scripts/ops.sh auto-update start` |
+| `flock not found` | `util-linux` não instalado | `sudo apt install util-linux` |

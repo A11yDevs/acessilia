@@ -9,8 +9,9 @@ can see are recorded here, newest first.
 
 - **Added** `ToolboxCanonicalExportClient` for `document.export.canonical@1`
   (AEP-0002, task 12A-2): it sends a canonical document with the profile its
-  caller authorizes, checks that the answer names the same source, revision,
-  digest, format and profile, and downloads the verified TXT or HTML. The
+  caller authorizes, refuses
+  an answer of another capability or provider, or one that does not name the
+  same source, revision, digest, format and profile, and downloads the verified TXT or HTML. The
   receipt is not downloaded, and the runtime versions stay in the envelope's
   `provenance` for the caller to accept. `toolbox_canonical_export_provider`
   defaults to `docstruct-export`, and `toolbox_canonical_export_timeout_seconds`
@@ -21,6 +22,12 @@ can see are recorded here, newest first.
   not the declared one, before it replaces the destination.
 - **Added** `SplitInfo.deprecated` in the dataset results, an optional field the
   Toolbox now publishes.
+- **Added** `endpoint_serves`: whether one endpoint publishes the given
+  capabilities and providers and has its artifact storage available, read from
+  its catalogue and from the `storage` check of `/v1/ready`.
+
+## 0.8.0 (2026-12-24)
+
 - **Added** `ToolboxStructureArrangeClient` for `document.structure.arrange@1` (#804), with the `toolbox_structure_arrange_provider` setting (default `docstruct-arrange`), and `ToolboxError.capability`, which a caller of several capabilities may set to say which one failed.
 - **Added** `ToolboxProviderExecutionFailed`, a subclass of `ToolboxError` for `502 provider_execution_failed`: the provider was reached and failed on this input. As before, it is neither retried nor failed over, and `except ToolboxError` still catches it. Code that compares `type(exc) is ToolboxError` must include it.
 - **Changed** The default provider of `math.recognize@2` (`toolbox_math_recognize_v2_provider`) is `pp-formulanet` instead of `rapid-latex-ocr` (#1068, D5). It needs a Toolbox that binds `pp-formulanet` to version 2 (A11yDevs/acessilia-toolbox#339); an older one refuses the request. A caller that sets the provider is not affected.

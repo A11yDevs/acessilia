@@ -287,6 +287,10 @@ mudanças entre classes fixadas passam. Ele falha fechado: uma ref base que não
 resolve, ou um fixture base que não pode ser lido, reprova a verificação. Só
 um commit base que comprovadamente não tem o fixture não tem o que comparar.
 
+A mesma verificação compara `tests/fixtures/preparation_docstruct_pending.json`,
+as chamadas ao Docstruct que o Core ainda faz antes do primeiro plano (#804). Um
+par `(caller, function)` novo a reprova, mesmo quando outro sai da lista.
+
 ### Exceções
 
 Uma fixação nova é uma decisão arquitetural, não um atalho de revisão. O

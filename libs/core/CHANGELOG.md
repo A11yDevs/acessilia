@@ -2,16 +2,6 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
-## 0.3.72 — documents with many images (AEP-0002, task 12A-2)
-
-- The TXT request goes without the embedded pictures (`metadata.src`), which
-  the TXT does not show. The files are the same; the document sent, and its
-  digest, now depend on the format.
-- A document whose HTML request is above the Toolbox's limit (96 MiB) is
-  delivered without the HTML, with a translated warning on the job page, in the
-  result e-mail and in Telegram (`LOG_HTML_TOO_MANY_IMAGES`). It used to fail
-  the job. Any other HTML failure, and every TXT failure, still does.
-
 ## 0.3.71 — TXT and HTML are rendered by the Toolbox (AEP-0002, task 12A-2)
 
 `export_accessible_document` no longer renders TXT and HTML in process: after
@@ -31,9 +21,20 @@ The delivered files are the same, byte for byte.
 - A refused, failed or cancelled export leaves no file and keeps the one that
   was there. `check_cancelled` is honoured before the call and before the file
   is put in place, and `on_receipt` receives the receipt's artifact id.
-- The TXT and HTML catalogue entries are remote bindings. The Toolbox accepts
-  requests of up to 32 MiB, so a document with more embedded images than that
-  is refused.
+- The TXT and HTML catalogue entries are remote bindings.
+- The TXT request goes without the embedded pictures (`metadata.src`), which
+  the TXT does not show. The files are the same; the document sent, and its
+  digest, now depend on the format.
+- A document whose HTML request is above the Toolbox's limit (96 MiB) is
+  delivered without the HTML, with a translated warning on the job page, in the
+  result e-mail and in Telegram (`LOG_HTML_TOO_MANY_IMAGES`). Any other HTML failure, and every TXT failure, still does.
+- The delivery calls (the exports, the PDF/UA audit and the audio) have an
+  identity in the job's journal, derived from what is asked
+  (`export.delivery_operations`). A resumed job that repeats one names the
+  operation it had, at the recorded authority only, and a cancel reaches it.
+  After its first attempt the call no longer moves to another endpoint. Outside
+  the scope the service opens, nothing changes.
+- The Core requires `acessilia-sdk>=0.9.0,<0.10`.
 
 ## 0.3.70 — the delivered document no longer tells about the machine that made it (#804)
 
@@ -67,6 +68,8 @@ gaps, and the Core verifies it before building the manifest.
 - `manifest/slides.py`, `manifest/toolbox_bootstrap_facts.py`,
   `pipeline.fusion.apply_page_routes` and the builder's local ordering and id
   repair were removed. `build_processing_manifest` takes an arranged extraction.
+- `planning.preparation` holds the closed list of what a run may execute before
+  its first plan; a test checks it over whole runs.
 - There is no local fallback. A failed or invalid call ends the job with an
   error that names `document.structure.arrange`. A Toolbox that does not serve
   the capability cannot process a document.
