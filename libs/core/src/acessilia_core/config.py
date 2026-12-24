@@ -179,6 +179,7 @@ class CoreConfig:
 __all__ = [
     "CoreConfig",
     "DocumentConfig",
+    "EXTRACTION_PROVIDERS",
     "ExportConfig",
     "FusionConfig",
     "ModelConfig",
