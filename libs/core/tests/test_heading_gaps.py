@@ -150,3 +150,11 @@ def test_correlates_needs_a_real_heading_at_its_reported_level() -> None:
     assert correlates(elements, [HeadingGap("element-000002", 1, 3)])
     assert not correlates(elements, [HeadingGap("element-000001", 1, 3)])
     assert not correlates(elements, [HeadingGap("element-000002", 1, 1)])
+
+
+def test_correlates_needs_the_level_of_the_heading_before() -> None:
+    elements = _elements()
+
+    assert not correlates(elements, [HeadingGap("element-000002", 9, 3)])
+    elements[0].type = "paragraph"
+    assert correlates(elements, [HeadingGap("element-000002", 0, 3)])

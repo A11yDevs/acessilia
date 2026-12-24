@@ -12,7 +12,7 @@ and a structure-repair capability that is absent or refuses means no
 heading-gap need, never a local fallback (#804 MG-07).
 
 An answer is adopted only while it correlates (ADR-0032): one naming an element
-this document does not have, or a level its element does not report, is not
+this document does not have, or levels its headings do not have, is not
 projected.
 """
 
@@ -52,16 +52,21 @@ def headings_in_reading_order(
 def correlates(
     elements: Sequence[ManifestElement], gaps: Sequence[HeadingGap]
 ) -> bool:
-    """Whether every gap still names an actual heading at its reported level."""
-    by_id = {element.id: element for element in elements}
-    for gap in gaps:
-        element = by_id.get(gap.element_id)
-        if element is None or element.type not in HEADING_TYPES:
-            return False
-        effective_level = 1 if element.type == "title" else element.hierarchy_level
-        if effective_level != gap.current_level:
-            return False
-    return True
+    """Whether every gap names a heading at its level, after a heading at the other.
+
+    Which levels break the hierarchy is the capability's answer; the levels
+    themselves are the document's. The first heading comes after level 0.
+    """
+    around: dict[str, tuple[int, int]] = {}
+    previous = 0
+    for heading in headings_in_reading_order(elements):
+        level = 1 if heading.type == "title" else heading.hierarchy_level
+        around[heading.id] = (previous, level)
+        previous = level
+    return all(
+        around.get(gap.element_id) == (gap.previous_level, gap.current_level)
+        for gap in gaps
+    )
 
 
 def _detected(

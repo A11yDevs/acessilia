@@ -57,9 +57,13 @@ the rescue of a lost block restores an element (RV-06).
   name the contract and the composition this Core was checked against, carry the
   digest of the request and of its own document, satisfy the manifest model, and
   hold together: references, page membership, counts, reading order, heading
-  gaps and page routing. Anything else is `ToolboxProviderOutputInvalid`.
+  gaps and page routing. A gap must carry the levels of its heading and of the
+  heading before it. The routing must be the one the request decided: the pages
+  whose `stats.route` is `mineru` and where the secondary has elements, with
+  their mark, the primary elements they replaced, and the secondary's elements
+  in the document. Anything else is `ToolboxProviderOutputInvalid`.
 - **The secondary extraction's file.** `secondary-<sha>.json` keeps its format.
-  Its replaced primary elements now come from the answer.
+  The answer's replaced primary elements must be the ones the Core sent.
 - **`separate_equation_number`,** which the enrichment still applies to the
   formulas it reads.
 
