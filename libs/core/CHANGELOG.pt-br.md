@@ -19,6 +19,7 @@ sentido.
   provedor que falhou, região sem recorte e reconhecimento que não rodou.
 - O seu `verbalize-formula` vai para `human-review`, o job entrega mesmo assim e
   `technical_warnings` conta essas fórmulas. O resultado não vai para o cache.
+  No perfil causal, a fórmula que a etapa dele lê depois é entregue como fórmula.
 - A conversão desse texto num checkpoint antigo não é entregue. O cache de
   processamento do serviço muda de versão, e resultados antigos não são
   reaproveitados.

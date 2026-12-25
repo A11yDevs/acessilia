@@ -401,9 +401,10 @@ class PddlAccessibilityOrchestrator:
             admission_deferred_ids=planning.admission_deferred_ids,
             executor=executor,
         )
+        left_open = bool(_unsatisfied_selected_obligations(manifest))
         causal_formulas = await causal_runtime.profile_stage(self.planning_profile, manifest, ctx, fast_downward=self.fast_downward, dry_run=self.execute_dry_run, plan_catalog_revision=availability.catalog_revision)
         send_unread_to_review(manifest)
-        self._check_unsatisfied(manifest, execution_report)
+        self._check_unsatisfied(manifest, execution_report, left_open=left_open)
 
         payload = build_pddl_structured_payload(
             file_path=file_path,
@@ -767,12 +768,17 @@ class PddlAccessibilityOrchestrator:
         return manifest, execution_report, plan, comparison, availability
 
     @staticmethod
-    def _check_unsatisfied(manifest: ProcessingManifest, execution_report: ExecutionReport) -> None:
+    def _check_unsatisfied(
+        manifest: ProcessingManifest, execution_report: ExecutionReport, *, left_open: bool = False
+    ) -> None:
         """Fail the job when an obligation that blocks delivery is open.
 
         A run that did not complete fails when nothing is open (the failure is
         elsewhere) or a critical obligation is; with only refinements open, the
-        document is delivered with a technical warning. A completed run is
+        document is delivered with a technical warning. ``left_open`` says that
+        the run ended with an obligation open: when the causal stage closed it
+        since, that is why the run did not complete, and nothing else failed.
+        A completed run is
         held to the same policy for what it left open (the work found after
         it with the discovery budget spent). A dry run's open obligations are
         not checked.
@@ -793,7 +799,7 @@ class PddlAccessibilityOrchestrator:
         # A completed run can still leave obligations open: the ones the
         # reconciliation found after its complete-job (M4b) when the
         # discovery budget was spent. They follow the same policy.
-        if completed and not unsatisfied:
+        if not unsatisfied and (completed or left_open):
             return
         critical = [
             obligation for obligation in unsatisfied

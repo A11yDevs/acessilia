@@ -18,7 +18,8 @@ meaning.
   fractions, exponents and subscripts. This covers a refused reading, a failed
   provider, a region without a crop and a recognition that did not run.
 - Its `verbalize-formula` goes to `human-review`, the job still delivers, and
-  `technical_warnings` counts these formulas. The result is not cached.
+  `technical_warnings` counts these formulas. The result is not cached. With the
+  causal profile, a formula its own stage reads afterwards is delivered as such.
 - A conversion of such text in an older checkpoint is not delivered. The
   service's processing cache changes version, so older results are not reused.
 - A reading that agrees with the text layer but is wrong is still accepted.
