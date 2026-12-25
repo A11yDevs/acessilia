@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import json
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -525,3 +526,60 @@ def test_the_text_kept_with_the_pages_does_not_change_their_document(conversions
 
     assert _content(documents[0]) == _content(documents[1])
 
+
+# -- What identifies an assembly ----------------------------------------------
+
+
+@pytest.mark.parametrize("change", [
+    {"title": "Another title"}, {"language": "en-US"}, {"verbosity": "technical"},
+    {"source_name": "another.pdf"}, {"audience": ("reader", "auditor")},
+])
+def test_every_option_goes_in_the_request_that_identifies_the_assembly(canonical_prepare, change):
+    """``revision`` covers the structure only; the Toolbox keys its cache by the whole request."""
+    for options in (OPTIONS, replace(OPTIONS, **change)):
+        deliver_text("A sentence.", options, toolbox=toolbox_config())
+
+    first, second = canonical_prepare.requests
+    assert first["source"] == second["source"]
+    # In plain text, the added sentences follow the document's language.
+    follows = {"texts"} if "language" in change else set()
+    assert {key for key in first if first[key] != second[key]} == {"document"} | follows
+
+
+def test_the_language_of_the_text_goes_in_the_request(canonical_prepare):
+    for language in ("pt-BR", "en-US"):
+        manifest = build_manifest([build_element("p", "paragraph", text="A paragraph.")], [])
+        manifest.language = language
+        _assemble(manifest)
+
+    first, second = canonical_prepare.requests
+    assert {key for key in first if first[key] != second[key]} == {"texts"}
+
+
+@pytest.mark.parametrize("text", ["the lines\nas they are", "the lines as they are", "something else"])
+def test_a_cached_page_without_blocks_adds_nothing_from_the_text(conversions, canonical_prepare, text):
+    """One page with blocks is enough: the text kept beside the pages is not read."""
+    payload = copy.deepcopy(RECORDED["payload"])
+    expected = deliver_cached(payload, OPTIONS, source_path="/tmp/report.pdf", toolbox=toolbox_config()).document
+    changed = copy.deepcopy(RECORDED["payload"])
+    changed["pages"].append({"page_number": len(changed["pages"]) + 1, "text": "loose text", "blocks": []})
+    changed["text"] = text
+
+    document = deliver_cached(changed, OPTIONS, source_path="/tmp/report.pdf", toolbox=toolbox_config()).document
+
+    assert document["sections"] == expected["sections"] and document["title"] == expected["title"]
+
+
+@pytest.mark.parametrize("change, why", [
+    (lambda document: document.update(title="Another"), "title"),
+    (lambda document: document["sections"][0]["blocks"][0].update(text="Another sentence."), "blocks"),
+])
+def test_the_second_answer_about_plain_text_must_read_the_same(conversions, canonical_prepare, change, why):
+    """It brings no pages, so its title and its blocks are what tells."""
+    def answer_change(answer):
+        if len(canonical_prepare.requests) == 2:
+            _signed(answer, lambda result: change(result["document"]))
+
+    canonical_prepare.change = answer_change
+    with pytest.raises(ToolboxContractViolation, match=f"second answer: {why}"):
+        deliver_text("# Report\n\nA sentence.\n\n$$x=y$$", OPTIONS, toolbox=toolbox_config())

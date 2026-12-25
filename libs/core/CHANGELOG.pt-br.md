@@ -26,6 +26,8 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - **Removidos:** `pipeline.canonical_builder.build_canonical_document`, o módulo
   `pipeline.table_ast` e os nomes depreciados de `pipeline.validators`; importe-os de
   `docstruct.validation`.
+- A segunda resposta de uma montagem é recusada quando o título ou o texto de um bloco
+  difere da primeira; no texto simples e nas páginas do cache, só as fórmulas eram comparadas.
 
 ## 0.3.80 — um job retomado repete as exportações com a mesma operação (#1288)
 

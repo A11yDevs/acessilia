@@ -25,6 +25,8 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 - **Removed:** `pipeline.canonical_builder.build_canonical_document`, the
   `pipeline.table_ast` module and the deprecated names of `pipeline.validators`; import
   those from `docstruct.validation`.
+- The second answer of an assembly is refused when its title or a block's text differs from
+  the first; plain text and cached pages had only their formulas compared.
 
 ## 0.3.80 — a resumed job repeats its exports under the same operation (#1288)
 
