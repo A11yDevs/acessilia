@@ -2,6 +2,19 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.79 — a recusa da identidade da Toolbox é registrada como é (#1280)
+
+Com `TOOLBOX_VERIFY_AUTHORITY` ligada, uma chamada pode terminar porque a
+identidade da Toolbox foi recusada. O registro da tentativa dizia `degraded` e
+repetível, mesmo quando a instância podia ter um resultado.
+
+- A recusa antes do envio é registrada como `failed` e não repetível. A que
+  chega com a resposta não registra estado: o journal mantém a operação sem
+  desfecho.
+- O registro de uma chamada que falhou diz qual foi a operação e, na marcação de
+  fórmulas no texto, o motivo.
+- A falha e as decisões de uma comparação da fusão dizem o mesmo estado.
+
 ## 0.3.77 — a Toolbox renderiza o DOCX e o PDF/UA a partir do documento canônico (AEP-0002, tarefa 12A-3)
 
 O Core não monta mais a AST do Pandoc. Ele envia o documento canônico para
