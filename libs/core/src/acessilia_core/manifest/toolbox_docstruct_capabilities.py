@@ -25,15 +25,21 @@ capabilities replace left the Core with this migration (spec §7 of #1135).
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.hashing import json_sha256
 from acessilia_core.manifest.models import ProcessingManifest
-from acessilia_core.ports import CallOperationSlot, RunPorts, remote_operation
+from acessilia_core.ports import (
+    CallOperationSlot,
+    RunPorts,
+    answer_of,
+    failed_call,
+    remote_operation,
+)
 from acessilia_core.remote_call_correlation import (
     call_request_fingerprint,
     call_target_slot,
@@ -51,16 +57,23 @@ from acessilia_sdk.toolbox.errors import (
 )
 from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 
+#: The Toolbox instance that answers is not, or may not be, the one that holds
+#: the operation. Raised before the request is sent or on reading its answer.
+AUTHORITY_ERRORS: tuple[type[Exception], ...] = (
+    ToolboxAuthorityMismatch,
+    ToolboxAuthoritySubstituted,
+    ToolboxAuthorityUnconfirmed,
+)
+
 #: Errors whose outcome the Core cannot know, plus the ones it never converts
 #: into a method failure (spec §8.1 of #1135; ADR-0040): an authority refusal, a
 #: cancellation, a wait timeout, a pending recovery and an answer that violates
 #: its own published contract all propagate. A cancellation and a contract
 #: violation are decided outcomes, so their record is written before the error
-#: leaves; a wait timeout and a recovery keep it unwritten.
+#: leaves; a wait timeout and a recovery keep it unwritten, and an authority
+#: refusal is decided only before the request is sent (:func:`outcome_unknown`).
 PROPAGATING_ERRORS: tuple[type[Exception], ...] = (
-    ToolboxAuthorityMismatch,
-    ToolboxAuthoritySubstituted,
-    ToolboxAuthorityUnconfirmed,
+    *AUTHORITY_ERRORS,
     ToolboxOperationCancelled,
     ToolboxOperationWaitTimeout,
     ToolboxProviderOutputInvalid,
@@ -223,14 +236,25 @@ def verified_document(
     return document
 
 
+def outcome_unknown(error: BaseException) -> bool:
+    """Whether the Toolbox may still hold a result for the call that failed.
+
+    No state is recorded then: the journal keeps the row unresolved, and a
+    decided state would contradict it (#1280).
+    """
+    return isinstance(error, UNKNOWN_OUTCOME_ERRORS) or (
+        isinstance(error, AUTHORITY_ERRORS) and failed_call(error).maybe_admitted
+    )
+
+
 def retryable(error: BaseException) -> bool:
     """Whether the same call, sent again by a new execution, may succeed.
 
     A transient or capability-side failure may be retried; a deterministic
-    rejection of the input, and an answer that violates its own contract, may
-    not (spec §8.2.1 of #1135).
+    rejection of the input, an answer that violates its own contract and an
+    authority refusal may not (spec §8.2.1 of #1135).
     """
-    if isinstance(error, ToolboxProviderOutputInvalid):
+    if isinstance(error, (ToolboxProviderOutputInvalid, *AUTHORITY_ERRORS)):
         return False
     return not isinstance(error, DETERMINISTIC_ERRORS)
 
@@ -243,7 +267,12 @@ def terminal_state(error: BaseException) -> str:
     continued past is ``degraded``, unless the caller decides the method refuses
     (then it passes ``failed`` itself).
     """
-    return "failed" if isinstance(error, ToolboxProviderOutputInvalid) else "degraded"
+    untrusted = isinstance(error, (ToolboxProviderOutputInvalid, *AUTHORITY_ERRORS))
+    return "failed" if untrusted else "degraded"
+
+
+#: The typed answer a caller reads from a verified document.
+ParsedT = TypeVar("ParsedT")
 
 
 @dataclass(frozen=True)
@@ -270,8 +299,13 @@ class CapabilitySeam:
         toolbox: ToolboxConfig,
         ports: RunPorts | None,
         target_id: str,
-    ) -> tuple[dict[str, Any], VerifiedBinding, str | None]:
-        """One verified answer, with its binding and the journal's operation id."""
+        parse: Callable[[dict[str, Any]], ParsedT],
+    ) -> tuple[ParsedT, VerifiedBinding, str | None]:
+        """One verified answer, with its binding and the journal's operation id.
+
+        An error names its operation (:func:`acessilia_core.ports.failed_call`),
+        whether the call or the reading of its answer raised it.
+        """
         slot, fingerprint = journal_identity(
             capability=self.capability_id,
             operation=request["operation"],
@@ -281,7 +315,6 @@ class CapabilitySeam:
             target_id=target_id,
         )
         operations = None if ports is None else ports.operations
-        operation_id: str | None = None
         with remote_operation(
             operations,
             slot,
@@ -295,20 +328,22 @@ class CapabilitySeam:
             envelope = await client.execute_document(
                 request, use_remote_cache=toolbox.use_remote_cache
             )
-            operation_id = None if operations is None else identifier
-        document = verified_document(
-            envelope,
-            contract=self.contract,
-            operation=request["operation"],
-            capability=self.label,
-        )
-        binding = verified_binding(
-            document, request, composition=self.composition, capability=self.label
-        )
-        return document, binding, operation_id
+        operation_id = None if operations is None else identifier
+        with answer_of(operation_id):
+            document = verified_document(
+                envelope,
+                contract=self.contract,
+                operation=request["operation"],
+                capability=self.label,
+            )
+            binding = verified_binding(
+                document, request, composition=self.composition, capability=self.label
+            )
+            return parse(document), binding, operation_id
 
 
 __all__ = [
+    "AUTHORITY_ERRORS",
     "CapabilitySeam",
     "DETERMINISTIC_ERRORS",
     "PROPAGATING_ERRORS",
@@ -321,6 +356,7 @@ __all__ = [
     "manifest_revision",
     "open_client",
     "OutcomeMixin",
+    "outcome_unknown",
     "request_digest",
     "retryable",
     "terminal_state",

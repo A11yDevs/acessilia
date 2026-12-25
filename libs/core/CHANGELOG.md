@@ -2,6 +2,19 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.79 — a refused Toolbox identity is recorded as what it is (#1280)
+
+With `TOOLBOX_VERIFY_AUTHORITY` on, a call can end because the Toolbox's
+identity was refused. The attempt's capability record said `degraded` and
+retryable, even when the instance might hold a result.
+
+- A refusal before the request is sent is recorded as `failed` and not
+  retryable. One that comes with the answer records no state: the journal keeps
+  the operation unresolved.
+- The record of a failed call names its operation, and the reason of a failed
+  inline math call.
+- The failure and the decisions of a fusion comparison say the same state.
+
 ## 0.3.78 — a misread table or code block no longer fails the job (#1282, #1283)
 
 - A table with rows of different widths, or a code block without indentation, is

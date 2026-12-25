@@ -35,6 +35,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Generic, TypeVar
 
 from acessilia_core.capability_records import (
@@ -49,11 +50,11 @@ from acessilia_core.logger import logger
 from acessilia_core.manifest.models import MediaFacts, ProcessingManifest
 from acessilia_core.manifest.toolbox_docstruct_capabilities import (
     PROPAGATING_ERRORS,
-    UNKNOWN_OUTCOME_ERRORS,
     CapabilitySeam,
     OutcomeMixin,
     VerifiedBinding,
     open_client,
+    outcome_unknown,
     request_digest,
     retryable,
     terminal_state,
@@ -72,7 +73,7 @@ from acessilia_core.manifest.visual_context_wire import (
     parse_deduplicate,
     parse_ownership,
 )
-from acessilia_core.ports import RunPorts
+from acessilia_core.ports import RunPorts, answer_of, failed_call
 from acessilia_sdk.toolbox.clients import ToolboxVisualContextClient
 from acessilia_sdk.toolbox.errors import ToolboxOperationCancelled
 
@@ -113,6 +114,7 @@ class VisualContextFailure:
     input_digest: str = ""
     applied: str = "degraded"
     retryable: bool = True
+    operation_id: str | None = None
 
 
 #: The typed answer of an operation: the ownership or the deduplicated text.
@@ -174,6 +176,7 @@ class VisualContextOutcome(OutcomeMixin, Generic[AnswerT]):
                 # (``failed``) -- spec §9.
                 applied=applied,
                 reason=reason or failure.error_type or failure.reason,
+                operation_id=failure.operation_id,
             ),
         )
 
@@ -293,6 +296,7 @@ def _terminal(error: BaseException) -> VisualContextFailure:
         error_type=type(error).__name__,
         applied="cancelled" if isinstance(error, ToolboxOperationCancelled) else terminal_state(error),
         retryable=retryable(error),
+        operation_id=failed_call(error).operation_id,
     )
 
 
@@ -314,6 +318,7 @@ def _record_terminal(
         input_digest=request_digest(request),
         applied=failure.applied,
         retryable=failure.retryable,
+        operation_id=failure.operation_id,
     )
     record_decisions(
         None if ports is None else ports.capability_records,
@@ -361,25 +366,21 @@ async def analyze_ownership(
     async with open_client(ToolboxVisualContextClient, toolbox) as client:
         for request in requests:
             try:
-                document, binding, operation_id = await SEAM.answer(
+                parsed, binding, operation_id = await SEAM.answer(
                     client,
                     request,
                     manifest=manifest,
                     toolbox=toolbox,
                     ports=ports,
-                    target_id=(
-                        f"{operation}:"
-                        + ",".join(
-                            str(page)
-                            for page in _values(request, "pages", "page_number")
-                        )
-                    ),
+                    target_id=f"{operation}:"
+                    + ",".join(map(str, _values(request, "pages", "page_number"))),
+                    parse=partial(parse_ownership, request=request),
                 )
-                parsed = parse_ownership(document, request)
-                if executed and binding.versions != executed[0].versions:
-                    raise _versions_disagree(executed[0].versions, binding.versions)
+                with answer_of(operation_id):
+                    if executed and binding.versions != executed[0].versions:
+                        raise _versions_disagree(executed[0].versions, binding.versions)
             except PROPAGATING_ERRORS as exc:
-                if not isinstance(exc, UNKNOWN_OUTCOME_ERRORS):
+                if not outcome_unknown(exc):
                     _record_terminal(
                         operation,
                         executed,
@@ -401,6 +402,7 @@ async def analyze_ownership(
                         pages=_values(request, "pages", "page_number"),
                         input_digest=request_digest(request),
                         retryable=retryable(exc),
+                        operation_id=failed_call(exc).operation_id,
                     ),
                     target_ids=_values(request, "elements", "id"),
                 )
@@ -466,17 +468,17 @@ async def deduplicate_description(
         )
     async with open_client(ToolboxVisualContextClient, toolbox) as client:
         try:
-            document, binding, operation_id = await SEAM.answer(
+            parsed, binding, operation_id = await SEAM.answer(
                 client,
                 request,
                 manifest=manifest,
                 toolbox=toolbox,
                 ports=ports,
                 target_id=f"{operation}:{element_id}",
+                parse=parse_deduplicate,
             )
-            parsed = parse_deduplicate(document)
         except PROPAGATING_ERRORS as exc:
-            if not isinstance(exc, UNKNOWN_OUTCOME_ERRORS):
+            if not outcome_unknown(exc):
                 _record_terminal(operation, (), request, exc, ports, (element_id,))
             raise
         except Exception as exc:  # noqa: BLE001 - classified below
@@ -489,6 +491,7 @@ async def deduplicate_description(
                     element_ids=(element_id,),
                     input_digest=request_digest(request),
                     retryable=retryable(exc),
+                    operation_id=failed_call(exc).operation_id,
                 ),
                 target_ids=(element_id,),
             )
