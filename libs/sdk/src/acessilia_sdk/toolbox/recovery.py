@@ -47,7 +47,6 @@ class RecoveryPermission(Protocol):
 
         ``operation`` is the call's identity, ``None`` for a call that has none.
         """
-        ...
 
 
 @dataclass
