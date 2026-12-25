@@ -11,6 +11,8 @@ from __future__ import annotations
 import copy
 import json
 import re
+import shutil
+from pathlib import Path
 
 import httpx
 import pytest
@@ -29,7 +31,7 @@ from acessilia_sdk.toolbox.errors import (
 from acessilia_sdk.toolbox.operation import OPERATION_ID_HEADER
 from acessilia_sdk.toolbox.recovery import grant_recovery, is_automatic_recovery
 from backend.config.settings import settings
-from backend.services import job_checkpoint, operation_journal
+from backend.services import job_checkpoint, job_store, operation_journal
 from backend.services.job_store import load_record
 from backend.services.recovery_permission import PilotRecovery
 from tests.core_config_support import core_config
@@ -279,6 +281,56 @@ async def test_a_pilot_job_that_crashes_in_its_assembly_finishes_under_the_same_
     assert left and left <= {entry.operation_id for entry in entries}
     # One identity for each formula conversion, however many times it was asked.
     assert len({item for item in _called(route) if item[0].startswith("math.")}) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stopped", ["assembly", "export"])
+async def test_a_pilot_job_that_crashed_in_its_delivery_never_comes_back_from_a_backup(
+    stopped, restarted, isolated_worker, respx_mock, canonical_prepare, canonical_export, tmp_path, monkeypatch
+):
+    """The delivery sends calls after the plan, and the backup says nothing of the later ones."""
+    from backend import database_backup
+    from backend.api import worker
+
+    class Crash(BaseException):
+        pass
+
+    def crash(_answer):
+        raise Crash
+
+    respx_mock.post(url__regex=rf"{BASE}/.*").mock(side_effect=_math_answer)
+    if stopped == "assembly":
+        canonical_prepare.change = crash
+    else:
+        canonical_export.change = crash
+    with monkeypatch.context() as ended, pytest.raises(Crash):
+        ended.setattr(job_checkpoint, "clear", lambda _task_id: None)
+        await restarted(scope="scope-1")
+    (tmp_path / "doc.pdf").write_bytes(b"%PDF-assembly-recovery")
+    with job_store.connection() as connection:
+        connection.execute(
+            "UPDATE api_jobs SET request=json_set(request, '$.commitment_scope', 'scope-1')"
+        )
+    assert load_record(TASK)["status"]["status"] == "processing"
+    asked = len(canonical_prepare.requests), len(canonical_export.requests), len(respx_mock.calls)
+    entries = operation_journal.list_task_entries(TASK)
+    assert entries
+
+    backup = tmp_path / "copy.db"
+    assert database_backup.back_up(backup) == 1
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{settings.db_path}{suffix}").unlink(missing_ok=True)
+    shutil.copyfile(backup, settings.db_path)
+    operation_journal.reset_migration_cache()
+    await worker.recover_pending_jobs()
+
+    assert isolated_worker.qsize() == 0
+    status = load_record(TASK)["status"]
+    assert (status["status"], status["recovery_required"]) == ("error", "database_restored")
+    assert operation_journal.list_task_entries(TASK) == entries
+    assert asked == (
+        len(canonical_prepare.requests), len(canonical_export.requests), len(respx_mock.calls)
+    )
 
 
 @pytest.mark.asyncio
