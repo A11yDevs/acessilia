@@ -11,6 +11,19 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - As operações e as entradas de cache da Toolbox de exportações feitas por um Core
   anterior não são reaproveitadas.
 
+## 0.3.79 — a recusa da identidade da Toolbox é registrada como é (#1280)
+
+Com `TOOLBOX_VERIFY_AUTHORITY` ligada, uma chamada pode terminar porque a
+identidade da Toolbox foi recusada. O registro da tentativa dizia `degraded` e
+repetível, mesmo quando a instância podia ter um resultado.
+
+- A recusa antes do envio é registrada como `failed` e não repetível. A que
+  chega com a resposta não registra estado: o journal mantém a operação sem
+  desfecho.
+- O registro de uma chamada que falhou diz qual foi a operação e, na marcação de
+  fórmulas no texto, o motivo.
+- A falha e as decisões de uma comparação da fusão dizem o mesmo estado.
+
 ## 0.3.78 — tabela ou código mal lido não derruba mais o job (#1282, #1283)
 
 - Uma tabela com linhas de larguras diferentes, ou um bloco de código sem recuo, é

@@ -70,7 +70,9 @@ from acessilia_core.logger import logger
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.manifest.toolbox_docstruct_capabilities import (
     DETERMINISTIC_ERRORS as _SHARED_DETERMINISTIC_ERRORS,
+    PROPAGATING_ERRORS,
     manifest_revision,
+    outcome_unknown,
     retryable as _shared_retryable,
     terminal_state as _shared_terminal_state,
 )
@@ -92,7 +94,7 @@ from acessilia_core.pipeline.fusion_compare_wire import (
     pages_digest,
     unique_ids,
 )
-from acessilia_core.ports import RunPorts, remote_operation
+from acessilia_core.ports import RunPorts, answer_of, failed_call, remote_operation
 from acessilia_core.remote_call_correlation import (
     call_request_fingerprint,
     call_target_slot,
@@ -101,42 +103,12 @@ from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.clients import ToolboxFusionCompareClient
 from acessilia_sdk.toolbox.errors import (
-    ToolboxAuthorityMismatch,
-    ToolboxAuthoritySubstituted,
-    ToolboxAuthorityUnconfirmed,
     ToolboxOperationCancelled,
-    ToolboxOperationWaitTimeout,
-    ToolboxProviderOutputInvalid,
     ToolboxUploadTooLarge,
 )
-from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 
 #: The capability id, at the version the SDK allowlist binds.
 CAPABILITY = "document.fusion.compare@1"
-
-#: Errors whose outcome the Core cannot know: the original call may still be
-#: running or may have answered. They propagate, the journal keeps its row
-#: unresolved, and no durable state is written (spec §6 of #1130).
-UNKNOWN_OUTCOME_ERRORS: tuple[type[Exception], ...] = (
-    ToolboxOperationWaitTimeout,
-    ToolboxRecoveryRequired,
-)
-
-#: Errors the seam never converts into a method failure: an authority refusal
-#: cannot authorize another method under another authority, a cancellation is a
-#: terminal outcome rather than a quality gap, an answer that violates its own
-#: published contract is a defect, and a wait timeout or a pending recovery is
-#: an outcome the Core cannot know (ADR-0040, #1003, spec §6 of #1130). The
-#: executor already gives each of them its own handling.
-PROPAGATING_ERRORS: tuple[type[Exception], ...] = (
-    ToolboxAuthorityMismatch,
-    ToolboxAuthoritySubstituted,
-    ToolboxAuthorityUnconfirmed,
-    ToolboxOperationCancelled,
-    ToolboxOperationWaitTimeout,
-    ToolboxProviderOutputInvalid,
-    ToolboxRecoveryRequired,
-)
 
 
 @dataclass(frozen=True)
@@ -209,6 +181,7 @@ class CompareFailure:
     applied: str = "degraded"
     #: Whether the same call, sent again, may succeed (spec 8.2.1 of #1135).
     retryable: bool = True
+    operation_id: str | None = None
 
     def to_evidence(self) -> dict[str, Any]:
         """The telemetry of a refused call: no canonical state (#1130 AR-02)."""
@@ -327,6 +300,7 @@ class CompareOutcome:
             applied=failure.applied,
             label=_label("", pages),
             reason=failure.error_type or failure.reason,
+            operation_id=failure.operation_id,
         )
 
 
@@ -558,12 +532,10 @@ def _answer(
             )
     finally:
         run_sync(client.close())
-    document = verified_document(envelope, request["operation"])
-    return (
-        document,
-        verified_binding(document, request),
-        None if operations is None else operation_id,
-    )
+    journaled_id = None if operations is None else operation_id
+    with answer_of(journaled_id):
+        document = verified_document(envelope, request["operation"])
+        return document, verified_binding(document, request), journaled_id
 
 
 def _run_batch(
@@ -612,7 +584,8 @@ def _run_batch(
         raise _BatchFailure(
             _page_numbers(request), str(request["context"]["input_digest"]), exc
         ) from exc
-    return list(PARSERS[operation](document, pages)), _record(request, binding, operation_id)
+    with answer_of(operation_id):
+        return list(PARSERS[operation](document, pages)), _record(request, binding, operation_id)
 
 
 def _record(
@@ -805,6 +778,7 @@ def _failed_outcome(
             input_digest=failure.input_digest,
             applied=_terminal_state(failure.error),
             retryable=_retryable(failure.error),
+            operation_id=failed_call(failure.error).operation_id,
         ),
     )
 
@@ -836,13 +810,16 @@ def _record_terminal(
     """Record the atomic-unit decisions of a terminal outcome before it propagates.
 
     A cancellation and an answer that violates its own contract are decided
-    outcomes and are recorded; a wait timeout and a pending recovery are not --
+    outcomes and are recorded; a wait timeout, a pending recovery and an
+    authority refusal of a request already sent are not --
     the journal keeps the row unresolved and the durable record writes no state,
     so it never asserts a decision the Core could not make (spec §6).
     """
-    if isinstance(error, UNKNOWN_OUTCOME_ERRORS):
+    if outcome_unknown(error):
         return
-    cancelled = isinstance(error, ToolboxOperationCancelled)
+    applied = (
+        "cancelled" if isinstance(error, ToolboxOperationCancelled) else _terminal_state(error)
+    )
     outcome = CompareOutcome(
         operation=operation,
         context=context,
@@ -853,12 +830,14 @@ def _record_terminal(
             pages=tuple(page.page_number for page in batch),
             error_type=type(error).__name__,
             input_digest=pages_digest([page.payload for page in batch]),
-            applied="cancelled" if cancelled else _terminal_state(error),
+            applied=applied,
+            retryable=_retryable(error),
+            operation_id=failed_call(error).operation_id,
         ),
     )
     record_decisions(
         None if ports is None else ports.capability_records,
-        outcome.decisions(applied="cancelled" if cancelled else "failed", reason=None),
+        outcome.decisions(applied=applied, reason=None),
     )
 
 
