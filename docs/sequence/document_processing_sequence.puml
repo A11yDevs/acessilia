@@ -60,13 +60,13 @@ note over Builder, Export
 end note
 
 Orchestrator -> Export: render formats
-loop requested pure exports (Pandoc AST, benchmark Markdown)
+loop requested pure exports (Pandoc AST)
   Export -> PureExport: canonical document, format options
   PureExport -> Walker: walk(document, visitor, select)
   Walker -> PureExport: section hooks and per-type/default callbacks
   PureExport --> Walker: rendered values (no I/O)
   Walker --> PureExport: ordered results
-  PureExport --> Export: AST / Markdown
+  PureExport --> Export: AST
 end
 note over PureExport, Walker
   Each serializer keeps its current omission/filter policy.

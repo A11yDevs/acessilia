@@ -2,6 +2,22 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.74 — o job não grava mais o Markdown de benchmark (AEP-0002, tarefa 12A-4)
+
+Cada conversão gravava um arquivo interno `*.drbench.md`, que nenhum usuário
+recebia e nenhum outro componente lia. A etapa saiu do plano do worker; os
+arquivos entregues, a ordem deles e o ZIP não mudam, e o progresso passa de 0,85
+(TXT) para 0,90 (HTML).
+
+- **Incompatível** `acessilia_core.export.catalog` perde `DRBENCH_MD`, e
+  `CATALOG`, a entrada `drbench_md`.
+  `acessilia_core.export.exporters.drbench_md_exporter` e
+  `STAGE_EXPORTING_DRBENCH_MD` foram removidos.
+- Os arquivos dos jobs anteriores saem pela limpeza normal, e um job iniciado na
+  versão anterior termina quando é retomado.
+- `docstruct.export.markdown.document_to_markdown` continua no Docstruct, onde
+  `scripts/bench` e `scripts/drbench` o usam.
+
 ## 0.3.73 — a primeira extração só aceita docling e mineru (#1262)
 
 - **Quebra** `config.EXTRACTION_PROVIDERS` lista os provedores com que uma

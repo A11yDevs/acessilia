@@ -56,7 +56,7 @@ sanitizador existente.
   extensões com tipo de bloco suportado e metadados. Não se descarta conteúdo
   silenciosamente para obter conformidade.
 - Serializadores puros mantêm fallback e goldens E1.0. Markdown interno de
-  benchmark continua fora do gate. Áudio e ZIP usam as saídas já validadas do
+  benchmark continua fora do gate (retirado no Core 0.3.74). Áudio e ZIP usam as saídas já validadas do
   worker. Schema, contratos do SDK, perfis e sufixos permanecem iguais. Este ADR
   implementa a ativação separada prevista no ADR 0023; decisões de empacotamento
   e pureza permanecem válidas.

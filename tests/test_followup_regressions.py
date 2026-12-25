@@ -142,7 +142,7 @@ def test_audio_failure_or_cancellation_propagates_and_closes_the_client(
     asyncio.run(run())
 
 
-def test_drbench_markdown_remains_internal(monkeypatch, tmp_path):
+def test_the_benchmark_markdown_of_old_jobs_is_never_offered(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 
     from backend.api.app import app

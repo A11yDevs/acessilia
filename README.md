@@ -26,7 +26,7 @@ local fallback, and DOCX and PDF/UA through their own capabilities. See the
 Format metadata is shared by export dispatch, the worker and download surfaces.
 `docstruct.export.formats.FormatSpec` owns pure identity; the Core catalogue owns
 delivery roles and public filenames; the worker owns execution order and flags.
-Legacy PDF downloads and internal benchmark output keep their distinct roles.
+Legacy PDF downloads keep their distinct role.
 See [ADR 0025](docs/adr/0025-format-catalogue-ownership.md).
 
 The accessible-document JSON Schema ships in the docstruct wheel. Consumers

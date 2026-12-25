@@ -148,7 +148,7 @@ async def test_the_worker_marks_what_a_reader_gets_and_stores_the_document_unmar
         return False
 
     monkeypatch.setattr("backend.service.process", process)
-    for name in ["export_txt", "export_docx", "export_pdf_ua", "export_drbench_md", "export_accessible_document"]:
+    for name in ["export_txt", "export_docx", "export_pdf_ua", "export_accessible_document"]:
         monkeypatch.setattr(worker, name, recorder(name))
     monkeypatch.setattr(worker, "export_mp3", audio)
     monkeypatch.setattr(worker, "send_confirmation_email", no_email)
@@ -169,7 +169,6 @@ async def test_the_worker_marks_what_a_reader_gets_and_stores_the_document_unmar
     assert manager.obter("marked")["status"] == "done"
     for name in ["export_txt", "html", "export_docx", "export_pdf_ua"]:
         assert markers(exported[name]) == expected, name
-    assert markers(exported["export_drbench_md"]) == []
     stored = json.loads(manager.obter("marked")["resultado"])
     assert markers(stored) == []
 
