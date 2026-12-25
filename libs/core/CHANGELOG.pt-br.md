@@ -42,6 +42,8 @@ recusa também roda na Toolbox, em uma única requisição.
   foram removidas. As três mensagens `LOG_PDF_UA_MATH_*` continuam.
 - **Incompatível** o terceiro parâmetro de `export_docx` se chama `title`, como em
   `export_pdf_ua`, e não `filename`.
+- Um job retomado repete cada exportação com a operação que já registrou. O `id`
+  aleatório do documento ia no pedido e dava outra identidade à chamada.
 - O Core recusa um arquivo renderizado por outra composição ou outro Docstruct:
   `SUPPORTED_RENDER_VERSIONS` lista as versões aceitas.
 - Um job cancelado também interrompe a exportação DOCX ou PDF/UA antes de o

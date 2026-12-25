@@ -105,9 +105,10 @@ def test_the_request_carries_the_unfiltered_document_and_no_metadata(
     [request] = canonical_export.requests
     normalized = sanitize_canonical_document(document)
     del normalized["metadata"]
+    normalized["id"] = "document"  # not the one drawn for this delivery
     assert request["document"] == normalized
     assert request["source"] == {
-        "document_id": "doc-1",
+        "document_id": "document",
         "revision": document_digest(normalized),
         "digest": document_digest(normalized),
     }
@@ -292,3 +293,16 @@ def test_the_core_does_not_import_the_renderers():
                 found.append(f"{path.relative_to(root)}:{node.lineno}")
     assert not found
     assert not list((root / "export" / "renderers").glob("*.py"))
+
+
+@pytest.mark.parametrize("format_name", ["txt", "html", "docx", "pdf_ua"])
+def test_two_deliveries_of_a_document_ask_for_the_same_file(format_name):
+    """The document's ``id`` is drawn at each delivery; a resumed job must not see it (ADR-0020)."""
+    document = {"language": "en", "title": "T", "sections": [], "metadata": {}}
+
+    first, second = (
+        module.outbound_document({**document, "id": drawn}, format_name)
+        for drawn in ("doc-1", "doc-2")
+    )
+
+    assert first == second

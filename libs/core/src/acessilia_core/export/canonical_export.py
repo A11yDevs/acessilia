@@ -55,6 +55,8 @@ SUPPORTED_RENDER_VERSIONS = (
     ("canonical-export/2.0.0", "0.6.4"),
     ("canonical-export/2.0.0", "0.6.5"),
 )
+#: The Toolbox gets a fixed document id, so equal content is one operation.
+_DOCUMENT_ID = "document"
 #: The text the HTML page adds to the document, translated at each export.
 _HTML_LABELS = {
     "table_of_contents": MSG_HTML_TABLE_OF_CONTENTS,
@@ -71,8 +73,12 @@ def outbound_document(document: dict[str, Any], format_name: str) -> dict[str, A
     embedded pictures (``metadata.src``), which can make most of the request, so
     the other formats go without them. So the document sent, and its
     digest, depend on the format.
+
+    The ``id`` sent is fixed. The document's own is drawn at each delivery, so with
+    it a resumed job would ask for the same file under another operation (ADR-0020).
     """
     content = {key: value for key, value in document.items() if key != "metadata"}
+    content["id"] = _DOCUMENT_ID
     if format_name != "html":
         content["sections"] = _without_pictures(content["sections"])
     return content
@@ -204,10 +210,8 @@ def export_canonical(
     content = outbound_document(document, format_name)
     export = _export_of(format_name, recovery_attempts)
     lang = content["language"]
-    # The content's own identity: the request carries no job or plan id. The
-    # content includes the document's ``id``, drawn each time the document is
-    # assembled, so only a repeat with this same document is the same request
-    # to the Toolbox; equal documents of two assemblies are not.
+    # The content's own identity, so the Toolbox cache is shared by equal
+    # documents and the request itself carries no job, plan or document id.
     revision = document_digest(content)
 
     async def call(destination: Path) -> dict[str, Any]:

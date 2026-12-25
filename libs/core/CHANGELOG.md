@@ -41,6 +41,8 @@ LaTeX refuses also runs in the Toolbox, in a single request.
   removed. The three `LOG_PDF_UA_MATH_*` messages stay.
 - **Breaking** `export_docx` names its third parameter `title`, as `export_pdf_ua`
   does, not `filename`.
+- A resumed job repeats each export under the operation it already recorded. The
+  document's random `id` went in the request and gave the call another identity.
 - The Core refuses a file that another composition or Docstruct rendered:
   `SUPPORTED_RENDER_VERSIONS` lists the accepted ones.
 - A cancelled job also stops a DOCX or PDF/UA export before its file is
