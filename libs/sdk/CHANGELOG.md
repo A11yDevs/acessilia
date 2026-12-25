@@ -7,6 +7,9 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Changed** The default provider of `audio.synthesize` is `piper-tts` (ADR-0045);
+  it was `edge-tts`. `ToolboxAudioClient.synthesize` takes no `voice` to use the
+  provider's default one.
 - **Changed** `read_normalization` also accepts `docstruct-text` 1.1.1 with
   Docstruct 0.6.6, whose `norm_fix` is the one of 0.6.5 (#1302).
 - **Changed** `read_normalization` also accepts `docstruct-text` 1.1.1 with

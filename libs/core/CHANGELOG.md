@@ -2,6 +2,17 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.84 — the MP3 is spoken by Piper (ADR-0045)
+
+- The default provider of `audio.synthesize` is `piper-tts`, which runs on the server.
+  It was `edge-tts`, which sends the text to Microsoft and is now off in the Toolbox.
+- `ExportConfig.tts_voice` may be empty: the Toolbox then uses the provider's default
+  voice. `TTS_VOICE` is empty by default; it was a voice only `edge-tts` has.
+- A deployment whose `.env` sets `TOOLBOX_AUDIO_PROVIDER=edge-tts` or
+  `TTS_VOICE=pt-BR-FranciscaNeural` must remove both lines.
+- Needs a Toolbox whose `piper-tts` answers MP3 (acessilia-toolbox#367). With an older
+  one the job reports the MP3 as unavailable.
+
 ## 0.3.83 — a table's caption reaches DOCX and PDF/UA (#1302)
 
 - docstruct 0.6.6: the caption in `table_ast.caption` goes to the Pandoc caption's

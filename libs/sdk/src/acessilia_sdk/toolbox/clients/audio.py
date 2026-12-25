@@ -37,22 +37,24 @@ class ToolboxAudioClient(ToolboxCapabilityClient):
         text: str,
         output_path: Path,
         *,
-        voice: str,
+        voice: str | None = None,
         language: str = AUDIO_LANGUAGE,
         use_remote_cache: bool | None = None,
     ) -> dict[str, Any]:
         """Synthesize ``text`` and write the verified MP3 to ``output_path``.
 
-        ``voice`` is the run's TTS voice and ``language`` its BCP 47 tag. Returns
+        ``voice`` is a voice of the chosen provider; without one, the Toolbox
+        uses that provider's default. ``language`` is its BCP 47 tag. Returns
         the response envelope; its ``document`` carries the artifact id, media
         type, size and toolchain, and its ``provenance`` reports the cache hit
         and duration.
         """
         capability = self.capability
+        parameters = {"voice": voice} if voice else {}
         http, result = await self._execute_on(
             capability,
             upload=(UPLOAD_FILENAME, text.encode("utf-8"), "text/plain"),
-            parameters={"voice": voice, "language": language},
+            parameters={**parameters, "language": language},
             no_cache=use_remote_cache is False,
         )
         document = result.get("document")

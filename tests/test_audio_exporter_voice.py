@@ -41,12 +41,12 @@ def fake_client(monkeypatch):
     return client
 
 
-def test_default_voice_is_pinned(monkeypatch):
-    # pt-BR-ThalitaNeural left the edge-tts catalogue; keep the default on a listed voice.
+def test_no_voice_is_named_by_default(monkeypatch):
+    """A voice exists in one provider only: the Toolbox uses the provider's default."""
     monkeypatch.delenv("TTS_VOICE", raising=False)
     field = settings_module.Settings.__dataclass_fields__["tts_voice"]
     assert field.default is dataclasses.MISSING
-    assert field.default_factory() == "pt-BR-FranciscaNeural"
+    assert field.default_factory() == ""
 
 
 @pytest.mark.asyncio
@@ -74,6 +74,26 @@ async def test_export_delegates_to_the_toolbox_with_the_given_voice(fake_client,
     assert call["text"] == TEXT
     assert fake_client.closed
     assert progress == [100]
+
+
+@pytest.mark.asyncio
+async def test_an_empty_voice_leaves_the_choice_to_the_provider(
+    fake_client, tmp_path, monkeypatch
+):
+    recorded = []
+    real = audio_exporter.delivery_call
+
+    def record(*args, **kwargs):
+        recorded.append(kwargs["options"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(audio_exporter, "delivery_call", record)
+    await audio_exporter.export_mp3(TEXT, tmp_path / "out.mp3", "", toolbox=toolbox_config())
+
+    (call,) = fake_client.calls
+    assert call["voice"] is None
+    # The operation records what is sent, and no voice is.
+    assert recorded == [{}]
 
 
 def test_the_voice_is_required():

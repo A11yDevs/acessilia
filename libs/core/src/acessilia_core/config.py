@@ -165,6 +165,7 @@ class DocumentConfig:
 class ExportConfig:
     """The exporters' choices."""
 
+    #: A voice of the run's audio provider; empty for that provider's default.
     tts_voice: str
     object_markers_enabled: bool
     toolbox_docx_enabled: bool

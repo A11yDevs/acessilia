@@ -80,7 +80,7 @@ PROVIDER_DEFAULTS: dict[str, str] = {
     "toolbox_text_normalize_provider": "docstruct-text",
     "toolbox_unicode_repair_provider": "docstruct-text",
     "toolbox_pdf_ua_provider": "pandoc-pdf-ua",
-    "toolbox_audio_provider": "edge-tts",
+    "toolbox_audio_provider": "piper-tts",
     "toolbox_pdf_validate_provider": "verapdf",
     "toolbox_docx_provider": "pandoc-docx",
     "toolbox_canonical_export_provider": "docstruct-export",

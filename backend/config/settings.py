@@ -658,11 +658,9 @@ class Settings:
         ),
     )
     # TTS voice for the MP3 export, sent to the Toolbox's audio.synthesize.
-    # Providers retire voices from their catalogue (pt-BR-ThalitaNeural left
-    # edge-tts in 2026-10), so keep it swappable.
-    tts_voice: str = field(
-        default_factory=lambda: os.getenv("TTS_VOICE", "pt-BR-FranciscaNeural")
-    )
+    # A voice belongs to one provider, so the default is empty: the Toolbox then
+    # uses the default voice of the provider in use.
+    tts_voice: str = field(default_factory=lambda: os.getenv("TTS_VOICE", "").strip())
     pddl_execute_dry_run: bool = field(
         default_factory=lambda: _strict_bool_from_env_alias(
             ("PDDL_EXECUTE_DRY_RUN", "PMV_EXECUTE_DRY_RUN"),
