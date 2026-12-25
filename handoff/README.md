@@ -42,7 +42,7 @@ As que mais afetam o que falta:
 ## Ordem dos merges
 | # | Item | Situação em 25/12, 03:00 UTC |
 | --- | --- | --- |
-| 1 | PR 1285: job do piloto recuperado até a entrega | Aprovada pela arquitetura em `62a46dd`, se o CI ficar verde. Falta a revisão de Marcelo. Implantar sem job do piloto em andamento e com `TOOLBOX_VERIFY_AUTHORITY=true` |
+| 1 | PR 1285: job do piloto recuperado até a entrega | Aprovada pela arquitetura em `558140db`, já com a revisão de Marcelo aplicada. Falta incorporar a `develop` com a 1279 e o CI verde. Implantar sem job do piloto em andamento e com `TOOLBOX_VERIFY_AUTHORITY=true` |
 | 2 | Tarefa 20: banco restaurado | Patch aprovado; abrir depois da 1285 |
 | 3 | PR 1279: montagem do documento pela Toolbox | **Mesclada** em 25/12 |
 | 4 | Issues 1282 e 1283: Docstruct 0.6.5 | Desenho aprovado; já pode virar PR |
