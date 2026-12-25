@@ -18,11 +18,10 @@ from typing import Any, Callable, Coroutine, cast
 from acessilia_core.blocking import run_blocking
 from acessilia_core.config import CoreConfig, ToolboxConfig
 from acessilia_core.context_scope import scoped
-from acessilia_core.export.catalog import CATALOG, DOCX, DRBENCH_MD, HTML, PDF_UA, TXT
+from acessilia_core.export.catalog import CATALOG, DOCX, HTML, PDF_UA, TXT
 from acessilia_core.export.delivery_operations import DELIVERY_OPERATIONS
 from acessilia_core.export.exporters.audio_exporter import export_mp3
 from acessilia_core.export.exporters.docx_exporter import export_docx
-from acessilia_core.export.exporters.drbench_md_exporter import export_drbench_md
 from acessilia_core.export.exporters.pdf_exporter import export_pdf_ua
 from acessilia_core.export.exporters.txt_exporter import export_txt
 from acessilia_core.export.markers import with_object_markers
@@ -395,15 +394,14 @@ class JobExecutor:
         paths: dict[str, Path | None] = {}
         completed_formats: list[str] = []
         optional_errors: list[str] = []
-        delivered = canonical
+        # The stored result keeps the original canonical; the delivered formats
+        # carry the markers.
+        delivered = with_object_markers(canonical, job.object_markers, export)
         check_cancelled = functools.partial(state_manager.verificar_cancelamento, task_id)
         always_exports = {
             TXT.spec.id: lambda path, span: self._run_in_executor(
                 export_txt, delivered, path, job.filename, toolbox=toolbox,
                 check_cancelled=check_cancelled, on_receipt=_receipt_recorder(span),
-            ),
-            DRBENCH_MD.spec.id: lambda path, _span: self._run_in_executor(
-                export_drbench_md, canonical, path, job.filename
             ),
             HTML.spec.id: lambda path, span: self._run_in_executor(
                 export_accessible_document, delivered, path,
@@ -415,8 +413,8 @@ class JobExecutor:
             DOCX.spec.id: (export_docx, LOG_DOCX_GENERATION_FAILED, LOG_DOCX_SKIPPED_DISABLED),
             PDF_UA.spec.id: (export_pdf_ua, LOG_PDF_UA_GENERATION_FAILED, LOG_PDF_UA_SKIPPED_DISABLED),
         }
-        # The five serial exports keep their existing order. Audio and
-        # audit still run concurrently afterwards, followed by packaging.
+        # The serial exports keep their existing order. Audio and audit still
+        # run concurrently afterwards, followed by packaging.
         for step in SERIAL_EXPORT_STEPS:
             delivery = CATALOG[step.format_id]
             path = out_dir / delivery.output_filename(base)
@@ -439,15 +437,11 @@ class JobExecutor:
                         optional=step.optional,
                     )
             else:
-                if step.format_id == TXT.spec.id:
-                    # Internal benchmark output and stored result keep the
-                    # original canonical; delivered formats carry markers.
-                    delivered = with_object_markers(canonical, job.object_markers, export)
                 written = await self._unswitched_export(
                     job, step, always_exports[step.format_id], path, optional_errors
                 )
                 paths[step.format_id] = path if written else None
-                if written and delivery.downloadable:
+                if written:
                     completed_formats.append(step.format_id)
             state_manager.verificar_cancelamento(task_id)
         return paths, completed_formats, optional_errors
@@ -462,11 +456,10 @@ class JobExecutor:
     ) -> bool:
         """Run an export no setting turns off; whether its file was written.
 
-        A failure fails the job, except in an optional step or when the
-        Toolbox refuses the size of a format the job can go without
-        (``ExportStep.too_large_msgid``). In a resumed job, a failure that says
-        nothing of the attempt before suspends the job, which keeps its
-        document and its journal.
+        A failure fails the job, except when the Toolbox refuses the size of a
+        format the job can go without (``ExportStep.too_large_msgid``). In a
+        resumed job, a failure that says nothing of the attempt before suspends
+        the job, which keeps its document and its journal.
         """
         task_id = job.task_id
         state_manager.atualizar(task_id, etapa=t(cast(str, step.stage_msgid)), progresso=step.progress)
@@ -481,14 +474,13 @@ class JobExecutor:
             raise
         except Exception as exc:
             too_large = step.too_large_msgid if isinstance(exc, ToolboxUploadTooLarge) else None
-            if not step.optional and too_large is None:
+            if too_large is None:
                 if job.recovery and isinstance(exc, _UNSETTLED_ERRORS):
                     raise ToolboxRecoveryRequired("delivery_unsettled") from exc
                 raise
             logger.warning("{} export failed: {}", step.format_id, exc)
-            if too_large is not None:
-                optional_errors.append(t(too_large))
-                state_manager.atualizar(task_id, erro=t(too_large))
+            optional_errors.append(t(too_large))
+            state_manager.atualizar(task_id, erro=t(too_large))
             _remove_partial_output(path)
             return False
         return True

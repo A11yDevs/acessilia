@@ -85,7 +85,6 @@ async def test_shutdown_while_sending_email_preserves_completed_download(
         "export_txt",
         "export_docx",
         "export_pdf_ua",
-        "export_drbench_md",
         "export_accessible_document",
     ]:
         monkeypatch.setattr(worker, name, export)

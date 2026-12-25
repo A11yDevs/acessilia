@@ -10,7 +10,6 @@ from acessilia_core.export.catalog import (
     DOWNLOAD_LABELS,
     DOWNLOAD_MEDIA_TYPES,
     DOWNLOAD_SUFFIXES,
-    DRBENCH_MD,
     MP3,
     PDF,
     PDF_UA,
@@ -48,9 +47,9 @@ def test_download_contract_keeps_wire_values_names_and_order():
     assert PDF_UA.spec.extension == "pdf"
 
 
-def test_catalogue_roles_preserve_legacy_downloads_and_internal_output():
+def test_catalogue_roles_preserve_legacy_downloads():
     assert {key for key, item in CATALOG.items() if item.produced} == {
-        "txt", "html", "docx", "pdf_ua", "mp3", "zip", "drbench_md",
+        "txt", "html", "docx", "pdf_ua", "mp3", "zip",
     }
     assert {key for key, item in CATALOG.items() if item.packaged_in_zip} == {
         "txt", "html", "docx", "mp3", "pdf_ua",
@@ -60,8 +59,6 @@ def test_catalogue_roles_preserve_legacy_downloads_and_internal_output():
     }
     assert PDF.legacy and PDF.downloadable and not PDF.produced
     assert PDF.spec.execution is None
-    assert not DRBENCH_MD.downloadable and not DRBENCH_MD.packaged_in_zip
-    assert DRBENCH_MD.status == "internal"
 
 
 @pytest.mark.parametrize("status,default,explicit", [
@@ -88,13 +85,14 @@ def test_remote_bindings_reference_the_sdk_public_contract(delivery, client):
 def test_worker_plan_keeps_order_flags_required_exports_and_progress():
     assert [(step.format_id, step.optional, step.requires_flag, step.progress) for step in EXPORT_STEPS] == [
         ("txt", False, None, 0.85),
-        ("drbench_md", True, None, 0.86),
         ("html", False, None, 0.90),
         ("docx", True, "toolbox_docx_enabled", 0.92),
         ("pdf_ua", True, "toolbox_pdf_ua_enabled", 0.93),
         ("mp3", True, None, 0.95),
         ("zip", False, None, None),
     ]
+    progress = [step.progress for step in EXPORT_STEPS if step.progress is not None]
+    assert progress == sorted(set(progress))
     assert all(step.stage_msgid for step in EXPORT_STEPS[:-1])
     assert EXPORT_STEPS[-1].stage_msgid is None
     assert PACKAGE_ORDER == ("txt", "html", "docx", "mp3", "pdf_ua")

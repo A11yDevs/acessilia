@@ -43,7 +43,7 @@ msgids. DOCX/PDF/UA bind to the public SDK capability registry.
 
 The service worker owns order, flags, optional failures, progress and packaging
 through `backend.api.export_plan`; Core imports no service code. Legacy PDF is
-download-only, benchmark Markdown is internal, and ZIP is packaging. Existing
+download-only, and ZIP is packaging. Existing
 profile filters remain unchanged. Detail levels describe
 format capacity, not profile selection. See
 [ADR 0025](../../docs/adr/0025-format-catalogue-ownership.md).

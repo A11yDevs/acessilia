@@ -112,7 +112,7 @@ def test_a_degraded_result_is_not_cached(runs) -> None:
     """#882: a result with work left open is not cached as a success."""
     assert runs["degraded"]["cacheable"] is False
     # The inline-math case gives its formula no reading, so its conversion is
-    # left open for a person (core 0.3.74): a later run may read it.
+    # left open for a person (core 0.3.75): a later run may read it.
     assert runs["inline-math"]["cacheable"] is False
     assert all(runs[case]["cacheable"] for case in CASE_NAMES if case not in {"degraded", "inline-math"})
 

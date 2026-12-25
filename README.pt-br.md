@@ -26,7 +26,7 @@ local, e DOCX e PDF/UA por suas próprias capacidades. Veja a
 Os metadados de formatos são compartilhados entre despacho, worker e downloads.
 `docstruct.export.formats.FormatSpec` define a identidade pura; o catálogo do Core
 define os papéis de entrega e nomes públicos; o worker define ordem e flags.
-Downloads de PDF legado e benchmark interno mantêm seus papéis distintos.
+Downloads de PDF legado mantêm seu papel distinto.
 Veja o [ADR 0025](docs/adr/0025-format-catalogue-ownership.pt-br.md).
 
 O JSON Schema de documento acessível acompanha o wheel da docstruct. Os
