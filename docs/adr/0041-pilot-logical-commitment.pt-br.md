@@ -181,6 +181,11 @@ binário/schema/perfil suportadas; drenar ou recusar transição incompatível. 
 o perfil para jobs futuros não reescreve jobs existentes nem fabrica compromisso
 legado. Restore/rollback não podem rebindar operação ou repetir trabalho incerto.
 
+**Decidido em 2026-12-24.** Depois de restaurar `history.db`, um job do piloto não
+terminado nunca é retomado: ele se encerra, e o documento é enviado de novo. O
+[guia do piloto](../logical-commitment-pilot.pt-br.md#backup-e-restauração) traz o
+procedimento e o seu limite.
+
 ## Stateless Toolbox: invariante versus topologia piloto
 
 A [Constituição da Toolbox em 2c5e2885](https://github.com/A11yDevs/acessilia-toolbox/blob/2c5e2885655b245556861dacc4ed4a93933b40d0/docs/constitution.md),

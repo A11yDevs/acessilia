@@ -186,6 +186,11 @@ unsupported transition. Disabling the profile for future jobs does not rewrite
 existing jobs or fabricate legacy commitments. Neither restore nor rollback may
 silently rebind an operation or rerun work whose outcome is uncertain.
 
+**Decided on 2026-12-24.** After a restoration of `history.db`, an unfinished pilot job
+is never resumed: it ends, and the document is submitted again. The
+[pilot's guide](../logical-commitment-pilot.md#backup-and-restoration) has the procedure
+and its limit.
+
 ## Stateless Toolbox: invariant versus pilot topology
 
 The [Toolbox constitution at 2c5e2885](https://github.com/A11yDevs/acessilia-toolbox/blob/2c5e2885655b245556861dacc4ed4a93933b40d0/docs/constitution.md)

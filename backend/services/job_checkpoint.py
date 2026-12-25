@@ -91,8 +91,8 @@ def _digest(payload: dict[str, Any]) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _fsync_directory(directory: Path) -> None:
-    """Best-effort fsync of the parent directory after atomic rename (POSIX durability)."""
+def fsync_directory(directory: Path) -> None:
+    """Best-effort fsync of the parent directory after a file gets its name there (POSIX durability)."""
     flags = os.O_RDONLY
     if hasattr(os, "O_DIRECTORY"):
         flags |= os.O_DIRECTORY
@@ -132,7 +132,7 @@ def save(task_id: str, phase: str, payload: dict[str, Any]) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, destination)
-        _fsync_directory(destination.parent)
+        fsync_directory(destination.parent)
     finally:
         temporary.unlink(missing_ok=True)
 

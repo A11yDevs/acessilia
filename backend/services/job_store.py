@@ -300,12 +300,16 @@ def reconcile_started_attempts(
     the crash time; ``error_type`` records that distinction.
     """
     with connection() as conn:
-        return conn.execute(
-            "UPDATE job_attempts SET state='interrupted', origin='unknown', "
-            "error_type=?, finished_at=? "
-            "WHERE task_id=? AND state='started'",
-            (error_type, time.time(), task_id),
-        ).rowcount
+        return _close_started_attempts(conn, task_id, error_type)
+
+
+def _close_started_attempts(conn: sqlite3.Connection, task_id: str, error_type: str) -> int:
+    return conn.execute(
+        "UPDATE job_attempts SET state='interrupted', origin='unknown', "
+        "error_type=?, finished_at=? "
+        "WHERE task_id=? AND state='started'",
+        (error_type, time.time(), task_id),
+    ).rowcount
 
 
 def _validate_retired_obligations(
@@ -521,6 +525,42 @@ def pending_records() -> list[dict[str, Any]]:
         if (record := load_record(task_id))
         and record["status"].get("status") in {"queued", "processing", "cancelling"}
     ]
+
+
+#: ``recovery_required`` of a pilot job whose database came from a backup (#1068).
+DATABASE_RESTORED = "database_restored"
+
+
+def end_restored_pilot_jobs(conn: sqlite3.Connection, message: str) -> int:
+    """End the unfinished pilot jobs of a database that is, or will be, a restored one.
+
+    A backup does not say what was sent after it, so a missing journal row there no
+    longer means "never sent". The job goes to ``error``, which no recovery queues
+    again, and its open attempt is closed in the same transaction. Nothing else of
+    the job is touched. A ``cancelling`` job stays: its recovery only ends the
+    cancellation. ``conn`` is any copy of the database, in autocommit mode.
+    """
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        jobs = [] if "api_jobs" not in tables else conn.execute(
+            "SELECT task_id, status FROM api_jobs "
+            "WHERE json_extract(request, '$.commitment_scope') IS NOT NULL "
+            "AND json_extract(status, '$.status') IN ('queued', 'processing')"
+        ).fetchall()
+        for task_id, status in jobs:
+            ended = {
+                **json.loads(status), "status": "error", "erro": message,
+                "recovery_required": DATABASE_RESTORED,
+            }
+            conn.execute("UPDATE api_jobs SET status=? WHERE task_id=?", (json.dumps(ended), task_id))
+            if "job_attempts" in tables:
+                _close_started_attempts(conn, task_id, DATABASE_RESTORED)
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    return len(jobs)
 
 
 #: The states a capability record may carry (spec §6 of #1130, §9 of #1135).
