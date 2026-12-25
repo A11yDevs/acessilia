@@ -1,0 +1,138 @@
+From f01f7531da7b469ed7779de366b09acf5ece17d2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 03:29:46 +0000
+Subject: [PATCH] fix(export): warn about a PDF/UA budget above the limit
+ (review of #1287)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01GxVT8t1y2aJc4UrrSogJ41
+---
+ backend/config/process_setup.py               | 20 +++++++++++++++++++
+ libs/core/CHANGELOG.md                        |  2 +-
+ libs/core/CHANGELOG.pt-br.md                  |  2 +-
+ .../acessilia_core/export/pandoc_exporter.py  |  3 ++-
+ tests/test_pdf_ua_export.py                   | 18 +++++++++++++++++
+ 5 files changed, 42 insertions(+), 3 deletions(-)
+
+diff --git a/backend/config/process_setup.py b/backend/config/process_setup.py
+index 9d63b72c..33e27bd3 100644
+--- a/backend/config/process_setup.py
++++ b/backend/config/process_setup.py
+@@ -72,6 +72,7 @@ def setup_process(
+     warn_deprecated_configuration(s, environment)
+     warn_model_call_capacity(s, jobs_at_once=jobs_at_once)
+     warn_multi_job_experimental(s, jobs_at_once=jobs_at_once)
++    warn_pdf_ua_recovery_budget(s)
+ 
+ 
+ #: The deprecation messages this process has logged. The runner and the API
+@@ -108,6 +109,24 @@ def warn_deprecated_configuration(
+             logger.warning(message)
+ 
+ 
++def warn_pdf_ua_recovery_budget(settings: Settings | None = None) -> None:
++    """Warn, once per process, when the Toolbox accepts fewer renders than configured."""
++    from acessilia_core.logger import logger
++    from acessilia_sdk.toolbox.clients.pdf_ua import MAX_RECOVERY_ATTEMPTS
++
++    s = default_settings if settings is None else settings
++    budget = s.toolbox_pdf_ua_math_bisect_budget
++    if budget <= MAX_RECOVERY_ATTEMPTS:
++        return
++    message = (
++        f"TOOLBOX_PDF_UA_MATH_BISECT_BUDGET={budget} counts as {MAX_RECOVERY_ATTEMPTS}, "
++        "the most the Toolbox accepts"
++    )
++    if message not in _LOGGED_CONFIGURATION_WARNINGS:
++        _LOGGED_CONFIGURATION_WARNINGS.add(message)
++        logger.warning(message)
++
++
+ def warn_model_call_capacity(
+     settings: Settings | None = None, *, jobs_at_once: int | None = None
+ ) -> None:
+@@ -196,6 +215,7 @@ def _first_language(raw: str | None) -> str | None:
+ __all__ = [
+     "setup_process",
+     "warn_deprecated_configuration",
++    "warn_pdf_ua_recovery_budget",
+     "warn_model_call_capacity",
+     "warn_multi_job_experimental",
+ ]
+diff --git a/libs/core/CHANGELOG.md b/libs/core/CHANGELOG.md
+index c8c948e1..c439c74a 100644
+--- a/libs/core/CHANGELOG.md
++++ b/libs/core/CHANGELOG.md
+@@ -16,7 +16,7 @@ LaTeX refuses also runs in the Toolbox, in a single request.
+   because one request now covers every render of the PDF. A deployment that sets
+   300 in `.env` has to change it, and any proxy in between has to wait as long.
+ - **Breaking** `TOOLBOX_PDF_UA_MATH_BISECT_BUDGET` counts at most 8; a larger
+-  value is treated as 8.
++  value is treated as 8, and the service warns about it at startup.
+ - **Breaking** `acessilia_core.export.pandoc_exporter` loses
+   `toolbox_export_docx`, `toolbox_export_pdf_ua` and the search for refused
+   formulas. `export_canonical` renders the four formats.
+diff --git a/libs/core/CHANGELOG.pt-br.md b/libs/core/CHANGELOG.pt-br.md
+index 33b30c1c..ffcc45c5 100644
+--- a/libs/core/CHANGELOG.pt-br.md
++++ b/libs/core/CHANGELOG.pt-br.md
+@@ -17,7 +17,7 @@ recusa também roda na Toolbox, em uma única requisição.
+   instalação com 300 no `.env` precisa trocá-lo, e qualquer proxy no caminho
+   precisa esperar o mesmo tempo.
+ - **Incompatível** `TOOLBOX_PDF_UA_MATH_BISECT_BUDGET` conta no máximo 8; um valor
+-  maior é tratado como 8.
++  maior é tratado como 8, e o serviço avisa na inicialização.
+ - **Incompatível** `acessilia_core.export.pandoc_exporter` perde
+   `toolbox_export_docx`, `toolbox_export_pdf_ua` e a busca das fórmulas
+   recusadas. `export_canonical` renderiza os quatro formatos.
+diff --git a/libs/core/src/acessilia_core/export/pandoc_exporter.py b/libs/core/src/acessilia_core/export/pandoc_exporter.py
+index 96f57bfc..cec2bc2e 100644
+--- a/libs/core/src/acessilia_core/export/pandoc_exporter.py
++++ b/libs/core/src/acessilia_core/export/pandoc_exporter.py
+@@ -122,7 +122,8 @@ def export_accessible_document(
+         )
+         if not enabled:
+             raise RuntimeError(t(disabled_msgid))
+-        recovery_attempts = config.toolbox_pdf_ua_math_bisect_budget
++        if format_name == PDF_UA.spec.id:
++            recovery_attempts = config.toolbox_pdf_ua_math_bisect_budget
+     elif format_name not in (HTML.spec.id, TXT.spec.id):
+         raise ValueError(t(MSG_UNSUPPORTED_EXPORT_FORMAT).format(format_name=format_name))
+     if profile != format_name:
+diff --git a/tests/test_pdf_ua_export.py b/tests/test_pdf_ua_export.py
+index 06cb6140..c5531f7d 100644
+--- a/tests/test_pdf_ua_export.py
++++ b/tests/test_pdf_ua_export.py
+@@ -9,7 +9,9 @@ which renders PDF/UA only on the Toolbox, with no local fallback
+ from __future__ import annotations
+ 
+ import ast
++from dataclasses import replace
+ from pathlib import Path
++from types import SimpleNamespace
+ 
+ import pytest
+ 
+@@ -255,3 +257,19 @@ def test_toolbox_pdf_ua_math_bisect_budget_is_parsed_from_env(monkeypatch, raw,
+     else:
+         monkeypatch.setenv("TOOLBOX_PDF_UA_MATH_BISECT_BUDGET", raw)
+     assert Settings().toolbox_pdf_ua_math_bisect_budget == expected
++
++
++@pytest.mark.parametrize(("budget", "warned"), [(8, 0), (9, 1)])
++def test_a_budget_above_the_limit_is_reported_once(monkeypatch, budget, warned):
++    from acessilia_core import logger as core_logger
++    from backend.config import process_setup
++
++    messages: list[str] = []
++    monkeypatch.setattr(core_logger, "logger", SimpleNamespace(warning=messages.append))
++    monkeypatch.setattr(process_setup, "_LOGGED_CONFIGURATION_WARNINGS", set())
++    custom = replace(Settings(), toolbox_pdf_ua_math_bisect_budget=budget)
++    for _ in range(2):
++        process_setup.warn_pdf_ua_recovery_budget(custom)
++
++    assert len(messages) == warned
++    assert all("TOOLBOX_PDF_UA_MATH_BISECT_BUDGET=9 counts as 8" in message for message in messages)
+-- 
+2.43.0
+

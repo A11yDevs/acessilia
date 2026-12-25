@@ -5,18 +5,19 @@ Estado em 25/12/2026, 03:26 UTC. Escrito pela thread de arquitetura para quem re
 ## O que acompanha este roteiro
 - Os resumos das outras frentes: `piloto.md` (piloto de fórmulas), `desenvolver-aeps.md` (montagem do documento e migração restante) e `exportacao.md` (TXT, HTML, DOCX e PDF/UA). No assunto de cada um, eles valem mais que este texto.
 - O trabalho pronto que ainda não tem PR: tarefa 20 e issue 1280 (`piloto-anexos/`) e Docstruct 0.6.5 (`docstruct-0.6.5-issues-1282-1283.patch`).
+- As correções da revisão da 1287: `core-1287-revisao.patch` e `core-1287-identidade.patch`.
 - O roteiro da corrida final, `piloto-anexos/tarefa-21-corrida-final-g10.md`.
 
 **Não acompanham:** os registros dos ensaios (`aep/evidencias/`) e as especificações das tarefas. Eles ficam na pasta de arquivos do projeto atual, porque publicar o registro do ensaio não foi autorizado. Marcelo pode baixá-los de lá. A G10 não depende deles: evidência antiga serve de contexto, não de prova.
 
 ## Primeira tarefa na conta nova: tratar a revisão da 1287
-Marcelo revisou a [PR 1287](https://github.com/A11yDevs/acessilia/pull/1287) (DOCX e PDF/UA pela Toolbox) em `97594b06` e decidiu corrigi-la depois do handoff. **Não mesclar antes disso.** O parecer está nos comentários do PR. Ele não aponta bloqueio e traz três achados P3. Sugestão da arquitetura, a confirmar no código:
+Marcelo revisou a [PR 1287](https://github.com/A11yDevs/acessilia/pull/1287) (DOCX e PDF/UA pela Toolbox) em `97594b06` e decidiu corrigi-la depois do handoff. **Não mesclar antes disso.** O parecer está nos comentários do PR. Ele não aponta bloqueio e traz três achados P3. As correções estão prontas em dois patches, `core-1287-revisao.patch` e depois `core-1287-identidade.patch`. O tratamento de cada achado está em `exportacao.md`. Em resumo:
 
-- **AR-01, cache.** Corrigir o comentário de `export_canonical`: o `id` do documento é sorteado a cada entrega, então o cache vale para a repetição do mesmo job, não para dois jobs iguais. Trocar o `id` enviado muda a identidade das chamadas e afeta também TXT e HTML: abrir issue de refatoração.
-- **AR-02, limite de tentativas.** Corrigir no PR: avisar no log quando o valor configurado passa de 8 e ler esse valor só para o PDF/UA.
-- **AR-03, versão conferida depois do download.** Manter e explicar na resposta: o arquivo recusado nunca chega ao destino, e a lista de versões aceitas é do Core, não do SDK.
+- **AR-01, `id` do documento:** procede, e é mais sério que P3. O `id` é sorteado a cada entrega e vai no pedido. Por isso, um job retomado depois de uma queda na exportação pede os arquivos com outra identidade, o que contraria a ADR-0020 e faria falhar o caso 7 da G10. TXT e HTML já têm esse defeito na `develop`; a 1287 o levaria a DOCX e PDF/UA. O segundo patch envia um `id` fixo nos quatro formatos. Conferido: dois pedidos do mesmo documento passaram a ser iguais, e os testes de exportação passam.
+- **AR-02, limite de tentativas:** corrigido no primeiro patch.
+- **AR-03, versão conferida depois do download:** manter e explicar no PR.
 
-Depois: responder à revisão no PR, esperar o CI e pedir a mesclagem a Marcelo.
+Passos: aplicar os dois patches com `git am -3` na branch do PR, incorporar a `develop`, rodar a suíte completa, acrescentar um teste de job retomado que passe pela montagem real (o atual usa um documento com `id` fixo e não via o defeito), publicar, responder aos três achados, esperar o CI e pedir a mesclagem a Marcelo.
 
 ## Objetivo
 Palavras de Marcelo: "O objetivo é concluir as 3 AEPs". Leitura adotada: cumprir o que cada AEP exige, o que equivale a fechar a 0.3.0, e não só aprovar os textos.

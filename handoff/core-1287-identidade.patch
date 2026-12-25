@@ -1,0 +1,103 @@
+From e78a6d290bc611bdf5dd9d5c039a312d2e296913 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 03:35:08 +0000
+Subject: [PATCH] fix(export): repeat a resumed job's exports under the same
+ operation (review of #1287)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01GxVT8posRDML8rUGiG6Lad
+---
+ libs/core/CHANGELOG.md                           |  2 ++
+ libs/core/CHANGELOG.pt-br.md                     |  2 ++
+ .../acessilia_core/export/canonical_export.py    |  6 ++++++
+ libs/core/tests/test_canonical_export_remote.py  | 16 +++++++++++++++-
+ 4 files changed, 25 insertions(+), 1 deletion(-)
+
+diff --git a/libs/core/CHANGELOG.md b/libs/core/CHANGELOG.md
+index c439c74..3caa2ef 100644
+--- a/libs/core/CHANGELOG.md
++++ b/libs/core/CHANGELOG.md
+@@ -24,6 +24,8 @@ LaTeX refuses also runs in the Toolbox, in a single request.
+   removed. The three `LOG_PDF_UA_MATH_*` messages stay.
+ - **Breaking** `export_docx` names its third parameter `title`, as `export_pdf_ua`
+   does, not `filename`.
++- A resumed job repeats each export under the operation it already recorded. The
++  document's random `id` went in the request and gave the call another identity.
+ - The Core refuses a file that another composition or Docstruct rendered:
+   `SUPPORTED_RENDER_VERSIONS` lists the accepted ones.
+ - A cancelled job also stops a DOCX or PDF/UA export before its file is
+diff --git a/libs/core/CHANGELOG.pt-br.md b/libs/core/CHANGELOG.pt-br.md
+index ffcc45c..010fcc4 100644
+--- a/libs/core/CHANGELOG.pt-br.md
++++ b/libs/core/CHANGELOG.pt-br.md
+@@ -25,6 +25,8 @@ recusa também roda na Toolbox, em uma única requisição.
+   foram removidas. As três mensagens `LOG_PDF_UA_MATH_*` continuam.
+ - **Incompatível** o terceiro parâmetro de `export_docx` se chama `title`, como em
+   `export_pdf_ua`, e não `filename`.
++- Um job retomado repete cada exportação com a operação que já registrou. O `id`
++  aleatório do documento ia no pedido e dava outra identidade à chamada.
+ - O Core recusa um arquivo renderizado por outra composição ou outro Docstruct:
+   `SUPPORTED_RENDER_VERSIONS` lista as versões aceitas.
+ - Um job cancelado também interrompe a exportação DOCX ou PDF/UA antes de o
+diff --git a/libs/core/src/acessilia_core/export/canonical_export.py b/libs/core/src/acessilia_core/export/canonical_export.py
+index 205061f..9c9e4d2 100644
+--- a/libs/core/src/acessilia_core/export/canonical_export.py
++++ b/libs/core/src/acessilia_core/export/canonical_export.py
+@@ -48,6 +48,8 @@ SUPPORTED_EXPORT_VERSIONS = (("1.0.0", "canonical-export/1.1.0", "0.6.4"),)
+ #: The same for DOCX and PDF/UA, ``(composition, docstruct)``. Their provider is
+ #: the renderer of each deployment, whose toolchain the receipt records.
+ SUPPORTED_RENDER_VERSIONS = (("canonical-export/2.0.0", "0.6.4"),)
++#: The Toolbox gets a fixed document id, so equal content is one operation.
++_DOCUMENT_ID = "document"
+ #: The text the HTML page adds to the document, translated at each export.
+ _HTML_LABELS = {
+     "table_of_contents": MSG_HTML_TABLE_OF_CONTENTS,
+@@ -64,8 +66,12 @@ def outbound_document(document: dict[str, Any], format_name: str) -> dict[str, A
+     embedded pictures (``metadata.src``), which can make most of the request, so
+     the other formats go without them. So the document sent, and its
+     digest, depend on the format.
++
++    The ``id`` sent is fixed. The document's own is drawn at each delivery, so with
++    it a resumed job would ask for the same file under another operation (ADR-0020).
+     """
+     content = {key: value for key, value in document.items() if key != "metadata"}
++    content["id"] = _DOCUMENT_ID
+     if format_name != "html":
+         content["sections"] = _without_pictures(content["sections"])
+     return content
+diff --git a/libs/core/tests/test_canonical_export_remote.py b/libs/core/tests/test_canonical_export_remote.py
+index 7e5ab6f..a307903 100644
+--- a/libs/core/tests/test_canonical_export_remote.py
++++ b/libs/core/tests/test_canonical_export_remote.py
+@@ -105,9 +105,10 @@ def test_the_request_carries_the_unfiltered_document_and_no_metadata(
+     [request] = canonical_export.requests
+     normalized = sanitize_canonical_document(document)
+     del normalized["metadata"]
++    normalized["id"] = "document"  # not the one drawn for this delivery
+     assert request["document"] == normalized
+     assert request["source"] == {
+-        "document_id": "doc-1",
++        "document_id": "document",
+         "revision": document_digest(normalized),
+         "digest": document_digest(normalized),
+     }
+@@ -292,3 +293,16 @@ def test_the_core_does_not_import_the_renderers():
+                 found.append(f"{path.relative_to(root)}:{node.lineno}")
+     assert not found
+     assert not list((root / "export" / "renderers").glob("*.py"))
++
++
++@pytest.mark.parametrize("format_name", ["txt", "html", "docx", "pdf_ua"])
++def test_two_deliveries_of_a_document_ask_for_the_same_file(format_name):
++    """The document's ``id`` is drawn at each delivery; a resumed job must not see it (ADR-0020)."""
++    document = {"language": "en", "title": "T", "sections": [], "metadata": {}}
++
++    first, second = (
++        module.outbound_document({**document, "id": drawn}, format_name)
++        for drawn in ("doc-1", "doc-2")
++    )
++
++    assert first == second
+-- 
+2.43.0
+
