@@ -33,7 +33,7 @@ _TOOLBOX_TIMEOUTS = {
     "toolbox_audio_timeout_seconds": 300,
     "toolbox_canonical_export_timeout_seconds": 120,
     "toolbox_docx_timeout_seconds": 300,
-    "toolbox_pdf_ua_timeout_seconds": 300,
+    "toolbox_pdf_ua_timeout_seconds": 660,
     "toolbox_pdf_validate_timeout_seconds": 330,
     "toolbox_structure_timeout_seconds": 600,
 }

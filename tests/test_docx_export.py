@@ -1,6 +1,6 @@
 """DOCX export through the Toolbox (document.export.docx) from the core.
 
-The client itself is tested in ``libs/sdk/tests/clients/test_docx.py``.
+The client itself is tested in ``libs/sdk/tests/clients/test_canonical_render.py``.
 These tests cover how the core builds it from the run's ``ToolboxConfig`` and
 the exporter,
 which renders DOCX only on the Toolbox, with no local fallback
@@ -8,31 +8,20 @@ which renders DOCX only on the Toolbox, with no local fallback
 """
 from __future__ import annotations
 
-import hashlib
+import json
 import re
 import tomllib
 from pathlib import Path
 
-import httpx
 import pytest
+from canonical_export_support import ast_of
 
 from acessilia_core.export import pandoc_exporter
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.toolbox import ToolboxProviderUnavailable
 from acessilia_sdk.toolbox.clients import ToolboxDocxClient
-from acessilia_sdk.toolbox.clients.docx import DOCX_MEDIA_TYPE
 from backend.config.settings import settings
 from tests.core_config_support import export_config, toolbox_config
-
-BASE_URL = "http://localhost:8002"
-EXECUTE_URL = f"{BASE_URL}/v1/capabilities/document.export.docx:execute"
-DOCX = b"PK\x03\x04 a docx archive"
-DOCX_ID = "sha256:" + hashlib.sha256(DOCX).hexdigest()
-AST = {
-    "pandoc-api-version": [1, 23, 1],
-    "meta": {},
-    "blocks": [{"t": "Para", "c": [{"t": "Str", "c": "Olá"}]}],
-}
 
 
 def _export_docx(
@@ -54,68 +43,58 @@ def test_client_uses_the_docx_timeout_and_provider(monkeypatch):
     assert client.provider == "pandoc-docx"
 
 
-def test_exporter_renders_on_the_toolbox_in_the_document_language(monkeypatch, tmp_path):
-    calls = []
-
-    def fake_toolbox(ast, output_path, *, lang, toolbox):
-        calls.append((ast, lang))
-        output_path.write_bytes(DOCX)
-        return {"artifact_id": DOCX_ID}
-
-    monkeypatch.setattr("acessilia_core.export.pandoc_exporter.toolbox_export_docx", fake_toolbox)
+def test_exporter_sends_the_document_in_its_language(canonical_export, tmp_path):
     document = pandoc_exporter._ensure_document("# Report\n\nParagraph.\n", title="Report", toolbox=toolbox_config())
     document["language"] = "en-US"
 
     output = _export_docx(tmp_path, document)
 
-    assert output.read_bytes() == DOCX
-    (ast, lang), = calls
-    assert lang == "en-US"
-    assert ast["blocks"], "the canonical document reaches the Toolbox as a Pandoc AST"
+    assert output.read_bytes().startswith(b"PK\x03\x04")
+    [request] = canonical_export.requests
+    assert (request["contract"], request["format"]) == ("canonical-export@2", "docx")
+    assert request["authorization"]["options"] == {"lang": "en-US"}
+    assert request["authorization"]["recovery"] == {"policy": "none"}
 
 
-def test_a_toolbox_failure_propagates_without_a_local_fallback(monkeypatch, tmp_path):
+def test_the_request_leaves_out_the_pictures_and_the_run_metadata(canonical_export, tmp_path):
+    document = pandoc_exporter._ensure_document("# Report\n\nParagraph.\n", title="Report", toolbox=toolbox_config())
+    document["metadata"] = {"pages": ["a copy of every page"]}
+    document["sections"][0]["blocks"].append(
+        {"id": "i-1", "type": "image", "text": "A cat", "alt_text": "A cat",
+         "metadata": {"src": "data:image/png;base64,AAAA", "width": 3}}
+    )
 
-    def toolbox_down(ast, output_path, *, lang, toolbox):
-        raise ToolboxProviderUnavailable("docx renderer offline")
+    _export_docx(tmp_path, document)
 
-    monkeypatch.setattr("acessilia_core.export.pandoc_exporter.toolbox_export_docx", toolbox_down)
+    [request] = canonical_export.requests
+    assert "metadata" not in request["document"]
+    sent = json.dumps(request["document"])
+    assert "base64" not in sent and "A cat" in sent and '"width": 3' in sent
+
+
+def test_a_toolbox_failure_propagates_without_a_local_fallback(canonical_export, tmp_path):
+    canonical_export.failure = ToolboxProviderUnavailable("docx renderer offline")
 
     with pytest.raises(ToolboxProviderUnavailable, match="offline"):
         _export_docx(tmp_path)
-    assert not (tmp_path / "doc.docx").exists()
+    assert not list(tmp_path.iterdir())
 
 
-def test_numbered_equation_reaches_docx_renderer_without_unsupported_tag(monkeypatch, tmp_path):
+def test_a_numbered_equation_reaches_the_renderer_without_unsupported_tag(tmp_path):
     from docstruct.canonical import build_canonical_document
 
-    calls = []
-
-    def render(ast, output_path, *, lang, toolbox):
-        calls.append(ast)
-        output_path.write_bytes(DOCX)
-        return {"artifact_id": DOCX_ID}
-
-    monkeypatch.setattr(pandoc_exporter, "toolbox_export_docx", render)
     document = build_canonical_document("$$x=y$$", title="Equation")
     block = document["sections"][0]["blocks"][0]
     block["metadata"] = {"equation_number": "1"}
-    _export_docx(tmp_path, document)
-    span = calls[0]["blocks"][0]["c"][0]
+    ast = ast_of(_export_docx(tmp_path, document).read_bytes())
+    span = ast["blocks"][0]["c"][0]
     assert span["c"][1][0]["c"][1] == r"x=y\qquad\text{(1)}"
 
 
-def test_the_format_is_unavailable_when_disabled(monkeypatch, tmp_path):
-
-    def toolbox_must_not_run(*args, **kwargs):
-        raise AssertionError("the Toolbox ran while DOCX is disabled")
-
-    monkeypatch.setattr(
-        "acessilia_core.export.pandoc_exporter.toolbox_export_docx", toolbox_must_not_run
-    )
-
+def test_the_format_is_unavailable_when_disabled(canonical_export, tmp_path):
     with pytest.raises(RuntimeError, match="TOOLBOX_DOCX_ENABLED=false"):
         _export_docx(tmp_path, enabled=False)
+    assert canonical_export.requests == []
 
 
 @pytest.mark.parametrize(
@@ -146,114 +125,23 @@ def test_the_python_docx_renderer_is_gone():
     assert 'name = "python-docx"' not in (root / "uv.lock").read_text(encoding="utf-8")
 
 
-def test_the_destination_directory_is_created(monkeypatch, tmp_path):
-
-    def fake_toolbox(ast, output_path, *, lang, toolbox):
-        assert output_path.parent.is_dir()
-        output_path.write_bytes(DOCX)
-        return {"artifact_id": DOCX_ID}
-
-    monkeypatch.setattr("acessilia_core.export.pandoc_exporter.toolbox_export_docx", fake_toolbox)
+def test_the_destination_directory_is_created(tmp_path):
     output = pandoc_exporter.export_accessible_document(
         "# Relatório\n", tmp_path / "missing" / "doc.docx", format_name="docx",
         export=export_config(),
         toolbox=toolbox_config(),
     )
-    assert output.read_bytes() == DOCX
+    assert output.is_file()
 
 
-@pytest.mark.respx(base_url=BASE_URL)
-def test_sync_wrapper_downloads_the_stored_docx(respx_mock, monkeypatch, tmp_path):
-    monkeypatch.setattr(settings, "toolbox_base_url", BASE_URL)
-    monkeypatch.setattr(settings, "toolbox_base_urls", "")
-    monkeypatch.setattr(settings, "toolbox_api_key", "")
-    execute = respx_mock.post(EXECUTE_URL).mock(
-        return_value=httpx.Response(
-            200,
-            json={
-                "status": "succeeded",
-                "document": {
-                    "artifact_id": DOCX_ID,
-                    "media_type": DOCX_MEDIA_TYPE,
-                    "size_bytes": len(DOCX),
-                    "toolchain": {"pandoc": "3.9.0.2"},
-                },
-                "provenance": {"cache_hit": False, "duration_ms": 30},
-            },
-        )
-    )
-    respx_mock.get(f"{BASE_URL}/v1/artifacts/{DOCX_ID}").mock(
-        return_value=httpx.Response(200, content=DOCX)
-    )
-
-    document = pandoc_exporter.toolbox_export_docx(AST, tmp_path / "doc.docx", lang="pt-BR", toolbox=toolbox_config())
-
-    assert document["artifact_id"] == DOCX_ID
-    assert (tmp_path / "doc.docx").read_bytes() == DOCX
-    assert b"pandoc-docx" in execute.calls.last.request.content
-
-
-def test_the_math_guard_reaches_the_docx_too(monkeypatch, tmp_path):
-    r"""build_pandoc_ast is shared with PDF/UA: a math macro the renderers must
-    not compile (\write18, \input, ...) goes as text in every Pandoc-rendered
-    format, not only where LaTeX runs."""
-    captured = []
-
-    def fake_toolbox(ast, output_path, *, lang, toolbox):
-        captured.append(ast)
-        output_path.write_bytes(DOCX)
-        return {"artifact_id": DOCX_ID}
-
-    monkeypatch.setattr("acessilia_core.export.pandoc_exporter.toolbox_export_docx", fake_toolbox)
-
-    document = {
-        "id": "doc-1",
-        "schema_version": "1.0.0",
-        "title": "Report",
-        "language": "pt-BR",
-        "sections": [
-            {
-                "id": "sec-1",
-                "level": 1,
-                "title": "Formulas",
-                "blocks": [{"id": "m-1", "type": "math", "text": r"\write18{rm -rf /}"}],
-                "children": [],
-            }
-        ],
-    }
-
-    pandoc_exporter.export_accessible_document(
-        document, tmp_path / "doc.docx", format_name="docx", title="Report",
-        export=export_config(),
-        toolbox=toolbox_config(),
-    )
-
-    ast, = captured
-    maths = [
-        inline
-        for block in ast["blocks"]
-        if isinstance(block.get("c"), list)
-        for inline in block["c"]
-        if isinstance(inline, dict) and inline.get("t") == "Math"
-    ]
-    assert not maths
-
-
-def test_the_format_needs_the_run_export_config(monkeypatch, tmp_path):
+def test_the_format_needs_the_run_export_config(canonical_export, tmp_path):
     """No fallback to the settings: DOCX without an ``ExportConfig`` is a programming error."""
-
-    def toolbox_must_not_run(*args, **kwargs):
-        raise AssertionError("the Toolbox ran without an export config")
-
-    monkeypatch.setattr(
-        "acessilia_core.export.pandoc_exporter.toolbox_export_docx", toolbox_must_not_run
-    )
-
     with pytest.raises(TypeError, match="ExportConfig"):
         pandoc_exporter.export_accessible_document(
             "# Report\n", tmp_path / "doc.docx", format_name="docx",
             toolbox=toolbox_config(),
         )
+    assert canonical_export.requests == []
 
 
 def test_the_format_needs_the_run_toolbox_config(tmp_path):

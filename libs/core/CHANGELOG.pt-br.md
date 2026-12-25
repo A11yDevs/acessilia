@@ -2,6 +2,32 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.75 — a Toolbox renderiza o DOCX e o PDF/UA a partir do documento canônico (AEP-0002, tarefa 12A-3)
+
+O Core não monta mais a AST do Pandoc. Ele envia o documento canônico para
+`document.export.docx@2` e `document.export.pdf_ua@2`, como já fazia com o TXT e
+o HTML, e registra o recibo de cada arquivo. A busca das fórmulas que o LaTeX
+recusa também roda na Toolbox, em uma única requisição.
+
+- **Incompatível** a Toolbox precisa servir as duas capacidades na versão 2. O
+  `/ready` não as exige: com uma Toolbox anterior, o job é entregue sem DOCX e
+  PDF/UA, cada um reportado como erro de exportação opcional.
+- **Incompatível** o padrão de `TOOLBOX_PDF_UA_TIMEOUT_SECONDS` passa de 300 para
+  660, porque uma requisição agora cobre todas as renderizações do PDF. Uma
+  instalação com 300 no `.env` precisa trocá-lo, e qualquer proxy no caminho
+  precisa esperar o mesmo tempo.
+- **Incompatível** `TOOLBOX_PDF_UA_MATH_BISECT_BUDGET` conta no máximo 8; um valor
+  maior é tratado como 8.
+- **Incompatível** `acessilia_core.export.pandoc_exporter` perde
+  `toolbox_export_docx`, `toolbox_export_pdf_ua` e a busca das fórmulas
+  recusadas. `export_canonical` renderiza os quatro formatos.
+- **Incompatível** `LOG_DOCX_TOOLBOX_EXPORTED` e `LOG_PDF_UA_TOOLBOX_EXPORTED`
+  foram removidas. As três mensagens `LOG_PDF_UA_MATH_*` continuam.
+- O Core recusa um arquivo renderizado por outra composição ou outro Docstruct:
+  `SUPPORTED_RENDER_VERSIONS` lista as versões aceitas.
+- Um job cancelado também interrompe a exportação DOCX ou PDF/UA antes de o
+  arquivo ser publicado.
+
 ## 0.3.74 — o job não grava mais o Markdown de benchmark (AEP-0002, tarefa 12A-4)
 
 Cada conversão gravava um arquivo interno `*.drbench.md`, que nenhum usuário

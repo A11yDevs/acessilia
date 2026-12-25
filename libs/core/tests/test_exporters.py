@@ -16,20 +16,17 @@ def test_export_txt():
         assert result.read_text(encoding="utf-8") == "Hello world"
 
 
-def test_export_docx_renders_on_the_toolbox(monkeypatch):
-    calls = []
-
-    def fake_toolbox(ast, output_path, *, lang, toolbox):
-        calls.append(lang)
-        output_path.write_bytes(b"PK\x03\x04")
-        return {}
-
-    monkeypatch.setattr("acessilia_core.export.pandoc_exporter.toolbox_export_docx", fake_toolbox)
-    with tempfile.TemporaryDirectory() as tmpdir:
-        out = Path(tmpdir) / "test.docx"
-        result = export_docx("# Titulo\n\nParagrafo.", out, "test.docx", export=export_config(), toolbox=toolbox_config())
-        assert result.read_bytes() == b"PK\x03\x04"
-        assert calls == ["pt-BR"]
+def test_export_docx_renders_on_the_toolbox(canonical_export, tmp_path):
+    receipts = []
+    result = export_docx(
+        "# Titulo\n\nParagrafo.", tmp_path / "test.docx", "test.docx",
+        export=export_config(), toolbox=toolbox_config(), on_receipt=receipts.append,
+    )
+    assert result.read_bytes().startswith(b"PK\x03\x04")
+    [request] = canonical_export.requests
+    assert request["format"] == "docx"
+    assert request["authorization"]["options"] == {"lang": "pt-BR"}
+    assert [receipt.split(":")[0] for receipt in receipts] == ["sha256"]
 
 
 def test_export_txt_empty():

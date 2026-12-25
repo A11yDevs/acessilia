@@ -392,12 +392,12 @@ class TestStructureClientE2E:
 
         from structure_arrange_support import build_processing_manifest
 
+        from acessilia_core.export.canonical_export import outbound_document
         from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
         from acessilia_core.pipeline.canonical_builder import build_canonical_document
         from acessilia_core.pipeline.payload import _manifest_pages_to_payload
         from acessilia_sdk.toolbox.clients import ToolboxDocxClient
         from docstruct.export.html import document_to_html
-        from docstruct.export.pandoc_ast import build_pandoc_ast
         from docstruct.export.txt import document_to_txt_lines
 
         structure = make_toolbox_client(
@@ -434,7 +434,10 @@ class TestStructureClientE2E:
             assert "\t" not in html
 
             output = tmp_path / "prose.docx"
-            await docx.export(build_pandoc_ast(canonical, target_format="docx"), output)
+            await docx.export(
+                outbound_document(canonical, "docx"), output,
+                revision="e2e", lang=canonical["language"],
+            )
             with ZipFile(output) as archive:
                 root = ElementTree.fromstring(archive.read("word/document.xml"))
             ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}

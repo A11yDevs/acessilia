@@ -15,6 +15,14 @@ can see are recorded here, newest first.
   the next major version. `formula_document` and `judge_document` leave
   `acessilia_sdk.cli`. The atomic clients do not change, and the README's
   "Deprecated commands" maps each removed name to its calls.
+- **Breaking** `ToolboxDocxClient` and `ToolboxPdfUaClient` call version 2 of
+  their capabilities (AEP-0002, task 12A-3). `export` takes the canonical
+  document with its `revision` and `lang`, not a Pandoc AST, and the PDF/UA one
+  takes `max_attempts`, the renders the Toolbox may spend on refused formulas
+  (0 to 8). A request above `MAX_REQUEST_BYTES` (16 MiB) raises
+  `ToolboxUploadTooLarge` without a call. A Toolbox without version 2 is refused.
+- **Removed** `acessilia_sdk.toolbox.clients.pandoc_export`, with
+  `PandocExportClient` and `pandoc_payload`.
 - **Added** `ToolboxCanonicalExportClient` for `document.export.canonical@1`
   (AEP-0002, task 12A-2): it sends a canonical document with the profile its
   caller authorizes, refuses

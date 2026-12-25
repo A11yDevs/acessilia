@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
-from core_config_support import export_config, toolbox_config
+from core_config_support import toolbox_config
 from locale_support import use_server_locale
 
 import acessilia_core.i18n as i8n
@@ -361,29 +361,6 @@ def test_export_accessible_document_sanitizes_legacy_block_markdown():
         assert "Capitulo" in content
         assert "Item A" in content
         assert "Item B" in content
-
-
-def test_export_accessible_document_pdf_ua_never_runs_local_pandoc(monkeypatch):
-    """PDF/UA is rendered only by the Toolbox (docs/adr/0003)."""
-    from acessilia_sdk.toolbox import ToolboxProviderUnavailable
-
-
-    def toolbox_down(ast, output_path, *, lang, toolbox):
-        raise ToolboxProviderUnavailable("pdf-ua-render offline")
-
-    monkeypatch.setattr("acessilia_core.export.pandoc_exporter.toolbox_export_pdf_ua", toolbox_down)
-
-    with tempfile.TemporaryDirectory() as tmpdir:
-        out = Path(tmpdir) / "saida.pdf_ua.pdf"
-        with pytest.raises(ToolboxProviderUnavailable):
-            export_accessible_document(
-                "# Titulo\n\nParagrafo simples.",
-                out,
-                format_name="pdf_ua",
-                title="Titulo",
-                export=export_config(),
-                toolbox=toolbox_config(),
-            )
 
 
 def test_export_accessible_document_html_preserves_mixed_header_cells():

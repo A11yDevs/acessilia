@@ -13,8 +13,6 @@ participant "VisionAgent / DataAgent\n(Agno LLM)" as Agents
 participant "Acessilia Toolbox\n(via acessilia-sdk)" as Toolbox
 participant "Canonical builder\nlibs/core/src/acessilia_core/pipeline" as Builder
 participant "Renderers\nlibs/core/src/acessilia_core/export" as Export
-participant "Pure serializers\nlibs/docstruct/export" as PureExport
-participant "Shared walker\ndocstruct.export.walk" as Walker
 
 User -> Front: Upload a document (PDF/image)
 Front -> Orchestrator: execute(file_path)
@@ -60,18 +58,7 @@ note over Builder, Export
 end note
 
 Orchestrator -> Export: render formats
-loop requested pure exports (Pandoc AST)
-  Export -> PureExport: canonical document, format options
-  PureExport -> Walker: walk(document, visitor, select)
-  Walker -> PureExport: section hooks and per-type/default callbacks
-  PureExport --> Walker: rendered values (no I/O)
-  Walker --> PureExport: ordered results
-  PureExport --> Export: AST
-end
-note over PureExport, Walker
-  Each serializer keeps its current omission/filter policy.
-end note
-Export -> Toolbox: TXT, HTML (document.export.canonical@1),\nDOCX and PDF/UA render
+Export -> Toolbox: TXT, HTML (document.export.canonical@1),\nDOCX (document.export.docx@2),\nPDF/UA (document.export.pdf_ua@2)
 Export --> Front: accessible files (TXT, DOCX, PDF, PDF/UA, HTML, MP3)
 Front --> User: deliver the accessible document
 

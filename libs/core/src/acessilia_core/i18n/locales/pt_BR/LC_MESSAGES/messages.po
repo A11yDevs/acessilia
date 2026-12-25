@@ -1811,10 +1811,6 @@ msgstr ""
 "imagem isolada: {error}"
 
 #, python-brace-format
-msgid "PDF/UA rendered by the Toolbox: {output_path}"
-msgstr "PDF/UA renderizado pela Toolbox: {output_path}"
-
-#, python-brace-format
 msgid ""
 "The Toolbox rejected the PDF/UA math; exported with formulas as literal "
 "text: {error}"
@@ -1832,11 +1828,11 @@ msgstr ""
 
 #, python-brace-format
 msgid ""
-"PDF/UA math isolation reached its {attempts}-render budget; exported with"
-" {degraded} of {total} formula(s) as literal text (some were not "
+"PDF/UA math isolation stopped after {attempts} more render(s); exported "
+"with {degraded} of {total} formula(s) as literal text (some were not "
 "individually isolated): {error}"
 msgstr ""
-"O isolamento de matemática do PDF/UA atingiu o limite de {attempts} "
+"O isolamento de matemática do PDF/UA parou depois de mais {attempts} "
 "renderização(ões); exportado com {degraded} de {total} fórmula(s) como "
 "texto literal (algumas não foram isoladas individualmente): {error}"
 
@@ -1854,10 +1850,6 @@ msgstr "Falha ao gerar o DOCX: {error}"
 
 msgid "DOCX skipped: TOOLBOX_DOCX_ENABLED is false"
 msgstr "DOCX ignorado: TOOLBOX_DOCX_ENABLED está desativado"
-
-#, python-brace-format
-msgid "DOCX rendered by the Toolbox: {output_path}"
-msgstr "DOCX renderizado pela Toolbox: {output_path}"
 
 msgid "We received your file - Acessilia"
 msgstr "Recebemos o seu arquivo - Acessilia"

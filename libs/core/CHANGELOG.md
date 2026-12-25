@@ -2,6 +2,31 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.75 — the Toolbox renders DOCX and PDF/UA from the canonical document (AEP-0002, task 12A-3)
+
+The Core no longer builds the Pandoc AST. It sends the canonical document to
+`document.export.docx@2` and `document.export.pdf_ua@2`, as it already did for
+TXT and HTML, and records the receipt of each file. The search for the formulas
+LaTeX refuses also runs in the Toolbox, in a single request.
+
+- **Breaking** the Toolbox must serve both capabilities at version 2. `/ready`
+  does not require them: an older Toolbox delivers the job without DOCX and
+  PDF/UA, each reported as an optional export error.
+- **Breaking** `TOOLBOX_PDF_UA_TIMEOUT_SECONDS` defaults to 660, not 300,
+  because one request now covers every render of the PDF. A deployment that sets
+  300 in `.env` has to change it, and any proxy in between has to wait as long.
+- **Breaking** `TOOLBOX_PDF_UA_MATH_BISECT_BUDGET` counts at most 8; a larger
+  value is treated as 8.
+- **Breaking** `acessilia_core.export.pandoc_exporter` loses
+  `toolbox_export_docx`, `toolbox_export_pdf_ua` and the search for refused
+  formulas. `export_canonical` renders the four formats.
+- **Breaking** `LOG_DOCX_TOOLBOX_EXPORTED` and `LOG_PDF_UA_TOOLBOX_EXPORTED` are
+  removed. The three `LOG_PDF_UA_MATH_*` messages stay.
+- The Core refuses a file that another composition or Docstruct rendered:
+  `SUPPORTED_RENDER_VERSIONS` lists the accepted ones.
+- A cancelled job also stops a DOCX or PDF/UA export before its file is
+  published.
+
 ## 0.3.74 — a job no longer writes the benchmark Markdown (AEP-0002, task 12A-4)
 
 Each conversion wrote an internal `*.drbench.md` file that no user received and

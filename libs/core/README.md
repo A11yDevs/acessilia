@@ -53,7 +53,7 @@ format capacity, not profile selection. See
 All public TXT/HTML/DOCX/PDF/UA exporters share
 `export_accessible_document`. After existing normalization and audit, Core
 injects `jsonschema.validate` into docstruct's packaged-schema API before
-profile selection, AST construction or rendering. Previously accepted invalid
+profile selection or rendering. Previously accepted invalid
 canonical mappings now fail with localized `ValueError`; no strictness flag is
 added. Pure serializers retain their fallback behavior. See the
 [breaking-change migration](CHANGELOG.md),

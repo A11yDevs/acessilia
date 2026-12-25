@@ -279,7 +279,6 @@ def test_a_schema_invalid_bootstrap_document_is_rejected_before_any_serializer(t
     document = _bootstrap_document()
     document["sections"][0]["blocks"][0]["type"] = "not-a-canonical-type"
     reached = []
-    monkeypatch.setattr(pandoc_exporter, "build_pandoc_ast", lambda *a, **k: reached.append("ast"))
     monkeypatch.setattr(pandoc_exporter, "export_canonical", lambda *a, **k: reached.append("txt"))
     output = tmp_path / "out" / "result.txt"
     expected = t(MSG_CANONICAL_SCHEMA_FAILED).format(path="/sections/0/blocks/0/type", rule="enum")

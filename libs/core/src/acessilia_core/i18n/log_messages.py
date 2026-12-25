@@ -636,8 +636,6 @@ LOG_PDDL_SELECTED_CLOSURE_MISMATCH: str = (
     "The selected closure diverges from the compiled problem"
 )
 LOG_PDF_UA_EXPORTED: str = "PDF/UA exported: {output_path}"
-#: Info logged when the Toolbox rendered the PDF/UA; {output_path} the destination file path.
-LOG_PDF_UA_TOOLBOX_EXPORTED: str = "PDF/UA rendered by the Toolbox: {output_path}"
 #: Warning logged when the Toolbox rejected the PDF/UA AST's math and the export succeeded with
 #: all formulas exported as literal text; {error} is the Toolbox's initial rejection cause.
 LOG_PDF_UA_MATH_DEGRADED: str = (
@@ -654,7 +652,7 @@ LOG_PDF_UA_MATH_PARTIALLY_DEGRADED: str = (
 #: every remaining chunk; {attempts} is the retry count, {degraded} of {total} formulas were
 #: exported as literal text (some not individually proven rejected), and {error} is the initial cause.
 LOG_PDF_UA_MATH_ISOLATION_EXHAUSTED: str = (
-    "PDF/UA math isolation reached its {attempts}-render budget; exported with {degraded} of "
+    "PDF/UA math isolation stopped after {attempts} more render(s); exported with {degraded} of "
     "{total} formula(s) as literal text (some were not individually isolated): {error}"
 )
 #: Info logged when the worker skips PDF/UA because TOOLBOX_PDF_UA_ENABLED is false.
@@ -680,8 +678,6 @@ LOG_MEDIA_INSPECT_FAILED: str = (
 )
 LOG_TXT_EXPORTED: str = "TXT exported: {output_path}"
 LOG_DOCX_EXPORTED: str = "DOCX exported: {output_path}"
-#: Info logged when the Toolbox rendered the DOCX; {output_path} is the written file.
-LOG_DOCX_TOOLBOX_EXPORTED: str = "DOCX rendered by the Toolbox: {output_path}"
 #: Info logged when the DOCX export is skipped because TOOLBOX_DOCX_ENABLED is false; no placeholders.
 LOG_DOCX_SKIPPED_DISABLED: str = "DOCX skipped: TOOLBOX_DOCX_ENABLED is false"
 #: Error raised when the optional Agno agent stack is absent and a workflow class import is required; no placeholders.

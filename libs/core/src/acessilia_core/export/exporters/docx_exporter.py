@@ -1,5 +1,6 @@
 """DOCX export wrapper around the shared export entry point; the Toolbox renders it."""
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,8 @@ def export_docx(
     *,
     export: ExportConfig,
     toolbox: ToolboxConfig,
+    check_cancelled: Callable[[], None] | None = None,
+    on_receipt: Callable[[str], None] | None = None,
 ) -> Path:
     """Export a canonical document (or raw markdown/text) to a Word .docx file.
 
@@ -27,6 +30,8 @@ def export_docx(
         filename (str): Optional document title/filename hint; when empty the localized default title is used (default "").
         export (ExportConfig): The run's export configuration, which enables the Toolbox rendering.
         toolbox (ToolboxConfig): The run's Toolbox configuration, which renders it.
+        check_cancelled (Callable[[], None] | None): Optional cancellation probe; raising aborts the export.
+        on_receipt (Callable[[str], None] | None): Receives the artifact id of the export's receipt.
 
     Returns:
         Path: The output_path where the .docx file was written.
@@ -39,6 +44,8 @@ def export_docx(
         profile_name="docx",
         export=export,
         toolbox=toolbox,
+        check_cancelled=check_cancelled,
+        on_receipt=on_receipt,
     )
     logger.debug(t(LOG_DOCX_EXPORTED).format(output_path=output_path))
     return result

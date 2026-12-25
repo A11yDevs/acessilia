@@ -70,17 +70,6 @@
       ]
     }
   },
-  "docstruct.export.pandoc_ast": {
-    "class": "operation",
-    "files": {
-      "libs/core/src/acessilia_core/export/pandoc_exporter.py": [
-        "build_pandoc_ast",
-        "count_math_nodes",
-        "degrade_math_to_text",
-        "unconverted_math_indices"
-      ]
-    }
-  },
   "docstruct.fusion.judge": {
     "class": "algorithm",
     "files": {

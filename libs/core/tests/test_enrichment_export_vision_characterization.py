@@ -1,7 +1,7 @@
-"""Characterization tests for export/pandoc_exporter.py, pipeline/enrichment/{inline_math,formulas}.py, pipeline/handlers/inspection.py, and agents/vision_agent.py (#612, PR 10).
+"""Characterization tests for pipeline/enrichment/{inline_math,formulas}.py, pipeline/handlers/inspection.py, and agents/vision_agent.py (#612, PR 10).
 
 Pins key boundaries of the decomposed helpers so ``core alone`` exercises them
-directly alongside the root export/vision/formula/inspection suites.
+directly alongside the root vision/formula/inspection suites.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from acessilia_core.agents import vision_agent
 from acessilia_core.agents.output_schemas import RunIncompleteError, VisionOutput
 from acessilia_core.agents.provider_breaker import ProviderBreaker
 from acessilia_core.agents.vision_agent import VisionAgent
-from acessilia_core.export import pandoc_exporter
 from acessilia_core.manifest.models import BoundingBox, Provenance
 from acessilia_core.pipeline.enrichment import formulas as formula_enrichment
 from acessilia_core.pipeline.enrichment.inline_math import (
@@ -33,7 +32,6 @@ from acessilia_core.pipeline.handlers.inspection import (
     _resolve_region_page_number,
     _validated_region_clip,
 )
-from acessilia_sdk.toolbox.errors import ToolboxInvalidInput
 
 
 def _crop(image: bytes = b"png", artifact_id: str = "sha256:" + "a" * 64):
@@ -87,56 +85,6 @@ def _recognition(outcome: str = "recognized"):
             recognition_mode="remote_ocr",
         ),
     )
-
-
-class TestPdfUaMathBisectorCharacterization:
-    def test_recovers_single_bad_formula_using_suspect_partition(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        math_nodes = [
-            {"t": "Math", "c": [{"t": "InlineMath"}, f"x_{i}"]} for i in range(4)
-        ]
-        ast = {"blocks": [{"t": "Para", "c": math_nodes}]}
-        calls: list[int] = []
-
-        def fake_export(candidate_ast: dict, output_path: Path, **_kw) -> dict:
-            remaining = pandoc_exporter.count_math_nodes(candidate_ast)
-            calls.append(remaining)
-            # Only formula index 2 is bad: once degraded, render succeeds.
-            c = candidate_ast["blocks"][0]["c"]
-            if c[2]["t"] == "Math":
-                raise ToolboxInvalidInput("bad latex")
-            output_path.write_bytes(b"%PDF")
-            return {}
-
-        monkeypatch.setattr(pandoc_exporter, "toolbox_export_pdf_ua", fake_export)
-        monkeypatch.setattr(
-            pandoc_exporter, "unconverted_math_indices", lambda _ast, **_kw: {2}
-        )
-
-        out = tmp_path / "out.pdf"
-        pandoc_exporter._recover_pdf_ua_math(
-            ast,
-            out,
-            lang="en",
-            toolbox=toolbox_config(),
-            initial_error=ToolboxInvalidInput("initial"),
-            max_bisect_attempts=4,
-        )
-        assert out.read_bytes() == b"%PDF"
-        # Suspect partition isolates index 2 in a single retry render.
-        assert calls == [3]
-
-    def test_zero_budget_or_no_math_reraises_initial_error(self, tmp_path: Path) -> None:
-        err = ToolboxInvalidInput("no math")
-        with pytest.raises(ToolboxInvalidInput, match="no math"):
-            pandoc_exporter._recover_pdf_ua_math(
-                {"blocks": []},
-                tmp_path / "out.pdf",
-                lang="en",
-                toolbox=toolbox_config(),
-                initial_error=err,
-            )
 
 
 class TestInlineMathAndInspectionHelpersCharacterization:

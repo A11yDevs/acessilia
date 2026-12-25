@@ -46,6 +46,7 @@ EXPECTED_UNCONSUMED = frozenset(
         "chem.convert",
         "chem.recognize",
         "code.normalize",
+        "document.canonical.prepare",
         "document.text.guard_repetition",
         "music.omr",
         "text.postprocess",
