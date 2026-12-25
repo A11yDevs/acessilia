@@ -29,6 +29,7 @@ from acessilia_sdk.toolbox.clients.docx import DOCX_MEDIA_TYPE
 from acessilia_sdk.toolbox.operation import AUTHORITY_ID_HEADER, OPERATION_ID_HEADER
 from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
+    automatic_recovery,
     is_automatic_recovery,
 )
 from backend.agents.state_manager import TaskCancelledError
@@ -651,13 +652,16 @@ async def test_a_pilot_job_recovers_from_a_crash_while_exporting(
 
     async def execute(*_args, **_kwargs):
         permissions.append(recovery_permission.pilot_recovery())
-        return DOCUMENT
+        return executed_run()
 
-    async def pipeline(path, *_args, commitment_scope, resumed, **_kwargs):
-        return await service._execute_pipeline(
-            path, None, "normal", None, False, core_config_from_settings(), "job", RunOutcome(),
-            commitment_scope=commitment_scope, resumed=resumed,
-        )
+    async def pipeline(path, *_args, commitment_scope, resumed, recovery, on_executed, **_kwargs):
+        with automatic_recovery(recovery):
+            await service._execute_pipeline(
+                path, None, "normal", None, False, core_config_from_settings(), "job", RunOutcome(),
+                commitment_scope=commitment_scope, resumed=resumed,
+            )
+        on_executed()
+        return DOCUMENT
 
     monkeypatch.setattr(service, "agente", SimpleNamespace(
         execute=execute, planning_profile="obligations@2.4", execute_dry_run=False))
