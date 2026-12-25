@@ -9,6 +9,15 @@ Estado em 25/12/2026, 03:26 UTC. Escrito pela thread de arquitetura para quem re
 
 **Não acompanham:** os registros dos ensaios (`aep/evidencias/`) e as especificações das tarefas. Eles ficam na pasta de arquivos do projeto atual, porque publicar o registro do ensaio não foi autorizado. Marcelo pode baixá-los de lá. A G10 não depende deles: evidência antiga serve de contexto, não de prova.
 
+## Primeira tarefa na conta nova: tratar a revisão da 1287
+Marcelo revisou a [PR 1287](https://github.com/A11yDevs/acessilia/pull/1287) (DOCX e PDF/UA pela Toolbox) em `97594b06` e decidiu corrigi-la depois do handoff. **Não mesclar antes disso.** O parecer está nos comentários do PR. Ele não aponta bloqueio e traz três achados P3. Sugestão da arquitetura, a confirmar no código:
+
+- **AR-01, cache.** Corrigir o comentário de `export_canonical`: o `id` do documento é sorteado a cada entrega, então o cache vale para a repetição do mesmo job, não para dois jobs iguais. Trocar o `id` enviado muda a identidade das chamadas e afeta também TXT e HTML: abrir issue de refatoração.
+- **AR-02, limite de tentativas.** Corrigir no PR: avisar no log quando o valor configurado passa de 8 e ler esse valor só para o PDF/UA.
+- **AR-03, versão conferida depois do download.** Manter e explicar na resposta: o arquivo recusado nunca chega ao destino, e a lista de versões aceitas é do Core, não do SDK.
+
+Depois: responder à revisão no PR, esperar o CI e pedir a mesclagem a Marcelo.
+
 ## Objetivo
 Palavras de Marcelo: "O objetivo é concluir as 3 AEPs". Leitura adotada: cumprir o que cada AEP exige, o que equivale a fechar a 0.3.0, e não só aprovar os textos.
 
@@ -47,7 +56,7 @@ As que mais afetam o que falta:
 | 3 | PR 1279: montagem do documento pela Toolbox | **Mesclada** em 25/12 |
 | 4 | Issues 1282 e 1283: Docstruct 0.6.5 | Desenho aprovado; já pode virar PR |
 | 5 | Issue 1280: registro da recusa de identidade | Patch pronto; obrigatória antes da G10 |
-| 6 | PR 1287: DOCX e PDF/UA pela Toolbox (12A-3) | `97594b06`, já com a 1279 incorporada. Aprovada pela arquitetura antes dessa incorporação. Falta Marcelo mesclar |
+| 6 | PR 1287: DOCX e PDF/UA pela Toolbox (12A-3) | Revisada por Marcelo em `97594b06`. **Não mesclar** antes de tratar o parecer; é a primeira tarefa |
 | 7 | Issue 1263: container-tests | Condições em `piloto-anexos/pr-container-tests-condicoes.md` |
 
 **Número de versão:** a 1287, o patch da 1280 e o da 0.6.5 usam todos o Core 0.3.77. Quem entrar primeiro fica com ele, e os outros renumeram.
@@ -84,5 +93,5 @@ Em aberto e sem bloquear a 0.3.0: #1281 (limite declarado no guia) e #1274 (leit
 5. Congelar versões e executar os 19 casos. Se uma peça mudar, a corrida recomeça.
 6. Levar o registro a Marcelo, que decide critério por critério e autoriza a publicação na #735.
 
-## Primeiro passo na outra conta
-Conectar o GitHub com acesso aos dois repositórios. Depois, ler este arquivo, os resumos das threads nesta pasta e o roteiro da G10, e comparar a tabela de merges com os PRs abertos. Senhas e chaves não estão aqui: Marcelo as configura no ambiente novo.
+## Preparar a outra conta
+Conectar o GitHub com acesso aos dois repositórios. Depois, ler este arquivo, os resumos das threads nesta pasta e o roteiro da G10, comparar a tabela de merges com os PRs abertos e começar pela revisão da 1287. Senhas e chaves não estão aqui: Marcelo as configura no ambiente novo.
