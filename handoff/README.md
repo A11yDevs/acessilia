@@ -1,23 +1,23 @@
 # Handoff: concluir as AEPs 0001, 0002 e 0003 do Acessilia
 
-Estado em 25/12/2026, 03:26 UTC. Escrito pela thread de arquitetura para quem retomar em outra conta. Confira o estado real no GitHub antes de agir: os PRs andam depois deste texto.
+Estado em 25/12/2026, 03:50 UTC. Escrito pela thread de arquitetura para quem retomar em outra conta. Confira o estado real no GitHub antes de agir: os PRs andam depois deste texto.
 
 ## O que acompanha este roteiro
 - Os resumos das outras frentes: `piloto.md` (piloto de fórmulas), `desenvolver-aeps.md` (montagem do documento e migração restante) e `exportacao.md` (TXT, HTML, DOCX e PDF/UA). No assunto de cada um, eles valem mais que este texto.
 - O trabalho pronto que ainda não tem PR: tarefa 20 e issue 1280 (`piloto-anexos/`) e Docstruct 0.6.5 (`docstruct-0.6.5-issues-1282-1283.patch`).
-- As correções da revisão da 1287: `core-1287-revisao.patch` e `core-1287-identidade.patch`.
+- A correção da issue 1288: `core-issue-1288-identidade.patch`.
 - O roteiro da corrida final, `piloto-anexos/tarefa-21-corrida-final-g10.md`.
 
 **Não acompanham:** os registros dos ensaios (`aep/evidencias/`) e as especificações das tarefas. Eles ficam na pasta de arquivos do projeto atual, porque publicar o registro do ensaio não foi autorizado. Marcelo pode baixá-los de lá. A G10 não depende deles: evidência antiga serve de contexto, não de prova.
 
-## Primeira tarefa na conta nova: tratar a revisão da 1287
-Marcelo revisou a [PR 1287](https://github.com/A11yDevs/acessilia/pull/1287) (DOCX e PDF/UA pela Toolbox) em `97594b06` e decidiu corrigi-la depois do handoff. **Não mesclar antes disso.** O parecer está nos comentários do PR. Ele não aponta bloqueio e traz três achados P3. As correções estão prontas em dois patches, `core-1287-revisao.patch` e depois `core-1287-identidade.patch`. O tratamento de cada achado está em `exportacao.md`. Em resumo:
+## Primeiras tarefas na conta nova: PR 1287 e issue 1288
+**[PR 1287](https://github.com/A11yDevs/acessilia/pull/1287)** (DOCX e PDF/UA pela Toolbox): a revisão de Marcelo já foi tratada em `abe9a85d`, com os achados respondidos no PR e o CI verde. A arquitetura leu esse commit e não tem objeção. Falta só Marcelo mesclar; nenhum patch deve ser aplicado nela.
 
-- **AR-01, `id` do documento:** procede, e é mais sério que P3. O `id` é sorteado a cada entrega e vai no pedido. Por isso, um job retomado depois de uma queda na exportação pede os arquivos com outra identidade, o que contraria a ADR-0020 e faria falhar o caso 7 da G10. TXT e HTML já têm esse defeito na `develop`; a 1287 o levaria a DOCX e PDF/UA. O segundo patch envia um `id` fixo nos quatro formatos. Conferido: dois pedidos do mesmo documento passaram a ser iguais, e os testes de exportação passam.
-- **AR-02, limite de tentativas:** corrigido no primeiro patch.
-- **AR-03, versão conferida depois do download:** manter e explicar no PR.
+**[Issue 1288](https://github.com/A11yDevs/acessilia/issues/1288)** (do achado AR-01): o `id` do documento é sorteado a cada entrega e vai no pedido de exportação. Um job retomado pede os arquivos com outra identidade, contra a ADR-0020, e isso faria falhar o caso 7 da G10. **Corrigir antes da corrida final.** Não segura a 1287: o arquivo entregue não sai errado, e o defeito já existe na `develop` para TXT e HTML.
 
-Passos: aplicar os dois patches com `git am -3` na branch do PR, incorporar a `develop`, rodar a suíte completa, acrescentar um teste de job retomado que passe pela montagem real (o atual usa um documento com `id` fixo e não via o defeito), publicar, responder aos três achados, esperar o CI e pedir a mesclagem a Marcelo.
+- Decisão da arquitetura: o `id` do documento fica fora do que é enviado. Vai um valor fixo nos quatro formatos, e o cache passa a valer entre jobs com o mesmo documento.
+- `core-issue-1288-identidade.patch` faz isso, com teste. Aplicar com `git am -3` depois do merge da 1287; já foi conferido sobre `abe9a85d` com a `develop`. Os testes de exportação e retomada passam; a suíte completa não foi rodada.
+- Falta: um teste de job retomado que passe pela montagem real, nos quatro formatos (a fixture `restarted` de `tests/test_assembly_in_recovery.py` serve), subir a versão do Core e mover a linha do changelog para a versão nova.
 
 ## Objetivo
 Palavras de Marcelo: "O objetivo é concluir as 3 AEPs". Leitura adotada: cumprir o que cada AEP exige, o que equivale a fechar a 0.3.0, e não só aprovar os textos.
@@ -50,17 +50,18 @@ As que mais afetam o que falta:
 **Ponto a confirmar com Marcelo:** a combinação aprovada diz Docstruct 0.6.4. A correção do item 6 exige a 0.6.5. O pedido de ok para publicá-la deve dizer que ela substitui a 0.6.4 no alvo da G10.
 
 ## Ordem dos merges
-| # | Item | Situação em 25/12, 03:26 UTC |
+| # | Item | Situação em 25/12, 03:50 UTC |
 | --- | --- | --- |
 | 1 | PR 1285: job do piloto recuperado até a entrega | **Mesclada** em 25/12 |
 | 2 | Tarefa 20: banco restaurado | Patch aprovado e refeito sobre a `develop` com a 1285; já pode virar PR |
 | 3 | PR 1279: montagem do documento pela Toolbox | **Mesclada** em 25/12 |
 | 4 | Issues 1282 e 1283: Docstruct 0.6.5 | Desenho aprovado; já pode virar PR |
 | 5 | Issue 1280: registro da recusa de identidade | Patch pronto; obrigatória antes da G10 |
-| 6 | PR 1287: DOCX e PDF/UA pela Toolbox (12A-3) | Revisada por Marcelo em `97594b06`. **Não mesclar** antes de tratar o parecer; é a primeira tarefa |
-| 7 | Issue 1263: container-tests | Condições em `piloto-anexos/pr-container-tests-condicoes.md` |
+| 6 | PR 1287: DOCX e PDF/UA pela Toolbox (12A-3) | Revisão tratada em `abe9a85d`, CI verde. Aguarda o merge de Marcelo |
+| 7 | Issue 1288: identidade das exportações na retomada | Patch pronto, depois da 1287; obrigatória antes da G10 |
+| 8 | Issue 1263: container-tests | Condições em `piloto-anexos/pr-container-tests-condicoes.md` |
 
-**Número de versão:** a 1287, o patch da 1280 e o da 0.6.5 usam todos o Core 0.3.77. Quem entrar primeiro fica com ele, e os outros renumeram.
+**Número de versão:** a 1287, o patch da 1280 e o da 0.6.5 usam todos o Core 0.3.77. Quem entrar primeiro fica com ele, e os outros renumeram. O patch da 1288 não sobe a versão: precisa de uma nova.
 
 A tarefa 20 foi escrita antes da 1279, que acrescentou chamadas à entrega: repetir nela os testes de retomada com um job do piloto.
 
@@ -95,4 +96,4 @@ Em aberto e sem bloquear a 0.3.0: #1281 (limite declarado no guia) e #1274 (leit
 6. Levar o registro a Marcelo, que decide critério por critério e autoriza a publicação na #735.
 
 ## Preparar a outra conta
-Conectar o GitHub com acesso aos dois repositórios. Depois, ler este arquivo, os resumos das threads nesta pasta e o roteiro da G10, comparar a tabela de merges com os PRs abertos e começar pela revisão da 1287. Senhas e chaves não estão aqui: Marcelo as configura no ambiente novo.
+Conectar o GitHub com acesso aos dois repositórios. Depois, ler este arquivo, os resumos das threads nesta pasta e o roteiro da G10, comparar a tabela de merges com os PRs abertos e começar pela 1287 e pela issue 1288. Senhas e chaves não estão aqui: Marcelo as configura no ambiente novo.
