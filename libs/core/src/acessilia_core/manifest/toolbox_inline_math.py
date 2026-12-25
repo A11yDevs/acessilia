@@ -71,15 +71,15 @@ from acessilia_core.manifest.models import (
 )
 from acessilia_core.manifest.toolbox_docstruct_capabilities import (
     PROPAGATING_ERRORS,
-    UNKNOWN_OUTCOME_ERRORS,
     invalid_answer,
     journal_identity,
     open_client,
+    outcome_unknown,
     request_digest,
     retryable,
     terminal_state,
 )
-from acessilia_core.ports import RunPorts, remote_operation
+from acessilia_core.ports import RunPorts, answer_of, failed_call, remote_operation
 from acessilia_sdk.toolbox.clients.inline_math import (
     CAPABILITY as INLINE_MATH_CAPABILITY,
     CONTRACT as INLINE_MATH_CONTRACT,
@@ -642,7 +642,6 @@ async def mark_inline_math(
         target_id=f"{OPERATION}:" + ",".join(targets),
     )
     operations = None if ports is None else ports.operations
-    operation_id: str | None = None
     try:
         async with open_client(ToolboxInlineMathClient, toolbox) as client:
             with remote_operation(
@@ -659,14 +658,15 @@ async def mark_inline_math(
                     file_path=None if artifact_id else source_path,
                     use_remote_cache=toolbox.use_remote_cache,
                 )
-                operation_id = None if operations is None else identifier
         # Verified inside the try: an invalid answer is a decided outcome, so
         # its record is written before the error leaves (spec §9 of #1135).
-        answer = verified_answer(
-            envelope, request, span_source_digest=span_source_digest(manifest)
-        )
+        operation_id = None if operations is None else identifier
+        with answer_of(operation_id):
+            answer = verified_answer(
+                envelope, request, span_source_digest=span_source_digest(manifest)
+            )
     except PROPAGATING_ERRORS as error:
-        if not isinstance(error, UNKNOWN_OUTCOME_ERRORS):
+        if not outcome_unknown(error):
             failed = InlineMathFailure(
                 reason=str(error),
                 error_type=type(error).__name__,
@@ -683,8 +683,8 @@ async def mark_inline_math(
                 request=request,
                 targets=targets,
                 failure=failed,
-                operation_id=operation_id,
-            ).settle(manifest, applied=failed.applied, reason=None, ports=ports)
+                operation_id=failed_call(error).operation_id,
+            ).settle(manifest, applied=failed.applied, reason=failed.error_type, ports=ports)
         raise
     except Exception as error:  # noqa: BLE001 - classified by the caller
         return InlineMathOutcome(
@@ -697,7 +697,7 @@ async def mark_inline_math(
                 input_digest=request_digest(request),
                 retryable=retryable(error),
             ),
-            operation_id=operation_id,
+            operation_id=failed_call(error).operation_id,
             error=error,
         )
     return InlineMathOutcome(

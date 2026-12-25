@@ -29,7 +29,8 @@ def identified_calls() -> dict[tuple[str, str], str | None]:
             if name != "remote_operation":
                 continue
             passed = {item.arg: ast.unparse(item.value) for item in node.keywords}
-            place = (path.relative_to(PACKAGE).as_posix(), ast.unparse(node.args[1]))
+            kind = passed["kind"] if "kind" in passed else ast.unparse(node.args[1])
+            place = (path.relative_to(PACKAGE).as_posix(), kind)
             assert place not in found, f"two calls share the place {place}"
             found[place] = passed.get("verify_authority")
     return found

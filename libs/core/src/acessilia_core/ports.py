@@ -510,6 +510,39 @@ def _finalize_remote_operation(
         raise OperationFinalizationError(operation_id, outcome_state) from exc
 
 
+@dataclass(frozen=True)
+class FailedCall:
+    """What :func:`remote_operation` knew when a call failed.
+
+    ``operation_id`` is the journal's row, ``None`` without a journal.
+    ``maybe_admitted`` is false only when no attempt was ever sent under that
+    identity, so the Toolbox cannot hold a result for it.
+    """
+
+    operation_id: str | None = None
+    maybe_admitted: bool = True
+
+
+def failed_call(error: BaseException) -> FailedCall:
+    """The call ``error`` came from; one of unknown origin may have been admitted."""
+    found = getattr(error, "_failed_call", None)
+    return found if isinstance(found, FailedCall) else FailedCall()
+
+
+@contextmanager
+def answer_of(operation_id: str | None) -> Iterator[None]:
+    """Read the answer of a call that returned: an error here keeps its operation."""
+    try:
+        yield
+    except Exception as exc:
+        _attach_failed_call(exc, FailedCall(operation_id))
+        raise
+
+
+def _attach_failed_call(error: BaseException, call: FailedCall) -> None:
+    error._failed_call = call  # type: ignore[attr-defined]
+
+
 def _finalize_after_failure(
     operations: RemoteOperations,
     operation_id: str,
@@ -539,6 +572,27 @@ def _finalize_after_failure(
             f"(job {operations.job_id}) could not be persisted: "
             f"{(finalization_error.__cause__ or finalization_error)!r}"
         )
+
+
+@contextmanager
+def _unjournaled_operation(
+    task_id: str, *, authority: str | None, verify_authority: bool
+) -> Iterator[str]:
+    """A call outside a job: an identity for its headers, and no journal row."""
+    ephemeral_id = new_operation_id()
+    attempts: list[OperationAttemptInfo] = []
+    try:
+        with operation_context(
+            task_id,
+            ephemeral_id,
+            authority_id=None if verify_authority else authority,
+            verify_authority=verify_authority,
+            on_before_attempt=attempts.append,
+        ):
+            yield ephemeral_id
+    except BaseException as exc:
+        _attach_failed_call(exc, FailedCall(maybe_admitted=bool(attempts)))
+        raise
 
 
 @contextmanager
@@ -580,13 +634,9 @@ def remote_operation(
         if fallback_task_id is None:
             yield None
             return
-        ephemeral_id = new_operation_id()
-        with operation_context(
-            fallback_task_id,
-            ephemeral_id,
-            authority_id=None if verify_authority else authority,
-            verify_authority=verify_authority,
-        ):
+        with _unjournaled_operation(
+            fallback_task_id, authority=authority, verify_authority=verify_authority
+        ) as ephemeral_id:
             yield ephemeral_id
         return
 
@@ -635,7 +685,11 @@ def remote_operation(
         # The primary error always propagates unchanged (typed Toolbox errors,
         # CancelledError, KeyboardInterrupt, ...). A failed terminal write is
         # recorded as a note and a warning; the journal keeps no terminal
-        # state, so the operation stays recoverable.
+        # state, so the operation stays recoverable. An authority bound before
+        # this call was bound by an earlier attempt, which was sent.
+        _attach_failed_call(
+            exc, FailedCall(operation_id, submitted or bound_authority is not None)
+        )
         _finalize_after_failure(operations, operation_id, exc, submitted=submitted)
         raise
     else:

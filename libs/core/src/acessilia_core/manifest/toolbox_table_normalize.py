@@ -35,6 +35,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Generic, TypeVar
 
 from acessilia_core.capability_records import (
@@ -79,16 +80,16 @@ from acessilia_core.manifest.table_normalize_wire import (
 )
 from acessilia_core.manifest.toolbox_docstruct_capabilities import (
     PROPAGATING_ERRORS,
-    UNKNOWN_OUTCOME_ERRORS,
     CapabilitySeam,
     OutcomeMixin,
     VerifiedBinding,
     open_client,
+    outcome_unknown,
     request_digest,
     retryable,
     terminal_state,
 )
-from acessilia_core.ports import RunPorts
+from acessilia_core.ports import RunPorts, failed_call
 from acessilia_sdk.toolbox.clients import ToolboxTableNormalizeClient
 from acessilia_sdk.toolbox.errors import ToolboxOperationCancelled
 
@@ -131,6 +132,7 @@ class TableNormalizeFailure:
     input_digest: str = ""
     retryable: bool = True
     kind: str | None = None
+    operation_id: str | None = None
 
     @property
     def element_id(self) -> str:
@@ -180,6 +182,7 @@ class TableCallOutcome(OutcomeMixin, Generic[AnswerT]):
                 target_ids=failure.element_ids or (f"operation:{self.operation}",),
                 applied=applied,
                 reason=failure.error_type or failure.reason,
+                operation_id=failure.operation_id,
             ),
         )
 
@@ -300,6 +303,7 @@ class TableAssessOutcome(OutcomeMixin):
                 # assessed: the state is the failure, whatever the rest was.
                 applied="failed",
                 reason=failure.error_type or failure.reason,
+                operation_id=failure.operation_id,
             )
             for failure in self.rejected
         )
@@ -316,6 +320,7 @@ class TableAssessOutcome(OutcomeMixin):
                 target_ids=failure.element_ids or (f"operation:{self.operation}",),
                 applied=applied,
                 reason=failure.error_type or failure.reason,
+                operation_id=failure.operation_id,
             ),
         )
 
@@ -403,10 +408,13 @@ def _capability_failure(
         # Retryability is the marker's: the method refuses either way, and a
         # limit rejection is not worth a new execution.
         retryable=retryable(exc),
+        operation_id=failed_call(exc).operation_id,
     )
 
 
-def _limits_failure(element_ids: Sequence[str], input_digest: str) -> TableNormalizeFailure:
+def _limits_failure(
+    element_ids: Sequence[str], input_digest: str, operation_id: str | None
+) -> TableNormalizeFailure:
     """The failure of a table over the published grid limit.
 
     A deterministic rejection of the input, refused as a limit and never as
@@ -420,6 +428,7 @@ def _limits_failure(element_ids: Sequence[str], input_digest: str) -> TableNorma
         input_digest=input_digest,
         retryable=False,
         kind="limits",
+        operation_id=operation_id,
     )
 
 
@@ -442,6 +451,7 @@ def _record_terminal(
                 element_ids=tuple(element_ids),
                 input_digest=request_digest(request),
                 retryable=can_retry,
+                operation_id=failed_call(error).operation_id,
             ),
         ).decisions(applied=state, reason=None),
     )
@@ -478,17 +488,17 @@ async def _assess_one(
     request = assess_request(batch, placeholder_text=placeholder_text)
     element_ids = tuple(target.id for target in batch)
     try:
-        document, binding, operation_id = await SEAM.answer(
+        parsed, binding, operation_id = await SEAM.answer(
             client,
             request,
             manifest=manifest,
             toolbox=toolbox,
             ports=ports,
             target_id="assess_garble:" + ",".join(element_ids),
+            parse=partial(parse_assess, request=request),
         )
-        parsed = parse_assess(document, request)
     except PROPAGATING_ERRORS as exc:
-        if not isinstance(exc, UNKNOWN_OUTCOME_ERRORS):
+        if not outcome_unknown(exc):
             _record_terminal("assess_garble", element_ids, request, exc, ports)
         raise
     except Exception as exc:  # noqa: BLE001 - classified by the helpers
@@ -602,17 +612,17 @@ async def _call_one(
     """One single-table operation: its verified answer or its degradation."""
     async with open_client(ToolboxTableNormalizeClient, toolbox) as client:
         try:
-            document, binding, operation_id = await SEAM.answer(
+            answer, binding, operation_id = await SEAM.answer(
                 client,
                 request,
                 manifest=manifest,
                 toolbox=toolbox,
                 ports=ports,
                 target_id=f"{operation}:{element_id}",
+                parse=parse,
             )
-            answer = parse(document)
         except PROPAGATING_ERRORS as exc:
-            if not isinstance(exc, UNKNOWN_OUTCOME_ERRORS):
+            if not outcome_unknown(exc):
                 _record_terminal(operation, (element_id,), request, exc, ports)
             raise
         except Exception as exc:  # noqa: BLE001 - classified by the helpers
@@ -766,23 +776,23 @@ async def verify_linearizable(
         )
     async with open_client(ToolboxTableNormalizeClient, toolbox) as client:
         try:
-            document, binding, operation_id = await SEAM.answer(
+            answer, binding, operation_id = await SEAM.answer(
                 client,
                 request,
                 manifest=manifest,
                 toolbox=toolbox,
                 ports=ports,
                 target_id=f"normalize_structured:{element_id}",
+                parse=parse_linearizable,
             )
-            answer = parse_linearizable(document)
             if answer.limits_exceeded:
                 return TableCallOutcome(
                     operation="normalize_structured",
                     target_ids=(element_id,),
-                    failure=_limits_failure((element_id,), binding.input_digest),
+                    failure=_limits_failure((element_id,), binding.input_digest, operation_id),
                 )
         except PROPAGATING_ERRORS as exc:
-            if not isinstance(exc, UNKNOWN_OUTCOME_ERRORS):
+            if not outcome_unknown(exc):
                 _record_terminal("normalize_structured", (element_id,), request, exc, ports)
             raise
         except Exception as exc:  # noqa: BLE001 - classified by the helpers
