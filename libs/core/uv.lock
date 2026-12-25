@@ -50,7 +50,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "acessilia-docstruct"
-version = "0.6.4"
+version = "0.6.5"
 source = { editable = "../docstruct" }
 
 [package.metadata]

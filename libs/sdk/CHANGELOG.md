@@ -7,6 +7,8 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Changed** `read_normalization` also accepts `docstruct-text` 1.1.1 with
+  Docstruct 0.6.5, whose `norm_fix` is the one of 0.6.4 (#1282).
 - **Removed** `acessilia_sdk.operations` (`formula`, `page_judge` and `fusion`,
   with `Step`, `FormulaCrop` and the other result types) and the execution behind
   the `formula` and `judge` commands (#639, #804). The SDK composes no document

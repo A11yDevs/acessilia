@@ -1,0 +1,147 @@
+"""Content that looks misread is delivered with a warning, and no text of it is lost (#1282, #1283)."""
+
+import html
+import json
+import re
+
+import pytest
+
+from docstruct.export.html import document_to_html
+from docstruct.export.pandoc_ast import build_pandoc_ast
+from docstruct.export.txt import document_to_txt_lines
+from docstruct.tables.ast import linearize_table_for_text, raw_rows_from_table_ast
+from docstruct.validation import (
+    MSG_INCONSISTENT_CODE_INDENT,
+    MSG_TABLE_AST_CELL_NO_TEXT,
+    MSG_TABLE_AST_NO_BODY,
+    MSG_TABLE_AST_WIDTH_INCONSISTENT,
+    audit_canonical_document,
+    validate_canonical_document,
+)
+
+
+def _row(*cells):
+    return {"cells": [cell if isinstance(cell, dict) else {"text": cell} for cell in cells]}
+
+
+def _document(**block):
+    return {
+        "schema_version": "1.0.0", "id": "d", "title": "Title", "language": "en",
+        "sections": [
+            {"id": "s", "title": "Section", "level": 1, "blocks": [{"id": "b", **block}], "children": []}
+        ],
+    }
+
+
+def _table(table_ast):
+    return _document(type="table", table_ast=table_ast, rows=raw_rows_from_table_ast(table_ast))
+
+
+#: Every cell has a text of its own, so a lost one is seen.
+UNEVEN = {
+    "span-past-the-row": {
+        "body": [_row("a1", "a2", {"text": "a3", "rowspan": 2}), _row("b1", "b2", "b3")]
+    },
+    "short-first-row": {"body": [_row("a1"), _row("b1", "b2", "b3"), _row("c1", "c2", "c3")]},
+    "short-middle-row": {"body": [_row("a1", "a2"), _row("b1"), _row("c1", "c2")]},
+    "wide-middle-rows": {
+        "body": [_row("a1", "a2"), _row("b1", "b2", "b3"), _row("c1", "c2", "c3")]
+    },
+    "uneven-under-a-header": {
+        "header": [_row("a1", "a2")], "body": [_row("b1", "b2", "b3"), _row("c1")]
+    },
+    "uneven-header": {
+        "header": [_row("a1", "a2", "a3"), _row("d1")], "body": [_row("b1", "b2"), _row("c1", "c2")]
+    },
+    "gap-under-a-header": {
+        "header": [_row("a1", {"text": "a2", "colspan": 2}, "a3")],
+        "body": [
+            _row("b1", {"text": "b2", "rowspan": 2}),
+            _row({"text": "c1", "colspan": 2}),
+            _row("d1", {"text": "d2", "colspan": 2}),
+        ],
+    },
+    "uneven-footer": {
+        "body": [_row("a1", "a2")], "footer": [_row("d1", "d2", "d3"), _row("e1")]
+    },
+}
+#: Each section is even, so the audit never refused these; TXT dropped the header.
+EVEN_SECTIONS = {
+    "narrow-header": {"header": [_row("a1", "a2")], "body": [_row("b1", "b2", "b3")]},
+    "wide-header": {
+        "header": [_row("a1", "a2", "a3"), _row("d1", "d2", "d3")], "body": [_row("b1", "b2")]
+    },
+}
+RENDERERS = {
+    "txt": lambda document: "\n".join(document_to_txt_lines(document)),
+    "html": lambda document: html.unescape(re.sub(r"<[^>]+>", " ", document_to_html(document))),
+    "docx": lambda document: json.dumps(build_pandoc_ast(document, target_format="docx")["blocks"]),
+    "pdf_ua": lambda document: json.dumps(build_pandoc_ast(document, target_format="pdf_ua")["blocks"]),
+}
+
+
+@pytest.mark.parametrize("format_name", RENDERERS)
+@pytest.mark.parametrize("name", [*UNEVEN, *EVEN_SECTIONS])
+def test_every_cell_reaches_every_format(name, format_name):
+    table = {**UNEVEN, **EVEN_SECTIONS}[name]
+    cells = [cell["text"] for section in table.values() for row in section for cell in row["cells"]]
+
+    text = RENDERERS[format_name](_table(table))
+
+    assert [cell for cell in cells if not re.search(rf"\b{cell}\b", text)] == []
+
+
+@pytest.mark.parametrize("name", UNEVEN)
+def test_uneven_rows_are_a_warning(name):
+    document = _table(UNEVEN[name])
+
+    report = audit_canonical_document(document)
+
+    assert report["BLOCKER"] == validate_canonical_document(document) == []
+    found = [kwargs for msgid, kwargs in report["WARNING"] if msgid == MSG_TABLE_AST_WIDTH_INCONSISTENT]
+    assert found and {item["block_id"] for item in found} == {"b"}
+
+
+def test_the_warning_names_the_rows_that_differ_from_the_first():
+    report = audit_canonical_document(_table(UNEVEN["short-middle-row"]))
+
+    assert (
+        MSG_TABLE_AST_WIDTH_INCONSISTENT, {"section_name": "body", "block_id": "b", "row_index": 1}
+    ) in report["WARNING"]
+
+
+@pytest.mark.parametrize("table, msgid", [
+    ({"header": [_row("a"), _row("b", "c")], "body": []}, MSG_TABLE_AST_NO_BODY),
+    ({"body": [_row("a"), {"cells": [{"text": None}, {"text": "b"}]}]}, MSG_TABLE_AST_CELL_NO_TEXT),
+])
+def test_a_malformed_table_still_blocks(table, msgid):
+    report = audit_canonical_document(_document(type="table", table_ast=table))
+
+    assert msgid in [finding for finding, _ in report["BLOCKER"]]
+
+
+def test_code_without_indentation_is_a_warning():
+    document = _document(type="code", text="import os\nimport sys\nimport json\nprint(os.name)")
+
+    report = audit_canonical_document(document)
+
+    assert report["BLOCKER"] == []
+    assert (MSG_INCONSISTENT_CODE_INDENT, {"block_id": "b"}) in report["WARNING"]
+
+
+def test_indented_code_has_no_warning():
+    document = _document(type="code", text="def f():\n    return 1\nprint(f())\nprint(2)")
+
+    assert audit_canonical_document(document) == {"BLOCKER": [], "WARNING": []}
+
+
+def test_a_header_that_labels_no_row_has_its_own_lines_in_txt():
+    assert linearize_table_for_text({"table_ast": EVEN_SECTIONS["wide-header"]}) == [
+        "a1 | a2 | a3", "d1 | d2 | d3", "Row 1: b1 | b2",
+    ]
+
+
+def test_a_header_that_labels_a_row_is_not_repeated():
+    table = {"header": [_row("a1", "a2")], "body": [_row("b1", "b2"), _row("c1")]}
+
+    assert linearize_table_for_text({"table_ast": table}) == ["Row 1: a1: b1; a2: b2", "Row 2: c1"]

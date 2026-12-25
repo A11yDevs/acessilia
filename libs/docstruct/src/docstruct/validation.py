@@ -121,12 +121,6 @@ def validate_canonical_document(document: dict[str, Any]) -> list[FindingTuple]:
                     errors.append(
                         Finding(MSG_MARKDOWN_IN_BLOCK, block_id=block_id)
                     )
-            if block.get("type") == "code":
-                code_text = block.get("text", "")
-                if _indentation_lost(code_text):
-                    errors.append(
-                        Finding(MSG_INCONSISTENT_CODE_INDENT, block_id=block_id)
-                    )
             if block.get("type") == "table":
                 errors.extend(_validate_table_block(block))
             internal_links.extend(_extract_internal_links(block))
@@ -229,7 +223,7 @@ def audit_canonical_document(document: dict[str, Any]) -> dict[str, list[Finding
         document (dict): Canonical document mapping to audit; must be a dict for base validation and section walking.
 
     Returns:
-        dict[str, list[FindingTuple]]: Report with "BLOCKER" (structural failures from base validation plus missing sections) and "WARNING" (accessibility findings such as images without alt text and tables without explicit AST headers) keys.
+        dict[str, list[FindingTuple]]: Report with "BLOCKER" (structural failures from base validation plus missing sections) and "WARNING" (findings that leave the document deliverable: images without alt text, tables without explicit AST headers or with rows of different widths, code without indentation) keys.
     """
     report: dict[str, list[FindingTuple]] = {"BLOCKER": [], "WARNING": []}
 
@@ -246,6 +240,7 @@ def audit_canonical_document(document: dict[str, Any]) -> dict[str, list[Finding
     # Check whether images carry alt text (when the schema supports it).
     def check_accessibility(blocks: list[dict[str, Any]]) -> None:
         for block in blocks:
+            report["WARNING"].extend(_reading_findings(block))
             if block.get("type") == "image" and not str(
                 block.get("alt_text", block.get("text", "")) or ""
             ).strip():
@@ -366,6 +361,38 @@ def _indentation_lost(text: str) -> bool:
     return not any(line.startswith((" ", "\t")) for line in candidate_lines)
 
 
+def _reading_findings(block: dict[str, Any]) -> list[FindingTuple]:
+    """What looks misread in ``block`` and is delivered as it was read.
+
+    Neither stops an export. Code without indentation is legitimate (imports, a
+    list of commands), and the text of a table whose rows span different widths
+    reaches every format.
+    """
+    block_id = block.get("id")
+    if block.get("type") == "code" and _indentation_lost(str(block.get("text") or "")):
+        return [Finding(MSG_INCONSISTENT_CODE_INDENT, block_id=block_id)]
+    table_ast = block.get("table_ast")
+    if block.get("type") != "table" or not isinstance(table_ast, dict):
+        return []
+    findings: list[FindingTuple] = []
+    for section_name in ("header", "body", "footer"):
+        section = table_ast.get(section_name)
+        if not isinstance(section, list):
+            continue
+        widths = effective_section_row_widths(section)
+        findings.extend(
+            Finding(
+                MSG_TABLE_AST_WIDTH_INCONSISTENT,
+                section_name=section_name,
+                block_id=block_id,
+                row_index=row_index,
+            )
+            for row_index, width in enumerate(widths)
+            if width != widths[0]
+        )
+    return findings
+
+
 def _validate_table_block(block: dict[str, Any]) -> list[FindingTuple]:
     """Validate the rows or table_ast payload of a single table block.
 
@@ -440,8 +467,6 @@ def _validate_table_block(block: dict[str, Any]) -> list[FindingTuple]:
                     )
                 )
                 continue
-            row_widths = effective_section_row_widths(section)
-            expected_width: int | None = None
             for row_index, row in enumerate(section):
                 if not isinstance(row, dict):
                     errors.append(
@@ -464,7 +489,6 @@ def _validate_table_block(block: dict[str, Any]) -> list[FindingTuple]:
                         )
                     )
                     continue
-                row_effective_width = row_widths[row_index]
                 for col_index, cell in enumerate(cells):
                     if not isinstance(cell, dict):
                         errors.append(
@@ -488,16 +512,5 @@ def _validate_table_block(block: dict[str, Any]) -> list[FindingTuple]:
                                 col_index=col_index,
                             )
                         )
-                if expected_width is None:
-                    expected_width = row_effective_width
-                elif row_effective_width != expected_width:
-                    errors.append(
-                        Finding(
-                            MSG_TABLE_AST_WIDTH_INCONSISTENT,
-                            section_name=section_name,
-                            block_id=block_id,
-                            row_index=row_index,
-                        )
-                    )
 
     return errors
