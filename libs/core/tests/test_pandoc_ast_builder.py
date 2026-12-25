@@ -54,8 +54,8 @@ def test_build_pandoc_ast_emits_table_node_from_table_ast():
     table_node = table_blocks[0]
     assert table_node["t"] == "Table"
     caption = table_node["c"][1]
-    assert isinstance(caption, list)
-    assert caption[0]
+    words = [{"t": "Str", "c": "Resumo"}]
+    assert caption == [None, [{"t": "Plain", "c": words}]]
 
 
 def test_build_pandoc_ast_preserves_empty_structural_cells():

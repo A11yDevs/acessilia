@@ -536,12 +536,14 @@ def _table_to_pandoc_ast(
     ]
 
     caption_text = table_ast.get("caption")
-    short_caption = (
-        _prose_inlines(caption_text, block, tracker=tracker)
+    # The writers print the caption's blocks; the short form, left out, is only for
+    # a list of tables (#1302).
+    caption = [
+        None,
+        [{"t": "Plain", "c": _prose_inlines(caption_text, block, tracker=tracker)}]
         if isinstance(caption_text, str) and caption_text.strip()
-        else None
-    )
-    caption = [short_caption, []]
+        else [],
+    ]
 
     head = [
         ["", [], []],

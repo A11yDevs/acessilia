@@ -125,8 +125,8 @@ def test_pandoc_ast_emits_inline_math_in_cells_and_caption():
     for entry in ENTRIES:
         assert json.dumps({"t": "Math", "c": [{"t": "InlineMath"}, entry["latex"]]}) in json.dumps(table)
         assert json.dumps(["alt", entry["speech"]], ensure_ascii=False) in payload
-    short_caption = table["c"][1][0]
-    assert short_caption[-1]["t"] == "Span"
+    caption = table["c"][1][1][0]["c"]
+    assert caption[-1]["t"] == "Span"
 
 
 def test_degrading_removes_the_cells_math():

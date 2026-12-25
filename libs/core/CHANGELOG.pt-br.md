@@ -2,6 +2,14 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.83 — a legenda da tabela chega ao DOCX e ao PDF/UA (#1302)
+
+- docstruct 0.6.6: a legenda em `table_ast.caption` vai para os blocos da legenda do
+  Pandoc, que é o que os geradores de DOCX e LaTeX imprimem. Ela estava só na legenda
+  curta, e esses dois arquivos a perdiam. TXT e HTML não mudam.
+- O Core aceita a Toolbox com o Docstruct 0.6.6, além do 0.6.5 e dos anteriores. Ele
+  precisa estar em execução antes de a Toolbox passar para o 0.6.6.
+
 ## 0.3.82 — saem do Core os usos do Docstruct sem função (AEP-0002, tarefa 12E)
 
 - **Removidos:** `formula_tools.wrap_latex` e os nomes depreciados do módulo, e

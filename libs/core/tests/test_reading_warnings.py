@@ -162,7 +162,7 @@ def test_the_file_is_exported_with_every_cell(tmp_path, format_name):
 
 
 @pytest.mark.parametrize("format_name", ["txt", "html", "docx", "pdf_ua"])
-@pytest.mark.parametrize("docstruct", ["0.6.4", "0.6.5"])
+@pytest.mark.parametrize("docstruct", ["0.6.4", "0.6.5", "0.6.6"])
 def test_the_core_accepts_a_toolbox_before_and_after_the_update(
     tmp_path, monkeypatch, docstruct, format_name
 ):

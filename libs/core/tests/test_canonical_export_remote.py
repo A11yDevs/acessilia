@@ -184,7 +184,7 @@ def _set(path, value):
     pytest.param(_set(("provenance", "model_versions", "provider"), "9.9.9"), id="provider-disagrees"),
     pytest.param(_set(("provenance", "model_versions", "composition"), "canonical-export/1.2.0"), id="composition"),
     pytest.param(_set(("provenance", "model_versions", "composition"), None), id="no-composition"),
-    pytest.param(_set(("provenance", "model_versions", "docstruct"), "0.6.6"), id="docstruct"),
+    pytest.param(_set(("provenance", "model_versions", "docstruct"), "0.6.7"), id="docstruct"),
     pytest.param(_set(("provenance", "model_versions", "docstruct"), None), id="no-docstruct"),
     pytest.param(_set(("provenance", "model_versions"), None), id="no-versions"),
     pytest.param(_set(("document", "source", "document_id"), "other"), id="source"),
