@@ -58,10 +58,14 @@ def test_the_document_says_what_to_check_and_where():
     warnings = delivered(_misread()).document["technical_warnings"]
 
     assert warnings == [
-        "2 tables were delivered as read, with rows of different widths: a cell may be under the "
-        "wrong column. Check pages 3, 31 of the original.",
-        "1 code block was delivered without indentation, which may have been lost in reading. "
-        "Check page 22 of the original.",
+        (
+            "2 tables were delivered as read, with rows of different widths: a cell may be under the "
+            "wrong column. Check pages 3, 31 of the original."
+        ),
+        (
+            "1 code block was delivered without indentation, which may have been lost in reading. "
+            "Check page 22 of the original."
+        ),
     ]
 
 
