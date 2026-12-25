@@ -3,7 +3,6 @@
     "class": "operation",
     "files": {
       "libs/core/src/acessilia_core/pipeline/canonical_builder.py": [
-        "MathEnricher",
         "sanitize_canonical_document"
       ]
     }
@@ -40,14 +39,6 @@
     "files": {
       "libs/core/src/acessilia_core/pipeline/payload.py": [
         "pages_text"
-      ]
-    }
-  },
-  "docstruct.fusion.judge": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/pipeline/judge.py": [
-        "DEFAULT_NEW_THR"
       ]
     }
   },
@@ -161,15 +152,8 @@
   "docstruct.text.latex": {
     "class": "algorithm",
     "files": {
-      "libs/core/src/acessilia_core/formula_tools.py": [
-        "bare_latex",
-        "ensure_math_delimiters"
-      ],
       "libs/core/src/acessilia_core/manifest/builder.py": [
         "has_latex_markup"
-      ],
-      "libs/core/src/acessilia_core/pipeline/canonical_builder.py": [
-        "bare_latex"
       ],
       "libs/core/src/acessilia_core/pipeline/enrichment/formulas.py": [
         "bare_latex",

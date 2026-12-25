@@ -31,8 +31,8 @@ plano de redução ao SDK).
   `document.canonical.prepare@1`, a tarefa 12A-4 retirou o Markdown de benchmark
   de cada job a tarefa 12A-3 levou a AST Pandoc do DOCX e do PDF/UA para
   `document.export.docx@2` e `document.export.pdf_ua@2` e a tarefa 12B-3 levou o
-  documento de texto simples para `document.canonical.prepare@1`, **28 arquivos**
-  importam **23 módulos** do Docstruct, e **22 arquivos** importam computação. As contagens
+  documento de texto simples para `document.canonical.prepare@1`, **26 arquivos**
+  importam **22 módulos** do Docstruct, e **20 arquivos** importam computação. As contagens
   abaixo são as anteriores.
 - 43 arquivos importam 50 módulos do Docstruct.
 - **37 arquivos** importam computação (algoritmo ou operação), medidos depois
@@ -59,7 +59,7 @@ plano de redução ao SDK).
 | validação | 1 | Verificação de um documento contra um schema ou regras | Transitória, fixada: a validação de schema fica perto da camada de interoperabilidade; a auditoria do documento vira capacidade |
 | política | 0 | Regras de decisão que o Core usa para coordenar | Não resta nenhuma: a parte estratégica está no Core (ADR-0029); os parâmetros dos algoritmos ficam com a Toolbox |
 | operação | 4 | Composições: montagem canônica, renderização de exportação | Uma capacidade composta da Toolbox, por trás de uma ação planejada |
-| algoritmo | 16 | Algoritmos estruturais sobre o conteúdo do documento e os tipos internos a eles | Uma capacidade atômica da Toolbox, migrada com o método do plano ou o agente que a usa |
+| algoritmo | 15 | Algoritmos estruturais sobre o conteúdo do documento e os tipos internos a eles | Uma capacidade atômica da Toolbox, migrada com o método do plano ou o agente que a usa |
 
 Toda classe, exceto contrato, é fixada: cada importador e cada nome que ele
 importa ficam listados, e a lista só diminui.
@@ -180,7 +180,7 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | Exportação acessível (`export/*`) | exporters, exportador Pandoc, markers, catalog | O filtro de auditoria e os marcadores, aplicados antes da exportação. TXT e HTML são chamadas a `document.export.canonical@1`; DOCX e PDF/UA, a `document.export.docx@2` e `document.export.pdf_ua@2` |
 | Construção do manifesto (`manifest/*`) | builder, detectores de layout e texto | Campos de fórmula e marcas de página sem estrutura durante a construção do manifesto; o roteamento de páginas, as identidades, a ordem de leitura, os slides e as lacunas de título são uma chamada `document.structure.arrange@1` desde a #804; as detecções de layout (ordem XY-cut, junção da cauda, versos, números de linha marginais) e o reparo de títulos são chamadas a `document.structure.repair@1` desde a #1119 |
 | Coordenação e fronteira | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Recorte de regiões e o limiar do juiz; a fusão é `document.fusion.candidate@1` e o roteamento de páginas faz parte de `document.structure.arrange@1` |
-| Shims de compatibilidade | `formula_tools`, `pipeline/validators` | O `formula_tools` mantém reexportações para imports antigos; o `pipeline/validators` traduz os achados de `docstruct.validation` |
+| Shims de compatibilidade | `pipeline/validators` | Traduz os achados de `docstruct.validation`. O `formula_tools` não usa mais nenhum nome do Docstruct desde a tarefa 12E |
 
 ## Módulos
 | Módulo | Classe | Nomes que o Core importa | Quem importa |
@@ -188,12 +188,11 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.export.formats` | contrato | `FormatSpec` | `export/catalog` |
 | `docstruct.manifest` | contrato | `MSG_CHAR_RANGE_REVERSED`, `MSG_DUPLICATE_ELEMENT_IDS`, `MSG_DUPLICATE_PAGE_NUMBERS`, `MSG_ELEMENT_UNKNOWN_PAGE`, `MSG_PAGE_DUPLICATE_ELEMENT_IDS`, `MSG_PAGE_UNKNOWN_ELEMENTS`, `MSG_PARENT_CYCLE`, `MSG_PARENT_REF_MISMATCH`, `MSG_PROVENANCE_UNKNOWN_PAGE`, `MSG_SELF_PARENT`, `MSG_UNKNOWN_PARENT`, `StructuredDocument`, `document_invariant_findings`, `structured_document_from_payload`, `structured_document_to_payload` | `manifest/document_adapter`, `manifest/models` |
 | `docstruct.validation` | validação | módulo, `audit_canonical_document`, `validate_against_schema` | `export/pandoc_exporter`, `pipeline/validators` |
-| `docstruct.canonical` | operação | `MathEnricher`, `sanitize_canonical_document` | `pipeline/canonical_builder` (`ToolboxMathEnricher` ativa `MathEnricher.handles_wire_preparation = True` para que o envio `@2` não aplique `bare_latex` nem `named_operators` localmente, #1128) |
+| `docstruct.canonical` | operação | `sanitize_canonical_document` | `pipeline/canonical_builder` (o `ToolboxMathEnricher` não deriva mais de `MathEnricher`, porque quem faz o enriquecimento é a Toolbox) |
 | `docstruct.export.filters` | operação | `strip_internal_audit_blocks` | `export/pandoc_exporter` |
 | `docstruct.export.markers` | operação | `wrap_object_markers` | `export/markers` |
 | `docstruct.export.page_text` | operação | `pages_text` | `pipeline/payload` |
 | `docstruct.data_uri` | algoritmo | `decode_data_uri` | `pipeline/enrichment/common` |
-| `docstruct.fusion.judge` | algoritmo | `DEFAULT_NEW_THR`, `decide_pair`, `should_judge` | `pipeline/judge` (`pipeline/handlers/judge` deixou de importar `should_judge` quando o pré-filtro migrou para `document.fusion.compare@1`, #1130) |
 | `docstruct.fusion.repetition` | algoritmo | `collapse` | `agents/vision_agent` |
 | `docstruct.fusion.verse` | algoritmo | `split_box_rows` | `pipeline/handlers/structure` (`manifest/detectors/layout` deixou de importar `verse_blocks` quando a detecção de versos passou para `document.structure.repair@1`, #1119; `split_box_rows` permanece com a divisão do próprio manifesto no Core; `agents/fusion_agent` era o último chamador de `verse_blocks` e foi aposentado, #1137) |
 | `docstruct.geometry` | algoritmo | `OrientedBox` | `manifest/detectors/types`, `pipeline/elements` (`pipeline/secondary` deixou de importar `OrientedBox` com o pareamento de caixas, #1130) |
@@ -204,7 +203,7 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.tables.structured` | algoritmo | `table_ast_has_structured_content` | `pipeline/elements` (`agents/output_schemas` deixou de importar `table_ast_from_structured_rows` com `DataOutput.table_ast()` quando a normalização da leitura passou para `document.table.normalize@1`, #1135) |
 | `docstruct.text.equations` | algoritmo | `preserve_equation_number`, `split_equation_number` | `manifest/builder`, `pipeline/enrichment/formulas` (`pipeline/enrichment/formulas` mantém os dois: `math.recognize@2` separa o número da equação no caminho de reconhecimento e o informa no documento de reconhecimento, enquanto `preserve_equation_number` mantém um rótulo da fonte que vence o reconhecido e a comparação da própria queda de visão ainda separa a leitura antes de concordar com a camada de texto, #1131) |
 | `docstruct.text.implicit_products` | algoritmo | `implicit_product_variables`, `mark_implicit_products` | `pipeline/formula_conversions` |
-| `docstruct.text.latex` | algoritmo | módulo, `bare_latex`, `has_latex_markup`, `latex_text_agreement` | `formula_tools`, `manifest/builder`, `pipeline/canonical_builder` (mantém `bare_latex` apenas para paridade de exibição / `no-conversion` enquanto `math.convert@2`/`math.verbalize@2` fazem o preparo de fio, #1128), `pipeline/enrichment/formulas`, `pipeline/handlers/inspection`, `pipeline/obligations` (`manifest/detectors/text` deixou de importar `normalize_latex` quando `normalize-formula-detected` foi removido, #1111; `pipeline/formula_conversions` deixou de importar `bare_latex` quando `math.convert@2`/`math.verbalize@2` absorveram o preparo de fio, #1112; `pipeline/handlers/unicode_repair` deixou de importar `has_latex_markup` quando a verificação de hospedeiro da sobreposição de negação migrou para `document.text.repair_unicode@1`, #1118; `agents/fusion_agent` era o último chamador de `normalize_latex` e foi aposentado, #1137; `pipeline/enrichment/formulas` deixou de usar `latex_text_agreement` no reconhecimento quando `math.recognize@2` passou a pontuar cada candidato contra a dica da camada de texto, e o mantém para a comparação da própria queda de visão, #1131) |
+| `docstruct.text.latex` | algoritmo | `bare_latex`, `has_latex_markup`, `latex_text_agreement` | `manifest/builder`, `pipeline/enrichment/formulas`, `pipeline/handlers/inspection`, `pipeline/obligations` (`manifest/detectors/text` deixou de importar `normalize_latex` quando `normalize-formula-detected` foi removido, #1111; `pipeline/formula_conversions` deixou de importar `bare_latex` quando `math.convert@2`/`math.verbalize@2` absorveram o preparo de fio, #1112; `pipeline/handlers/unicode_repair` deixou de importar `has_latex_markup` quando a verificação de hospedeiro da sobreposição de negação migrou para `document.text.repair_unicode@1`, #1118; `agents/fusion_agent` era o último chamador de `normalize_latex` e foi aposentado, #1137; `pipeline/enrichment/formulas` deixou de usar `latex_text_agreement` no reconhecimento quando `math.recognize@2` passou a pontuar cada candidato contra a dica da camada de texto, e o mantém para a comparação da própria queda de visão, #1131) |
 | `docstruct.text.negation_overlay` | algoritmo | `is_detached_overlay` | `pipeline/enrichment/inline_math` (descoberta de alvos: as barras destacadas enviadas ao `document.math.mark_inline@1` como candidatas a sobreposição, #1132); `pipeline/handlers/unicode_repair` deixou de importar `compose_in_grid`/`compose_in_text`/`is_detached_overlay` quando a resolução da sobreposição de negação migrou para `document.text.repair_unicode@1`, #1118 |
 | `docstruct.text.math_spans` | algoritmo | `block_prose`, `inline_math_sources` | `pipeline/formula_conversions` |
 | `docstruct.visual_text` | algoritmo | `bound_surrounding_items`, `is_document_artifact`, `is_scene_artifact` | `agents/prompt_tools`, `pipeline/enrichment/pictures` (`pipeline/enrichment/pictures` deixou de importar `TextOwnership`, `analyze_visual_text_ownership`, `collect_picture_context` e `deduplicate_picture_description` quando a posse, o contexto da imagem e a deduplicação passaram para `document.visual.context@1`, #1135) |

@@ -2,6 +2,14 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.82 — Docstruct uses without a function leave the Core (AEP-0002, task 12E)
+
+- **Removed:** `formula_tools.wrap_latex` and its deprecated names, and
+  `ToolboxMathEnricher.normalize`, which nothing called; `bare_latex` and
+  `ensure_math_delimiters` are in `docstruct.text.latex`.
+- `ToolboxMathEnricher` is no longer a Docstruct `MathEnricher`.
+- The page judge's threshold (0.5, unchanged) is the Core's own.
+
 ## 0.3.81 — the Core has no document builder left (AEP-0002, task 12B-3)
 
 - New: `pipeline.delivery.deliver_text` and `pipeline.assembly.assemble_text` give the

@@ -2,6 +2,14 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.82 — saem do Core os usos do Docstruct sem função (AEP-0002, tarefa 12E)
+
+- **Removidos:** `formula_tools.wrap_latex` e os nomes depreciados do módulo, e
+  `ToolboxMathEnricher.normalize`, que ninguém chamava; `bare_latex` e
+  `ensure_math_delimiters` estão em `docstruct.text.latex`.
+- O `ToolboxMathEnricher` deixa de ser um `MathEnricher` do Docstruct.
+- O limiar do juiz de página (0,5, sem mudança) é do próprio Core.
+
 ## 0.3.81 — o Core não monta mais nenhum documento (AEP-0002, tarefa 12B-3)
 
 - Novo: `pipeline.delivery.deliver_text` e `pipeline.assembly.assemble_text` dão o
