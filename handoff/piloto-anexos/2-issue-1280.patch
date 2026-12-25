@@ -1,8 +1,8 @@
-From 1306a02f34f1085d83eb9052d2338d21a4957fa4 Mon Sep 17 00:00:00 2001
+From 0fd16479b49c7510c39e1212c2bdeb3dd37184c9 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 01:35:07 +0000
-Subject: [PATCH] fix(core): record a refused Toolbox identity as what it is
- (#1280)
+Subject: [PATCH 2/2] fix(core): record a refused Toolbox identity as what it
+ is (#1280)
 
 A refusal before the request is sent is a failure; one that comes with the
 answer decides nothing, so no state is recorded beside the unresolved
@@ -29,14 +29,14 @@ Claude-Session: https://claude.ai/code/session_01GxVT8sjqffFqYdbuE7xXZr
  create mode 100644 tests/test_authority_refusal_record.py
 
 diff --git a/libs/core/CHANGELOG.md b/libs/core/CHANGELOG.md
-index fe6edd43..8d61b427 100644
+index c884924a..dd9f2b87 100644
 --- a/libs/core/CHANGELOG.md
 +++ b/libs/core/CHANGELOG.md
 @@ -2,6 +2,19 @@
  
  Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
  
-+## 0.3.76 — a refused Toolbox identity is recorded as what it is (#1280)
++## 0.3.77 — a refused Toolbox identity is recorded as what it is (#1280)
 +
 +With `TOOLBOX_VERIFY_AUTHORITY` on, a call can end because the Toolbox's
 +identity was refused. The attempt's capability record said `degraded` and
@@ -49,18 +49,18 @@ index fe6edd43..8d61b427 100644
 +  inline math call.
 +- The failure and the decisions of a fusion comparison say the same state.
 +
- ## 0.3.75 — a formula nobody read is delivered as text, not as a formula (#1068)
+ ## 0.3.76 — the Toolbox assembles the canonical document (AEP-0002, task 12B)
  
- A PDF's text layer keeps a formula's characters and loses its structure: ½at²
+ The core no longer turns the accepted elements into pages, blocks and sections.
 diff --git a/libs/core/CHANGELOG.pt-br.md b/libs/core/CHANGELOG.pt-br.md
-index 4588ae44..2fb17fff 100644
+index 22ac1c11..ae3b604f 100644
 --- a/libs/core/CHANGELOG.pt-br.md
 +++ b/libs/core/CHANGELOG.pt-br.md
 @@ -2,6 +2,19 @@
  
  Inglês, versão normativa: [English version](CHANGELOG.md).
  
-+## 0.3.76 — a recusa da identidade da Toolbox é registrada como é (#1280)
++## 0.3.77 — a recusa da identidade da Toolbox é registrada como é (#1280)
 +
 +Com `TOOLBOX_VERIFY_AUTHORITY` ligada, uma chamada pode terminar porque a
 +identidade da Toolbox foi recusada. O registro da tentativa dizia `degraded` e
@@ -73,32 +73,32 @@ index 4588ae44..2fb17fff 100644
 +  fórmulas no texto, o motivo.
 +- A falha e as decisões de uma comparação da fusão dizem o mesmo estado.
 +
- ## 0.3.75 — uma fórmula que ninguém leu é entregue como texto, não como fórmula (#1068)
+ ## 0.3.76 — a Toolbox monta o documento canônico (AEP-0002, tarefa 12B)
  
- A camada de texto de um PDF guarda os caracteres de uma fórmula e perde a
+ O core não transforma mais os elementos aceitos em páginas, blocos e seções.
 diff --git a/libs/core/pyproject.toml b/libs/core/pyproject.toml
-index da811d27..e3ec2d18 100644
+index e3ec2d18..b4a13f5e 100644
 --- a/libs/core/pyproject.toml
 +++ b/libs/core/pyproject.toml
 @@ -4,7 +4,7 @@ build-backend = "hatchling.build"
  
  [project]
  name = "acessilia-core"
--version = "0.3.75"
-+version = "0.3.76"
+-version = "0.3.76"
++version = "0.3.77"
  description = "Acessilia's core: the PDDL pipeline that plans and executes a document's accessibility, with its agents, enrichment stages and exporters (ADR-0016)."
  readme = "README.md"
  requires-python = ">=3.11"
 diff --git a/libs/core/src/acessilia_core/__init__.py b/libs/core/src/acessilia_core/__init__.py
-index 1318c85f..468a098d 100644
+index 468a098d..c5d70382 100644
 --- a/libs/core/src/acessilia_core/__init__.py
 +++ b/libs/core/src/acessilia_core/__init__.py
 @@ -8,4 +8,4 @@ the process once (the logger and the locales).
  """
  
  #: Kept equal to ``project.version`` in ``libs/core/pyproject.toml``; a test checks it.
--__version__ = "0.3.75"
-+__version__ = "0.3.76"
+-__version__ = "0.3.76"
++__version__ = "0.3.77"
 diff --git a/libs/core/src/acessilia_core/manifest/toolbox_docstruct_capabilities.py b/libs/core/src/acessilia_core/manifest/toolbox_docstruct_capabilities.py
 index c60d5fbc..ecb0269e 100644
 --- a/libs/core/src/acessilia_core/manifest/toolbox_docstruct_capabilities.py
@@ -910,15 +910,15 @@ index 710b203d..f19df32c 100644
              found[place] = passed.get("verify_authority")
      return found
 diff --git a/libs/core/uv.lock b/libs/core/uv.lock
-index b1c28443..ad88f558 100644
+index ad88f558..f3ac649e 100644
 --- a/libs/core/uv.lock
 +++ b/libs/core/uv.lock
 @@ -8,7 +8,7 @@ resolution-markers = [
  
  [[package]]
  name = "acessilia-core"
--version = "0.3.75"
-+version = "0.3.76"
+-version = "0.3.76"
++version = "0.3.77"
  source = { editable = "." }
  dependencies = [
      { name = "acessilia-docstruct" },
@@ -1107,15 +1107,15 @@ index 00000000..9295f12d
 +    assert call.execution.call_count == 1
 +    assert call.row().state == "unresolved"
 diff --git a/uv.lock b/uv.lock
-index 150cfe91..244166e6 100644
+index 244166e6..73f676be 100644
 --- a/uv.lock
 +++ b/uv.lock
 @@ -84,7 +84,7 @@ provides-extras = ["dev"]
  
  [[package]]
  name = "acessilia-core"
--version = "0.3.75"
-+version = "0.3.76"
+-version = "0.3.76"
++version = "0.3.77"
  source = { editable = "libs/core" }
  dependencies = [
      { name = "acessilia-docstruct" },

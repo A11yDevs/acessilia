@@ -9,16 +9,16 @@ Situação em 25/12/2026, 00:05 (horário de Brasília).
 | Core 1257 e Toolbox 350 (limite de 96 MiB) | TXT e HTML por `document.export.canonical@1` (12A-1 e 12A-2) | mesclados |
 | Core 1278 | fim do Markdown de benchmark (12A-4) | mesclado |
 | Toolbox 357 | DOCX e PDF/UA na versão 2, a partir do documento canônico (12A-3) | mesclado, no ar na homologação |
-| Core 1287 | o Core e o SDK passam a usar a versão 2 (12A-3), Core 0.3.76 | aberto, pronto para revisão, base `develop`, branch `claude/project-thread-7xp418` |
+| Core 1287 | o Core e o SDK passam a usar a versão 2 (12A-3), Core 0.3.77 | aberto, aprovado pela arquitetura, falta o merge de Marcelo, base `develop`, branch `claude/project-thread-7xp418` |
 
 Não há commit nem patch fora do GitHub. 
 
 ## O que falta
 
-1. CI e revisão do 1287. Quem mescla é Marcelo. O 1279 também usa a 0.3.76. Se ele for mesclado antes, subir a versão (pyproject, `__init__.py`, `uv.lock`, `libs/core/uv.lock` e os dois changelogs do Core).
+1. CI e revisão do 1287. Quem mescla é Marcelo. Se outro PR mesclado antes usar a 0.3.77, subir a versão (pyproject, `__init__.py`, `uv.lock`, `libs/core/uv.lock` e os dois changelogs do Core).
 2. As condições do arquiteto para o merge já estão atendidas: LaTeX recusado de verdade, veraPDF sobre o arquivo recuperado, endereço sem proxy e 660 s. As evidências ficam na pasta de arquivos do projeto, fora deste PR.
 3. Issues abertas do tema: Toolbox 359 (fórmulas válidas viram texto quando a busca chega a 8 tentativas) e Core 1276 (o usuário não é avisado das fórmulas em texto).
-4. Não iniciado: imagens por referência de artefato (0.4.0). A montagem canônica, 12B, é outra tarefa.
+4. Não iniciado: imagens por referência de artefato (0.4.0). A montagem canônica (12B) já entrou, pelo 1279.
 5. Para a corrida final (G10): medir pedidos de até 96 MiB, pedidos simultâneos e a memória durante a chamada.
 
 ## Implantação

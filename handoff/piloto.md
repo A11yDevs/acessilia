@@ -3,28 +3,28 @@
 Estado em 25/12/2026, 00h (Brasília). Repositório `A11yDevs/acessilia`. Os anexos citados estão em `piloto-anexos/`.
 
 ## Estado das PRs
-- **Mescladas:** 1260, 1267, 1272, 1277 e 1284 (fórmula não lida vira texto, Core 0.3.75).
-- **Aberta:** 1285, job do piloto termina sozinho depois de uma queda. Branch `claude/project-thread-l3cftr`, commit `62a46dd4`. Aprovada pela arquitetura com CI verde; falta a revisão de Marcelo.
-  - Ao pedir o merge, lembrar: implantar sem job do piloto em andamento e com `TOOLBOX_VERIFY_AUTHORITY=true`.
-  - Se a revisão mudar `recovery_permission.py`, `recovery.py` ou `operation_journal.py`, avisar a arquitetura.
+- **Mescladas:** 1260, 1267, 1272, 1277, 1284 (fórmula não lida vira texto, Core 0.3.75) e 1285 (job do piloto termina sozinho depois de uma queda; `develop` em `ccbab62e`).
+- **Aberta:** nenhuma. A próxima é a tarefa 20, item 1 abaixo.
+- **Ao implantar a 1285:** nenhum job do piloto em andamento e `TOOLBOX_VERIFY_AUTHORITY=true`.
+- PR que mudar `recovery_permission.py`, `recovery.py` ou `operation_journal.py`: avisar a arquitetura.
 
 ## O que falta, na ordem
 1. **Tarefa 20, job do piloto não volta depois de restaurar um backup.** Pronta em `1-tarefa-20-banco-restaurado.patch`; desenho em `tarefa-20-desenho.md`. Dizer na PR que não foi testada em contêiner nem com job real (fica para o caso 18 da corrida final).
-2. **PR 1279**, de outra frente (montagem do documento na Toolbox). Ela precisa manter da 1284: a troca da fórmula não lida por texto antes do envio, a marca `unread_formula`, o aviso com a contagem e o cache v17.
-3. **Issue 1280, registro errado quando a Toolbox recusa a identidade.** Pronta em `2-issue-1280.patch`. Obrigatória antes da corrida final. Usa Core 0.3.76, número que a 1279 já ocupa: renumerar.
+2. ~~PR 1279~~, de outra frente: mesclada em 25/12, 00h05 (Core 0.3.76).
+3. **Issue 1280, registro errado quando a Toolbox recusa a identidade.** Pronta em `2-issue-1280.patch`. Obrigatória antes da corrida final. Já renumerada para o Core 0.3.77.
 4. **`container-tests` (issue 1263).** Não começada. Condições em `pr-container-tests-condicoes.md`. Esse check falha na `develop` em três testes conhecidos e não é obrigatório.
 5. **Corrida final (G10).** Roteiro em `tarefa-21-corrida-final-g10.md`. Inclui a repetição sem cache e um caso real de fórmula não lida, com DOCX e PDF finais.
 
 Abertas e sem data: issues 1264, 1265, 1274 (leitura errada aceita), 1281 e Toolbox 353.
 
 ## Como aplicar os patches
-Partem do commit `62a46dd4`, nesta ordem. Depois do merge da 1285:
+Partem da `develop` em `ccbab62e`, já com a 1285. Um por PR, nesta ordem:
 
     git fetch origin && git checkout -b <branch> origin/develop
     git am -3 1-tarefa-20-banco-restaurado.patch
-    git am -3 2-issue-1280.patch        # só depois da 1279
+    git am -3 2-issue-1280.patch
 
-Os dois juntos passaram nas suítes locais em 25/12: Core 3737 e `tests` 5845. Depois disso só a base mudou, para a `develop` com a 1284, de mesmo conteúdo.
+Refeitos sobre a 1279. Nesse estado passaram o ruff e 219 testes dos arquivos afetados; as suítes completas passaram antes da 1279 (Core 3737, `tests` 5845) e precisam rodar de novo no CI de cada PR.
 
 ## Decisões de Marcelo
 - Uma PR por vez, e a próxima só depois do merge. Os merges são dele.
@@ -48,4 +48,4 @@ Limites do ensaio e da corrida final, nas palavras recebidas:
 - **Versão do Core:** muda em `pyproject.toml`, `__init__.py`, os dois `uv.lock` e os dois changelogs. Quem mescla primeiro fica com o número.
 - **Regras cobradas por teste:** sem português no código e nos testes; funções com até 100 linhas e complexidade até 15; módulos com até 900 linhas.
 - **Textos de PR** em inglês (`modelo-de-texto-de-pr.md`); respostas a revisões em português.
-- Evidências dos ensaios: ficam na pasta de arquivos do projeto, fora deste PR.
+- Evidências dos ensaios: na pasta de arquivos do projeto, fora deste PR.

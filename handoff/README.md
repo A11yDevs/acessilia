@@ -1,6 +1,6 @@
 # Handoff: concluir as AEPs 0001, 0002 e 0003 do Acessilia
 
-Estado em 25/12/2026, 03:00 UTC. Escrito pela thread de arquitetura para quem retomar em outra conta. Confira o estado real no GitHub antes de agir: os PRs andam depois deste texto.
+Estado em 25/12/2026, 03:26 UTC. Escrito pela thread de arquitetura para quem retomar em outra conta. Confira o estado real no GitHub antes de agir: os PRs andam depois deste texto.
 
 ## O que acompanha este roteiro
 - Os resumos das outras frentes: `piloto.md` (piloto de fórmulas), `desenvolver-aeps.md` (montagem do documento e migração restante) e `exportacao.md` (TXT, HTML, DOCX e PDF/UA). No assunto de cada um, eles valem mais que este texto.
@@ -40,17 +40,19 @@ As que mais afetam o que falta:
 **Ponto a confirmar com Marcelo:** a combinação aprovada diz Docstruct 0.6.4. A correção do item 6 exige a 0.6.5. O pedido de ok para publicá-la deve dizer que ela substitui a 0.6.4 no alvo da G10.
 
 ## Ordem dos merges
-| # | Item | Situação em 25/12, 03:00 UTC |
+| # | Item | Situação em 25/12, 03:26 UTC |
 | --- | --- | --- |
-| 1 | PR 1285: job do piloto recuperado até a entrega | Aprovada pela arquitetura em `558140db`, já com a revisão de Marcelo aplicada. Falta incorporar a `develop` com a 1279 e o CI verde. Implantar sem job do piloto em andamento e com `TOOLBOX_VERIFY_AUTHORITY=true` |
-| 2 | Tarefa 20: banco restaurado | Patch aprovado; abrir depois da 1285 |
+| 1 | PR 1285: job do piloto recuperado até a entrega | **Mesclada** em 25/12 |
+| 2 | Tarefa 20: banco restaurado | Patch aprovado e refeito sobre a `develop` com a 1285; já pode virar PR |
 | 3 | PR 1279: montagem do documento pela Toolbox | **Mesclada** em 25/12 |
 | 4 | Issues 1282 e 1283: Docstruct 0.6.5 | Desenho aprovado; já pode virar PR |
 | 5 | Issue 1280: registro da recusa de identidade | Patch pronto; obrigatória antes da G10 |
-| 6 | PR 1287: DOCX e PDF/UA pela Toolbox (12A-3) | `743aa2ab` aprovada pela arquitetura se o CI ficar verde. Falta a revisão de Marcelo. Incorporar a `develop` e renumerar: a 0.3.76 ficou com a 1279 |
+| 6 | PR 1287: DOCX e PDF/UA pela Toolbox (12A-3) | `97594b06`, já com a 1279 incorporada. Aprovada pela arquitetura antes dessa incorporação. Falta Marcelo mesclar |
 | 7 | Issue 1263: container-tests | Condições em `piloto-anexos/pr-container-tests-condicoes.md` |
 
-A 1279 entrou antes da 1285 e da tarefa 20. Nas duas, incorporar a `develop` e repetir os testes de retomada com um job do piloto, porque a 1279 acrescenta chamadas à entrega.
+**Número de versão:** a 1287, o patch da 1280 e o da 0.6.5 usam todos o Core 0.3.77. Quem entrar primeiro fica com ele, e os outros renumeram.
+
+A tarefa 20 foi escrita antes da 1279, que acrescentou chamadas à entrega: repetir nela os testes de retomada com um job do piloto.
 
 **Implantação da 0.6.5:** mesclar no Core; publicar `docstruct-v0.6.5` (ok de Marcelo); pôr no ar o Core que aceita 0.6.4 e 0.6.5; só então a Toolbox. Retorno: Toolbox primeiro. Se a 1287 entrar antes, acrescente a 0.6.5 também em `SUPPORTED_RENDER_VERSIONS`; sem isso, o Core recusa DOCX e PDF/UA da Toolbox nova.
 
@@ -68,7 +70,7 @@ Nenhum está declarado cumprido. O quadro resume o que falta em cada um.
 | G05 Independência da Toolbox | Reunir a evidência |
 | G06 Contratos | Conferir a situação da #908 e testar checkpoints antigos na G10 |
 | G07 Execução durável | Corrida final |
-| G08 Ciclo fechado | 1285, tarefa 20, issue 1280 e corrida final |
+| G08 Ciclo fechado | Tarefa 20, issue 1280 e corrida final |
 | G09 Qualidade | Issues 1282 e 1283; comparação de 006 e 036, antes e depois |
 | G10 Integração | Congelar versões e fazer a corrida |
 
