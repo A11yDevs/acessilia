@@ -335,7 +335,7 @@ def test_every_computation_left_in_the_core_says_when_it_leaves() -> None:
     for document in DOCSTRUCT_INVENTORY_DOCS:
         text = document.read_text(encoding="utf-8")
         computations = re.findall(
-            r"^\| `(?!docstruct\.)([\w.]+)` \| .+ \| (?:computation|computação) \| .+ \|$", text, re.M
+            r"^\| `(?!docstruct\.)([\w.]+)` \| .+ \| comput\w+ \| .+ \|$", text, re.M
         )
         conditions = re.findall(r"^\| `([\w.]+)` \| [^|]+ \|$", text, re.M)
         assert computations and sorted(conditions) == sorted(computations), document.name
