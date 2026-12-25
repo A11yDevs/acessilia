@@ -43,9 +43,8 @@ async def test_cancelled_extraction_advances_queue_and_reports_wait(isolated_run
 
     async def process(*args, **kwargs):
         if kwargs["task_id"] == "next":
-            from acessilia_core.pipeline.canonical_builder import (
-                build_canonical_document,
-            )
+            from canonical_document_support import build_canonical_document
+
             advanced.set()
             return build_canonical_document("Next document.", title="Next", toolbox=toolbox_config())
         await run_blocking(extract)

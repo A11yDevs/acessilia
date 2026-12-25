@@ -26,6 +26,7 @@ from canonical_prepare_support import CanonicalPrepareRecorder
 from core_config_support import toolbox_config
 from pddl_support import READ, build_element, build_manifest
 
+from acessilia_core.export import pandoc_exporter
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline import assembly_wire, canonical_builder
 from acessilia_core.pipeline.assembly import assemble_manifest
@@ -35,6 +36,7 @@ from acessilia_core.pipeline.delivery import (
     ExecutedRun,
     deliver_cached,
     deliver_run,
+    deliver_text,
 )
 from acessilia_core.pipeline.formula_conversions import record_conversion
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
@@ -483,3 +485,43 @@ def test_a_cancel_stops_at_the_next_call(canonical_prepare, at):
 
     assert len(canonical_prepare.requests) == at // 2
     assert bool(converter.asked) is (at > 2)
+
+
+# -- Plain text ---------------------------------------------------------------
+
+
+def test_the_toolbox_assembles_plain_text(conversions, canonical_prepare):
+    text = "# Report\n\nA sentence that\ncontinues here.\n\n$$x=y$$"
+
+    document = deliver_text(text, OPTIONS, toolbox=toolbox_config())
+
+    first, second = canonical_prepare.requests
+    assert first["structure"] == second["structure"] == {"representation": "text", "text": text}
+    assert first["conversions"] == [] != second["conversions"]
+    paragraph, formula = document["sections"][0]["blocks"]
+    assert document["title"] == "Report"
+    assert paragraph["text"] == "A sentence that continues here."
+    assert formula["metadata"]["mathml"] == "<math><mtext>7</mtext></math>"
+    assert document["metadata"]["pages"] == [] and document["metadata"]["page_count"] == 0
+    pandoc_exporter._validate_export_schema(document)
+
+
+@pytest.mark.parametrize("text", ["", " \n\t"])
+def test_blank_text_is_refused_before_any_call(canonical_prepare, text):
+    with pytest.raises(ValueError, match="needs some text"):
+        deliver_text(text, OPTIONS, toolbox=toolbox_config())
+    assert canonical_prepare.requests == []
+
+
+def test_the_text_kept_with_the_pages_does_not_change_their_document(conversions, canonical_prepare):
+    """The cache keeps the pages' text as it is; an entry whose lines were joined gives the same."""
+    joined = copy.deepcopy(RECORDED["payload"])
+    as_it_is = {**copy.deepcopy(joined), "text": joined["text"].replace(" ", "\n")}
+
+    documents = [
+        deliver_cached(payload, OPTIONS, source_path="/tmp/report.pdf", toolbox=toolbox_config()).document
+        for payload in (joined, as_it_is)
+    ]
+
+    assert _content(documents[0]) == _content(documents[1])
+

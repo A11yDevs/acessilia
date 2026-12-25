@@ -14,6 +14,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from canonical_document_support import plain_document
 from canonical_export_support import ast_of
 
 from acessilia_core.export import pandoc_exporter
@@ -25,10 +26,10 @@ from tests.core_config_support import export_config, toolbox_config
 
 
 def _export_docx(
-    tmp_path: Path, document: str | dict = "# Relatório\n\nParágrafo.\n", *, enabled: bool = True
+    tmp_path: Path, document: dict | None = None, *, enabled: bool = True
 ) -> Path:
     return pandoc_exporter.export_accessible_document(
-        document, tmp_path / "doc.docx", format_name="docx", title="Relatório",
+        document or plain_document("# Relatório\n\nParágrafo.\n"), tmp_path / "doc.docx", format_name="docx",
         export=export_config(toolbox_docx_enabled=enabled),
         toolbox=toolbox_config(),
     )
@@ -44,7 +45,7 @@ def test_client_uses_the_docx_timeout_and_provider(monkeypatch):
 
 
 def test_exporter_sends_the_document_in_its_language(canonical_export, tmp_path):
-    document = pandoc_exporter._ensure_document("# Report\n\nParagraph.\n", title="Report", toolbox=toolbox_config())
+    document = plain_document("# Report\n\nParagraph.\n")
     document["language"] = "en-US"
 
     output = _export_docx(tmp_path, document)
@@ -66,7 +67,7 @@ def test_the_pdf_ua_formula_budget_does_not_reach_the_docx(tmp_path, monkeypatch
 
 
 def test_the_request_leaves_out_the_pictures_and_the_run_metadata(canonical_export, tmp_path):
-    document = pandoc_exporter._ensure_document("# Report\n\nParagraph.\n", title="Report", toolbox=toolbox_config())
+    document = plain_document("# Report\n\nParagraph.\n")
     document["metadata"] = {"pages": ["a copy of every page"]}
     document["sections"][0]["blocks"].append(
         {"id": "i-1", "type": "image", "text": "A cat", "alt_text": "A cat",
@@ -136,7 +137,7 @@ def test_the_python_docx_renderer_is_gone():
 
 def test_the_destination_directory_is_created(tmp_path):
     output = pandoc_exporter.export_accessible_document(
-        "# Relatório\n", tmp_path / "missing" / "doc.docx", format_name="docx",
+        plain_document("# Relatório\n"), tmp_path / "missing" / "doc.docx", format_name="docx",
         export=export_config(),
         toolbox=toolbox_config(),
     )
@@ -147,7 +148,7 @@ def test_the_format_needs_the_run_export_config(canonical_export, tmp_path):
     """No fallback to the settings: DOCX without an ``ExportConfig`` is a programming error."""
     with pytest.raises(TypeError, match="ExportConfig"):
         pandoc_exporter.export_accessible_document(
-            "# Report\n", tmp_path / "doc.docx", format_name="docx",
+            plain_document("# Report\n"), tmp_path / "doc.docx", format_name="docx",
             toolbox=toolbox_config(),
         )
     assert canonical_export.requests == []
@@ -157,5 +158,5 @@ def test_the_format_needs_the_run_toolbox_config(tmp_path):
     """No fallback to the settings: a Toolbox format without a ``ToolboxConfig`` is a programming error."""
     with pytest.raises(TypeError, match="ToolboxConfig"):
         pandoc_exporter.export_accessible_document(
-            "# Report\n", tmp_path / "doc.docx", format_name="docx", export=export_config(),
+            plain_document("# Report\n"), tmp_path / "doc.docx", format_name="docx", export=export_config(),
         )

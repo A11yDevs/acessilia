@@ -61,7 +61,6 @@ from acessilia_core.export.messages import (
     MSG_AUDIT_FAILED,
     MSG_CANONICAL_EXPORT_VERSION,
     MSG_CANONICAL_SCHEMA_FAILED,
-    MSG_DEFAULT_ACCESSIBLE_TITLE,
     MSG_DOCX_DISABLED,
     MSG_HTML_IMAGE_DESCRIPTION,
     MSG_HTML_TABLE_OF_CONTENTS,
@@ -841,10 +840,9 @@ MESSAGES: tuple[str, ...] = (
     MSG_TABLE_AST_CELL_INVALID,
     MSG_TABLE_AST_CELL_NO_TEXT,
     MSG_TABLE_AST_WIDTH_INCONSISTENT,
-    # Pandoc exporter runtime errors and default document title
+    # Pandoc exporter runtime errors
     # (libs/core/src/acessilia_core/export/messages.py), surfaced as RuntimeError/ValueError
     # text in logs and HTTP error details.
-    MSG_DEFAULT_ACCESSIBLE_TITLE,
     MSG_DOCX_DISABLED,
     MSG_PDF_UA_DISABLED,
     MSG_AUDIT_FAILED,
@@ -1878,9 +1876,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         MSG_TABLE_AST_WIDTH_INCONSISTENT: (
             "table_ast.{section_name} com largura inconsistente em {block_id} (row {row_index})"
         ),
-        # Pandoc exporter runtime errors and default document title
+        # Pandoc exporter runtime errors
         # (pt-BR mirrors of the libs/core/src/acessilia_core/export/messages.py ids above).
-        MSG_DEFAULT_ACCESSIBLE_TITLE: "Documento acessível",
         MSG_DOCX_DISABLED: (
             "A exportação DOCX está desativada (TOOLBOX_DOCX_ENABLED=false)"
         ),

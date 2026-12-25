@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from agno.exceptions import ModelProviderError
 from agno.run.base import RunStatus
+from canonical_document_support import build_canonical_document
 from pydantic import ValidationError
 
 from acessilia_core.agents.output_schemas import (
@@ -17,7 +18,6 @@ from acessilia_core.agents.output_schemas import (
     validate_structured_run,
 )
 from acessilia_core.manifest.table_normalize_wire import structured_normalize_request
-from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from docstruct.tables.structured import table_ast_from_structured_rows
 from tests.core_config_support import model_config, toolbox_config
 

@@ -23,16 +23,12 @@ from acessilia_core.export.catalog import DOCX, HTML, PDF_UA, TXT
 from acessilia_core.export.messages import (
     MSG_AUDIT_FAILED,
     MSG_CANONICAL_SCHEMA_FAILED,
-    MSG_DEFAULT_ACCESSIBLE_TITLE,
     MSG_DOCX_DISABLED,
     MSG_PDF_UA_DISABLED,
     MSG_UNSUPPORTED_EXPORT_FORMAT,
 )
 from acessilia_core.i18n import t
-from acessilia_core.pipeline.canonical_builder import (
-    build_canonical_document,
-    sanitize_canonical_document,
-)
+from acessilia_core.pipeline.canonical_builder import sanitize_canonical_document
 from acessilia_core.pipeline.validators import (
     audit_canonical_document,
     validate_export_profile,
@@ -60,7 +56,7 @@ def _validate_export_schema(document: dict[str, Any]) -> None:
 
 
 def export_accessible_document(
-    source_text_or_document: str | dict[str, Any],
+    source: dict[str, Any],
     output_path: Path,
     *,
     format_name: str,
@@ -71,16 +67,16 @@ def export_accessible_document(
     check_cancelled: Callable[[], None] | None = None,
     on_receipt: Callable[[str], None] | None = None,
 ) -> Path:
-    """Exports a canonical document (or raw markdown/text) to the named format.
+    """Exports a canonical document to the named format.
 
     Args:
-        source_text_or_document (str | dict): Raw markdown/text or an already-built canonical document mapping to export.
+        source (dict): The canonical document. For plain text, ``pipeline.delivery.deliver_text`` gives one.
         output_path (Path): Destination file path for the rendered output.
         format_name (str): Target format key: "html", "docx", "pdf_ua" or "txt".
-        title (str | None): Document title override; when None the localized default title from MSG_DEFAULT_ACCESSIBLE_TITLE is used.
+        title (str | None): Not used: the document has its own title.
         profile_name (str | None): Export verbosity profile applied to block filtering and validation; format_name when None, the only one accepted.
         export (ExportConfig | None): The run's export configuration; required for "docx" and "pdf_ua", whose Toolbox rendering it enables.
-        toolbox (ToolboxConfig | None): The run's Toolbox configuration; required, because the Toolbox renders every format and enriches the formulas of a text input.
+        toolbox (ToolboxConfig | None): The run's Toolbox configuration; required, because the Toolbox renders every format.
         check_cancelled (Callable[[], None] | None): Cancellation probe; raising aborts the export.
         on_receipt (Callable[[str], None] | None): Receives the artifact id of the export's receipt.
 
@@ -93,9 +89,7 @@ def export_accessible_document(
         TypeError: When no ToolboxConfig is given, or format_name is "pdf_ua" or "docx" and no ExportConfig is given.
         acessilia_sdk.toolbox.errors.ToolboxError: When the Toolbox cannot render or deliver the file.
     """
-    document = _ensure_document(
-        source_text_or_document, title=title or t(MSG_DEFAULT_ACCESSIBLE_TITLE), toolbox=toolbox
-    )
+    document = sanitize_canonical_document(source)
 
     # Deterministic structural audit before any rendering takes place.
     audit_report = audit_canonical_document(document)
@@ -152,23 +146,3 @@ def _toolbox_config(toolbox: ToolboxConfig | None, format_name: str) -> ToolboxC
         f"exporting {format_name} needs the run's ToolboxConfig",
         TypeError,
     )
-
-
-def _ensure_document(
-    source_text_or_document: str | dict[str, Any],
-    *,
-    title: str,
-    toolbox: ToolboxConfig | None,
-) -> dict[str, Any]:
-    """Normalizes the export input into a sanitized canonical document mapping.
-
-    Args:
-        source_text_or_document (str | dict): Raw markdown/text or a canonical document mapping passed by the caller.
-        title (str): Document title applied when the input is plain text.
-
-    Returns:
-        dict: Sanitized canonical document mapping ready for auditing and rendering.
-    """
-    if isinstance(source_text_or_document, dict):
-        return sanitize_canonical_document(source_text_or_document)
-    return build_canonical_document(source_text_or_document, title=title, toolbox=toolbox)

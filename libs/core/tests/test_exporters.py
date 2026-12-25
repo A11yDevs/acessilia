@@ -1,6 +1,7 @@
 import tempfile
 from pathlib import Path
 
+from canonical_document_support import plain_document
 from core_config_support import export_config, toolbox_config
 
 from acessilia_core.export.exporters.docx_exporter import export_docx
@@ -11,7 +12,7 @@ from acessilia_core.export.exporters.txt_exporter import export_txt
 def test_export_txt():
     with tempfile.TemporaryDirectory() as tmpdir:
         out = Path(tmpdir) / "test.txt"
-        result = export_txt("Hello world", out, toolbox=toolbox_config())
+        result = export_txt(plain_document("Hello world"), out, toolbox=toolbox_config())
         assert result.exists()
         assert result.read_text(encoding="utf-8") == "Hello world"
 
@@ -19,7 +20,7 @@ def test_export_txt():
 def test_export_docx_renders_on_the_toolbox(canonical_export, tmp_path):
     receipts = []
     result = export_docx(
-        "# Titulo\n\nParagrafo.", tmp_path / "test.docx", "test.docx",
+        plain_document("# Titulo\n\nParagrafo."), tmp_path / "test.docx", "test.docx",
         export=export_config(), toolbox=toolbox_config(), on_receipt=receipts.append,
     )
     assert result.read_bytes().startswith(b"PK\x03\x04")
@@ -32,7 +33,7 @@ def test_export_docx_renders_on_the_toolbox(canonical_export, tmp_path):
 def test_export_txt_empty():
     with tempfile.TemporaryDirectory() as tmpdir:
         out = Path(tmpdir) / "empty.txt"
-        result = export_txt("Conteudo minimo", out, toolbox=toolbox_config())
+        result = export_txt(plain_document("Conteudo minimo"), out, toolbox=toolbox_config())
         assert result.exists()
 
 
@@ -52,7 +53,7 @@ def test_export_pdf_ua_calls_accessible_exporter(monkeypatch):
 
     with tempfile.TemporaryDirectory() as tmpdir:
         out = Path(tmpdir) / "test.pdf_ua.pdf"
-        result = export_pdf_ua("Texto exemplo", out, "test.pdf", export=export_config(), toolbox=toolbox_config())
+        result = export_pdf_ua(plain_document("Texto exemplo"), out, "test.pdf", export=export_config(), toolbox=toolbox_config())
         assert result.exists()
         assert called["format_name"] == "pdf_ua"
         assert called["profile_name"] == "pdf_ua"

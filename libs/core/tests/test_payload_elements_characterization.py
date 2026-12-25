@@ -18,6 +18,7 @@ from assembly_support import (
     element_block,
     element_blocks,
 )
+from canonical_document_support import build_canonical_document
 from core_config_support import default_core_config
 from pddl_support import NOW, build_element, build_manifest, build_obligation
 
@@ -34,7 +35,6 @@ from acessilia_core.manifest.models import (
     Provenance,
 )
 from acessilia_core.pipeline.assembly_messages import MSG_UNDESCRIBED_PICTURE_ALT
-from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from acessilia_core.pipeline.payload import (
     MSG_PICTURES_NOT_DESCRIBED,
     MSG_TABLES_NOT_READ,

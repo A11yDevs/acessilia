@@ -102,7 +102,7 @@ def test_archived_baselines_are_bound_to_their_frozen_inputs_and_add_up(path):
 
 def _patch_points():
     from acessilia_core.execution.executor import ExecutorAgent
-    from acessilia_core.pipeline import canonical_builder
+    from acessilia_core.pipeline import delivery
     from acessilia_core.planning.pddl_processor import (
         InternalReferencePlanner,
         PddlProblemCompiler,
@@ -110,7 +110,7 @@ def _patch_points():
     from tests.differential.fake_toolbox import FakeToolbox
 
     return (PddlProblemCompiler.compile, InternalReferencePlanner.solve, ExecutorAgent.execute,
-            canonical_builder.build_canonical_document, FakeToolbox.handle)
+            delivery.deliver_run, FakeToolbox.handle)
 
 
 @pytest.mark.parametrize("nested", [False, True], ids=["single", "nested"])

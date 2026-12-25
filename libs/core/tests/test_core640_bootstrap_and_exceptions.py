@@ -246,8 +246,7 @@ def test_a_plan_without_a_review_step_never_calls_human_review():
 
 def _bootstrap_document():
     from assembly_support import delivered_payload
-
-    from acessilia_core.pipeline.canonical_builder import build_canonical_document
+    from canonical_document_support import build_canonical_document
 
     manifest = build_manifest([build_element("p1", "paragraph", text="Texto inicial.")], [])
     payload = delivered_payload(

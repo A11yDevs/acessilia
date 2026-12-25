@@ -2,9 +2,9 @@
 from copy import deepcopy
 
 import pytest
+from canonical_document_support import build_canonical_document
 from core_config_support import toolbox_config
 
-from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from docstruct.export.html import document_to_html
 from docstruct.export.pandoc_ast import build_pandoc_ast
 from docstruct.export.txt import document_to_txt_lines

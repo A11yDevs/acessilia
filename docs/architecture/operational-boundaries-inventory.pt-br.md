@@ -80,14 +80,12 @@ e da #612 (a #621 removeu os cinco wrappers finos `refine_reading_order`,
 `_implicit_product_variables` em favor de imports diretos do docstruct; a
 #623/#631 adicionou os adaptadores `apply_page_routes` e
 `fuse_extraction_payloads` em `pipeline/fusion.py`), 14 funções de nível de
-módulo têm o mesmo nome em `libs/core/src` e `libs/docstruct/src`. 12 são
+módulo têm o mesmo nome em `libs/core/src` e `libs/docstruct/src`. 9 são
 adaptadores que chamam o docstruct, então não há duplicação nelas:
-- `pipeline/canonical_builder.py` (`_enrich_math_blocks`,
-  `build_canonical_document`, `sanitize_canonical_document`),
+- `pipeline/canonical_builder.py` (`sanitize_canonical_document`) e
   `pipeline/validators.py` (`audit_canonical_document`,
   `validate_canonical_document`, `validate_export_profile`,
-  `validate_output_text`) e `pipeline/table_ast.py`
-  (`linearize_table_for_text`);
+  `validate_output_text`);
 - `pipeline/fusion.py`: nenhum restou. O `fuse_extraction_payloads` saiu quando
   toda fusão passou para `document.fusion.candidate@1`, e o `apply_page_routes`,
   quando o roteamento passou para `document.structure.arrange@1` (#804);

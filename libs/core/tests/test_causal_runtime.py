@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 from assembly_support import delivered, delivered_payload
+from canonical_document_support import build_canonical_document
 from causal_support import SearchPlanner
 from core_config_support import default_core_config
 from pddl_support import build_element, build_manifest, build_orchestrator
@@ -30,7 +31,6 @@ from acessilia_core.execution.causal_checkpoint_store import (
 )
 from acessilia_core.manifest.models import validate_delivered_manifest
 from acessilia_core.pipeline import causal_runtime, causal_stage, preflight
-from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from acessilia_core.pipeline.causal_runtime import (
     discard_causal_checkpoint,
     profile_options,

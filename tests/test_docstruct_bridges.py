@@ -31,7 +31,6 @@ ADAPTER = "compatibility_adapter"
 
 BRIDGES = {
     "libs/core/src/acessilia_core/pipeline/canonical_builder.py": ADAPTER,
-    "libs/core/src/acessilia_core/pipeline/table_ast.py": ADAPTER,
     "libs/core/src/acessilia_core/pipeline/validators.py": ADAPTER,
     "libs/core/src/acessilia_core/formula_tools.py": ADAPTER,
 }

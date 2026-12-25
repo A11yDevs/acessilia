@@ -28,14 +28,14 @@ from typing import Any
 
 import pytest
 from assembly_support import element_block
+from canonical_document_support import (
+    build_canonical_document as build_core_canonical_document,
+)
 from core_config_support import core_config
 from pddl_support import build_element, build_manifest, build_obligation
 
 import docstruct.canonical as canonical
 from acessilia_core.manifest.models import ManifestElement
-from acessilia_core.pipeline.canonical_builder import (
-    build_canonical_document as build_core_canonical_document,
-)
 from acessilia_core.pipeline.elements import _table_element_has_structured_content
 from acessilia_core.pipeline.enrichment.tables import (
     _backfill_table_from_existing_text,

@@ -398,7 +398,8 @@ async def test_media_inspection_decides_the_structure_before_extraction(
 ):
     from types import SimpleNamespace
 
-    from acessilia_core.pipeline.canonical_builder import build_canonical_document
+    from canonical_document_support import build_canonical_document
+
     from acessilia_core.pipeline.handlers import pictures as picture_method
     from docstruct.validation import validate_canonical_document
     from tests.pddl_support import build_orchestrator

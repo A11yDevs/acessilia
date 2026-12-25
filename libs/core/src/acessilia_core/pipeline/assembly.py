@@ -167,9 +167,49 @@ def assemble_pages(
     check_cancelled: Callable[[], None] | None = None,
 ) -> AssembledDocument:
     """The document of pages assembled before, as the processing cache keeps them."""
-    call = _Calls(options, options.language, toolbox, check_cancelled)
     projection = project_pages(pages, text)
     projection.log()
+    return _assemble_ready(
+        projection, pages, options, toolbox=toolbox, converter=converter, check_cancelled=check_cancelled
+    )
+
+
+def assemble_text(
+    text: str,
+    options: DocumentOptions,
+    *,
+    toolbox: ToolboxConfig,
+    converter: FormulaConverter,
+    check_cancelled: Callable[[], None] | None = None,
+) -> AssembledDocument:
+    """The document of plain text, or Markdown, that no extraction gave a structure.
+
+    The Toolbox joins the lines of a broken paragraph and reads the headings,
+    lists and formulas. The document has no pages.
+
+    Raises:
+        ValueError: When ``text`` is blank.
+        acessilia_sdk.toolbox.errors.ToolboxError: When the Toolbox cannot assemble the document or its answer is refused.
+    """
+    if not text.strip():
+        raise ValueError("a document needs some text")
+    projection = Projection({"representation": "text", "text": text})
+    return _assemble_ready(
+        projection, [], options, toolbox=toolbox, converter=converter, check_cancelled=check_cancelled
+    )
+
+
+def _assemble_ready(
+    projection: Projection,
+    pages: list[dict[str, Any]],
+    options: DocumentOptions,
+    *,
+    toolbox: ToolboxConfig,
+    converter: FormulaConverter,
+    check_cancelled: Callable[[], None] | None,
+) -> AssembledDocument:
+    """The document of a structure whose pages, if any, need no assembly."""
+    call = _Calls(options, options.language, toolbox, check_cancelled)
     first = call(projection)
     conversions = _converted(first["math"]["expressions"], set(), converter)
     last = first
@@ -422,4 +462,5 @@ __all__ = [
     "FormulaConverter",
     "assemble_manifest",
     "assemble_pages",
+    "assemble_text",
 ]

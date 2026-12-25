@@ -79,10 +79,6 @@
       "libs/core/src/acessilia_core/pipeline/obligations.py:add_table_enrichment_obligation"
     ],
     [
-      "libs/core/src/acessilia_core/pipeline/table_ast.py:__dir__",
-      "libs/core/src/acessilia_core/pipeline/validators.py:__dir__"
-    ],
-    [
       "libs/core/src/acessilia_core/manifest/toolbox_fusion_candidate_provider.py:ToolboxFusionCandidateProvider.__call__",
       "libs/core/src/acessilia_core/pipeline/validators.py:validate_canonical_document",
       "libs/sdk/src/acessilia_sdk/i18n/translation.py:gettext"

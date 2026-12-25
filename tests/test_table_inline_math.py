@@ -181,7 +181,7 @@ def test_cell_fallbacks_use_the_normalized_latex():
 
 def test_sanitized_canonical_document_still_renders_the_cells_math():
     """The export sanitizer rebuilds every cell dict, so the entries must
-    survive on the block (backend ``_ensure_document`` path)."""
+    survive on the block (what an export does first)."""
     payload = {"pages": [{"blocks": [{"id": "t1", "type": "table", "table_ast": _table()["table_ast"]}]}]}
     document = sanitize_canonical_document(build_canonical_document(payload, title="t", math_enricher=_Enricher()))
 

@@ -219,7 +219,7 @@ class PipelineMeter:
     @contextlib.contextmanager
     def installed(self):
         from acessilia_core.execution.executor import ExecutorAgent
-        from acessilia_core.pipeline import canonical_builder
+        from acessilia_core.pipeline import delivery
         from acessilia_core.planning.pddl_processor import (
             InternalReferencePlanner,
             PddlProblemCompiler,
@@ -227,7 +227,7 @@ class PipelineMeter:
         from tests.differential.fake_toolbox import FakeToolbox
 
         compile_original, solve_original = PddlProblemCompiler.compile, InternalReferencePlanner.solve
-        execute_original, canonical_original = ExecutorAgent.execute, canonical_builder.build_canonical_document
+        execute_original, canonical_original = ExecutorAgent.execute, delivery.deliver_run
         request_original = FakeToolbox.handle
 
         def compile_problem(compiler, *args, **kwargs):
@@ -279,7 +279,7 @@ class PipelineMeter:
         with patch.object(PddlProblemCompiler, "compile", compile_problem), patch.object(
             InternalReferencePlanner, "solve", solve
         ), patch.object(ExecutorAgent, "execute", execute), patch.object(
-            canonical_builder, "build_canonical_document", canonical
+            delivery, "deliver_run", canonical
         ), patch.object(FakeToolbox, "handle", request):
             yield self
 

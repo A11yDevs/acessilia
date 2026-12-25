@@ -2,6 +2,20 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.81 — the Core has no document builder left (AEP-0002, task 12B-3)
+
+- New: `pipeline.delivery.deliver_text` and `pipeline.assembly.assemble_text` give the
+  document of plain text or Markdown. The Toolbox assembles it
+  (`document.canonical.prepare@1`, `representation: text`), joining the lines of a
+  broken paragraph.
+- New: `acessilia_core.verbosity.verbosity_for_mode`, the Core's own decision (ADR-0028).
+- **Breaking:** `export_accessible_document`, `export_txt`, `export_docx` and
+  `export_pdf_ua` take a canonical document only; for text, call `deliver_text` first.
+  Their `title`, which only text used, now has no effect.
+- **Removed:** `pipeline.canonical_builder.build_canonical_document`, the
+  `pipeline.table_ast` module and the deprecated names of `pipeline.validators`; import
+  those from `docstruct.validation`.
+
 ## 0.3.80 — a resumed job repeats its exports under the same operation (#1288)
 
 - The document's `id`, drawn at each delivery, no longer goes in the export request:

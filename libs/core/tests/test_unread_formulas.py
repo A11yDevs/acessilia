@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 from assembly_support import OPTIONS, delivered, delivered_payload
+from canonical_document_support import build_canonical_document
 from core_config_support import core_config, toolbox_config
 from pddl_support import (
     READ,
@@ -37,7 +38,6 @@ from acessilia_core.manifest.models import (
     validate_obligation_graph,
 )
 from acessilia_core.pipeline import canonical_builder, preflight
-from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from acessilia_core.pipeline.delivery import ExecutedRun, deliver_cached
 from acessilia_core.pipeline.enrichment import formulas as formula_stage
 from acessilia_core.pipeline.formula_conversions import (

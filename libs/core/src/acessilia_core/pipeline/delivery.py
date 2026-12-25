@@ -21,6 +21,7 @@ from acessilia_core.pipeline.assembly import (
     DocumentOptions,
     assemble_manifest,
     assemble_pages,
+    assemble_text,
 )
 from acessilia_core.pipeline.assembly_messages import WARNING_NO_TEXT_IN_DOCUMENT
 from acessilia_core.pipeline.assembly_wire import project_pages
@@ -113,6 +114,26 @@ def deliver_cached(
     return Delivery(_document(assembled, payload, source_path, converter), payload)
 
 
+def deliver_text(
+    text: str,
+    options: DocumentOptions,
+    *,
+    toolbox: ToolboxConfig,
+    check_cancelled: Callable[[], None] | None = None,
+) -> dict[str, Any]:
+    """The canonical document of plain text or Markdown, which no run extracted.
+
+    Raises:
+        ValueError: When ``text`` is blank.
+        acessilia_sdk.toolbox.errors.ToolboxError: When the Toolbox cannot assemble the document or its answer is refused.
+    """
+    converter = ToolboxMathEnricher(toolbox)
+    assembled = assemble_text(
+        text, options, toolbox=toolbox, converter=converter, check_cancelled=check_cancelled
+    )
+    return _document(assembled, {"page_count": 0}, options.source_name, converter)
+
+
 def _document(
     assembled: AssembledDocument,
     payload: Mapping[str, Any],
@@ -159,4 +180,5 @@ __all__ = [
     "cached_pages_fault",
     "deliver_cached",
     "deliver_run",
+    "deliver_text",
 ]

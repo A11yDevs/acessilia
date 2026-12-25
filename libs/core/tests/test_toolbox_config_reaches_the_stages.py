@@ -349,10 +349,3 @@ def test_the_canonical_enricher_calls_the_toolbox_with_the_run_config(monkeypatc
     canonical_builder.ToolboxMathEnricher(RUN).to_mathml("x")
 
     assert seen == [RUN] and seen[0] is RUN
-
-
-def test_the_canonical_builder_refuses_to_enrich_without_a_toolbox_config() -> None:
-    from acessilia_core.pipeline.canonical_builder import build_canonical_document
-
-    with pytest.raises(TypeError, match="ToolboxConfig"):
-        build_canonical_document("# Title\n\n$x$\n", title="Title")
