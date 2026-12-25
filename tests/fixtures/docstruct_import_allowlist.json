@@ -29,14 +29,6 @@
   "docstruct.export.formats": {
     "class": "contract"
   },
-  "docstruct.export.markdown": {
-    "class": "operation",
-    "files": {
-      "libs/core/src/acessilia_core/export/exporters/drbench_md_exporter.py": [
-        "document_to_markdown"
-      ]
-    }
-  },
   "docstruct.export.markers": {
     "class": "operation",
     "files": {

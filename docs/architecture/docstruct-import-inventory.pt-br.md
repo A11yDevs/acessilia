@@ -26,10 +26,11 @@ plano de redução ao SDK).
 - Depois que a [#804](https://github.com/A11yDevs/acessilia/issues/804) levou o
   roteamento de páginas, as identidades, a ordem de leitura e os slides para
   `document.structure.arrange@1`, toda fusão entre dois provedores, para
-  `document.fusion.candidate@1`, e as tarefas 12A-2 e 12B da AEP-0002 levaram o
-  TXT e o HTML para `document.export.canonical@1` e a montagem do documento para
-  `document.canonical.prepare@1`, **31 arquivos** importam **27 módulos** do
-  Docstruct, e **25 arquivos** importam computação. As contagens abaixo são as
+  `document.fusion.candidate@1`, as tarefas 12A-2 e 12B da AEP-0002 levaram o TXT
+  e o HTML para `document.export.canonical@1` e a montagem do documento para
+  `document.canonical.prepare@1`, e a tarefa 12A-4 retirou o Markdown de benchmark
+  de cada job, **30 arquivos** importam **26 módulos** do Docstruct, e
+  **24 arquivos** importam computação. As contagens abaixo são as
   anteriores.
 - 43 arquivos importam 50 módulos do Docstruct.
 - **37 arquivos** importam computação (algoritmo ou operação), medidos depois
@@ -55,7 +56,7 @@ plano de redução ao SDK).
 | contrato | 2 | Modelos, mensagens e schemas de interoperabilidade | Importável em qualquer lugar, até a ADR de contratos decidir onde ficam |
 | validação | 1 | Verificação de um documento contra um schema ou regras | Transitória, fixada: a validação de schema fica perto da camada de interoperabilidade; a auditoria do documento vira capacidade |
 | política | 1 | Regras de decisão que o Core usa para coordenar | Transitória, fixada: a parte estratégica vai para o Core (ADR-0029); os parâmetros dos algoritmos ficam com a Toolbox |
-| operação | 6 | Composições: montagem canônica, renderização de exportação | Uma capacidade composta da Toolbox, por trás de uma ação planejada |
+| operação | 5 | Composições: montagem canônica, renderização de exportação | Uma capacidade composta da Toolbox, por trás de uma ação planejada |
 | algoritmo | 17 | Algoritmos estruturais sobre o conteúdo do documento e os tipos internos a eles | Uma capacidade atômica da Toolbox, migrada com o método do plano ou o agente que a usa |
 
 Toda classe, exceto contrato, é fixada: cada importador e cada nome que ele
@@ -173,7 +174,7 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | Handlers dos métodos do plano (`pipeline/handlers/*`) | text, content, formula, structure, order, rescue, unicode repair, inspection, fusion, judge | Uma capacidade por método, a migração por método da ADR-0028 |
 | Enriquecimento (`pipeline/enrichment/*`) | common, formulas, inline math, pictures, tables | Recorte de imagem, fórmulas e matemática inline, contexto de figuras, recuperação de tabelas. São também os estágios semânticos que a ADR-0029 planeja |
 | Documento entregue | `pipeline/canonical_builder`, `pipeline/delivery`, `pipeline/elements`, `pipeline/formula_conversions`, `pipeline/obligations` | A montagem do documento de uma execução é uma chamada a `document.canonical.prepare@1` desde a tarefa 12B da AEP-0002. Restam: o documento construído de texto puro, para scripts, o texto reunido das páginas e as variáveis do documento durante o plano |
-| Exportação acessível (`export/*`) | exporters, exportador Pandoc, markers, catalog | A AST do Pandoc, o Markdown de benchmark e os marcadores, por trás da capacidade de exportação (`document.export.*`). TXT e HTML são chamadas a `document.export.canonical@1` |
+| Exportação acessível (`export/*`) | exporters, exportador Pandoc, markers, catalog | A AST do Pandoc e os marcadores, por trás da capacidade de exportação (`document.export.*`). TXT e HTML são chamadas a `document.export.canonical@1` |
 | Construção do manifesto (`manifest/*`) | builder, detectores de layout e texto | Campos de fórmula e marcas de página sem estrutura durante a construção do manifesto; o roteamento de páginas, as identidades, a ordem de leitura, os slides e as lacunas de título são uma chamada `document.structure.arrange@1` desde a #804; as detecções de layout (ordem XY-cut, junção da cauda, versos, números de linha marginais) e o reparo de títulos são chamadas a `document.structure.repair@1` desde a #1119 |
 | Coordenação e fronteira | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Recorte de regiões e o limiar do juiz; a fusão é `document.fusion.candidate@1` e o roteamento de páginas faz parte de `document.structure.arrange@1` |
 | Shims de compatibilidade | `pipeline/table_ast`, `formula_tools`, `pipeline/validators` | Reexportações mantidas para imports antigos (`import docstruct.x`); saem quando seus chamadores saírem |
@@ -188,7 +189,6 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.profiles` | política | `verbosity_for_mode` | `backend/service` |
 | `docstruct.canonical` | operação | `MathEnricher`, `_enrich_math_blocks`, `build_canonical_document`, `sanitize_canonical_document` | `pipeline/canonical_builder` (`ToolboxMathEnricher` ativa `MathEnricher.handles_wire_preparation = True` para que o envio `@2` não aplique `bare_latex` nem `named_operators` localmente, #1128) |
 | `docstruct.export.filters` | operação | `strip_internal_audit_blocks` | `export/pandoc_exporter` |
-| `docstruct.export.markdown` | operação | `document_to_markdown` | `export/exporters/drbench_md_exporter` |
 | `docstruct.export.markers` | operação | `wrap_object_markers` | `export/markers` |
 | `docstruct.export.page_text` | operação | `pages_text` | `pipeline/payload` |
 | `docstruct.export.pandoc_ast` | operação | `build_pandoc_ast`, `count_math_nodes`, `degrade_math_to_text`, `unconverted_math_indices` | `export/pandoc_exporter` |

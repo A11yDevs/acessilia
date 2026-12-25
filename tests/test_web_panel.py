@@ -174,7 +174,7 @@ def test_download_proxy_delegates_to_api(web_client):
     assert not web_client.fake.download_destination.exists()
 
 
-def test_download_proxy_rejects_internal_drbench_markdown(web_client):
+def test_download_proxy_rejects_the_benchmark_markdown_of_old_jobs(web_client):
     resp = web_client.get("/api/v1/download/tok/drbench_md")
     assert resp.status_code == 400
     assert web_client.fake.download_destination is None

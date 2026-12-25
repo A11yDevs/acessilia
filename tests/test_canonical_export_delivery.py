@@ -70,7 +70,6 @@ ALL_FILES = {
     "doc.pdf_ua.pdf",
     "doc.pdf_ua.verapdf.json",
     "doc.mp3",
-    "doc.drbench.md",
     "doc_acessivel.zip",
 }
 
@@ -592,6 +591,43 @@ async def test_processing_a_resumed_job_keeps_the_delivery_it_had(
     assert (outcome, files) == ("done", ALL_FILES)
     assert {toolbox.ids("txt")[-1], toolbox.ids("html")[-1]} == journal
     assert sorted(toolbox.executions) == sorted(CALLS)
+
+
+@pytest.mark.asyncio
+async def test_a_job_of_the_version_that_wrote_the_benchmark_markdown_finishes(
+    toolbox, monkeypatch, tmp_path
+):
+    """Core 0.3.72 stopped between that file and the HTML: its record, journal and file stay."""
+    toolbox.interrupt["html"] = _crash(monkeypatch)
+    await _crashed_run(monkeypatch, tmp_path)
+    leftover = tmp_path / "output" / "doc.drbench.md"
+    leftover.write_text("# Title", encoding="utf-8")
+    record = job_store.load_record("job")
+    assert record is not None
+    stage = "Exporting the benchmark markdown (Dr.DocBench)..."
+    old = {**record["status"], "etapa": stage, "progresso": 0.86, "paths": {"drbench_md": str(leftover)}}
+    job_store.save_status("job", old)
+    shown = []
+    update = worker.state_manager.atualizar
+
+    def watch(task_id, **fields):
+        shown.append(fields.get("progresso"))
+        return update(task_id, **fields)
+
+    monkeypatch.setattr(worker.state_manager, "atualizar", watch)
+
+    outcome, status, files = await _run(monkeypatch, tmp_path, recovery=True)
+
+    assert (outcome, files) == ("done", ALL_FILES | {"doc.drbench.md"})
+    assert not status.get("erros")
+    assert leftover.read_text(encoding="utf-8") == "# Title"
+    with zipfile.ZipFile(tmp_path / "output" / "doc_acessivel.zip") as archive:
+        assert not [name for name in archive.namelist() if "drbench" in name]
+    exports = [value for value in shown if value is not None and value >= 0.85]
+    assert exports == sorted(exports)
+    assert exports[:2] == [0.85, 0.90]
+    assert sorted(toolbox.executions) == sorted(CALLS)
+    assert _journal() == {}
 
 
 @pytest.mark.asyncio

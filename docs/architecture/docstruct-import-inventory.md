@@ -26,10 +26,11 @@ downscale plan).
 - After [#804](https://github.com/A11yDevs/acessilia/issues/804) moved the page
   routing, the ids, the reading order and the slides to
   `document.structure.arrange@1`, every dual-provider fusion to
-  `document.fusion.candidate@1`, and AEP-0002 tasks 12A-2 and 12B moved TXT and
-  HTML to `document.export.canonical@1` and the assembly of the document to
-  `document.canonical.prepare@1`, **31 files** import **27 docstruct modules**,
-  and **25 files** import computation. The counts below are the earlier ones.
+  `document.fusion.candidate@1`, AEP-0002 tasks 12A-2 and 12B moved TXT and HTML
+  to `document.export.canonical@1` and the assembly of the document to
+  `document.canonical.prepare@1`, and task 12A-4 retired the benchmark Markdown of
+  each job, **30 files** import **26 docstruct modules**, and **24 files** import
+  computation. The counts below are the earlier ones.
 - 43 files import 50 docstruct modules.
 - **37 files** import computation (algorithm or operation), measured after
   [#1138](https://github.com/A11yDevs/acessilia/issues/1138) retired the four
@@ -54,7 +55,7 @@ downscale plan).
 | contract | 2 | Interoperability models, messages and schemas | Importable anywhere, until the contracts ADR decides where they live |
 | validation | 1 | Checks of a document against a schema or rules | Transitional, pinned: schema validation stays near the interoperability layer; the document audit becomes a capability |
 | policy | 1 | Decision rules the core uses to coordinate | Transitional, pinned: the strategic part moves into the core (ADR-0029); the algorithms' parameters stay with the Toolbox |
-| operation | 6 | Compositions: canonical assembly, export rendering | A composite Toolbox capability, backing a planned action |
+| operation | 5 | Compositions: canonical assembly, export rendering | A composite Toolbox capability, backing a planned action |
 | algorithm | 17 | Structural algorithms over document content, and the types internal to them | An atomic Toolbox capability, migrated with the plan method or agent that uses it |
 
 Every class but contract is pinned: each importer and each name it imports
@@ -166,7 +167,7 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | Plan-method handlers (`pipeline/handlers/*`) | text, content, formula, structure, order, rescue, unicode repair, inspection, fusion, judge | One capability per method, the per-method migration of ADR-0028 |
 | Enrichment (`pipeline/enrichment/*`) | common, formulas, inline math, pictures, tables | Image clipping, formula and inline math, picture context, table recovery. These are also the semantic stages ADR-0029 plans |
 | Delivered document | `pipeline/canonical_builder`, `pipeline/delivery`, `pipeline/elements`, `pipeline/formula_conversions`, `pipeline/obligations` | The assembly of a run's document is a `document.canonical.prepare@1` call since AEP-0002 task 12B. Left: the document built from plain text, for scripts, the joined text of the pages, and the document's variables during the plan |
-| Accessible export (`export/*`) | exporters, Pandoc exporter, markers, catalog | The Pandoc AST, the benchmark Markdown and the markers, behind the export capability (`document.export.*`). TXT and HTML are `document.export.canonical@1` calls |
+| Accessible export (`export/*`) | exporters, Pandoc exporter, markers, catalog | The Pandoc AST and the markers, behind the export capability (`document.export.*`). TXT and HTML are `document.export.canonical@1` calls |
 | Manifest construction (`manifest/*`) | builder, layout and text detectors | Formula fields and the unstructured-page marks while building the manifest; the page routing, ids, reading order, slides and heading gaps are one `document.structure.arrange@1` call since #804; the layout detections (XY-cut order, tail join, verse, marginal line numbers) and the heading repair are `document.structure.repair@1` calls since #1119 |
 | Coordination and boundary | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Region clipping and the judge's threshold; the fusion is `document.fusion.candidate@1` and the page routing is part of `document.structure.arrange@1` |
 | Compatibility shims | `pipeline/table_ast`, `formula_tools`, `pipeline/validators` | Re-exports kept for old imports (`import docstruct.x`); removed when their callers move |
@@ -181,7 +182,6 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.profiles` | policy | `verbosity_for_mode` | `backend/service` |
 | `docstruct.canonical` | operation | `MathEnricher`, `_enrich_math_blocks`, `build_canonical_document`, `sanitize_canonical_document` | `pipeline/canonical_builder` (`ToolboxMathEnricher` opts into `MathEnricher.handles_wire_preparation = True` so `@2` wire calls skip local `bare_latex` and `named_operators`, #1128) |
 | `docstruct.export.filters` | operation | `strip_internal_audit_blocks` | `export/pandoc_exporter` |
-| `docstruct.export.markdown` | operation | `document_to_markdown` | `export/exporters/drbench_md_exporter` |
 | `docstruct.export.markers` | operation | `wrap_object_markers` | `export/markers` |
 | `docstruct.export.page_text` | operation | `pages_text` | `pipeline/payload` |
 | `docstruct.export.pandoc_ast` | operation | `build_pandoc_ast`, `count_math_nodes`, `degrade_math_to_text`, `unconverted_math_indices` | `export/pandoc_exporter` |

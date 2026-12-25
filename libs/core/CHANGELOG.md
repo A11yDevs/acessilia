@@ -2,7 +2,7 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
-## 0.3.74 — the Toolbox assembles the canonical document (AEP-0002, task 12B)
+## 0.3.75 — the Toolbox assembles the canonical document (AEP-0002, task 12B)
 
 The core no longer turns the accepted elements into pages, blocks and sections.
 `pipeline.assembly` asks `document.canonical.prepare@1` for them, in at most two
@@ -27,6 +27,21 @@ versions are known and no other metadata comes back. There is no local fallback
   They stay in the manifest, and the log names the keys, never their values. A
   picture's failure reason that is not a code is delivered as `unknown_failure`.
 - The text of a table cell that came as a number is delivered as text.
+
+## 0.3.74 — a job no longer writes the benchmark Markdown (AEP-0002, task 12A-4)
+
+Each conversion wrote an internal `*.drbench.md` file that no user received and
+no other component read. The step is gone from the worker's plan; the delivered
+files, their order and the ZIP do not change, and the progress goes from 0.85
+(TXT) to 0.90 (HTML).
+
+- **Breaking** `acessilia_core.export.catalog` loses `DRBENCH_MD`, and `CATALOG`
+  its `drbench_md` entry. `acessilia_core.export.exporters.drbench_md_exporter`
+  and `STAGE_EXPORTING_DRBENCH_MD` are removed.
+- The files of earlier jobs leave with the regular cleanup, and a job started
+  on the version before finishes when it is resumed.
+- `docstruct.export.markdown.document_to_markdown` stays in Docstruct, where
+  `scripts/bench` and `scripts/drbench` use it.
 
 ## 0.3.73 — the first extraction accepts only docling and mineru (#1262)
 

@@ -43,7 +43,7 @@ do SDK.
 
 O worker do serviço define ordem, flags, falhas opcionais, progresso e pacote
 em `backend.api.export_plan`; o Core não importa código do serviço. PDF legado
-é apenas baixável, Markdown de benchmark é interno e ZIP é empacotamento.
+é apenas baixável, e ZIP é empacotamento.
 Filtros de perfil existentes são preservados. Níveis de detalhe
 descrevem a capacidade do formato, não a seleção de perfil. Veja o
 [ADR 0025](../../docs/adr/0025-format-catalogue-ownership.pt-br.md).
