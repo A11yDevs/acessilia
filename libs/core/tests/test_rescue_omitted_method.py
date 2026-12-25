@@ -526,6 +526,60 @@ def _rescued_by_source_id(manifest):
     return rescued
 
 
+def _select_rescue_sources(
+    response, request, source_ids_by_page, *, after_primary_by_source=None
+):
+    """Rewrite the answer from donors actually sent on the wire.
+
+    ``FusionCompareRecorder.mutate`` receives the response document. The paired
+    request is supplied separately so source indexes and IDs always come from
+    the exact secondary rows the Core sent.
+    """
+    request_pages = {
+        page["page_number"]: page for page in request["pages"]
+    }
+    anchors = after_primary_by_source or {}
+    for answer_page in response["pages"]:
+        page_number = answer_page["page_number"]
+        request_page = request_pages[page_number]
+        selected_ids = source_ids_by_page.get(page_number, set())
+        primary_ids = {element["id"] for element in request_page["primary_elements"]}
+        insertions = []
+        for index, donor in enumerate(request_page["secondary_elements"]):
+            source_id = donor["id"]
+            if source_id not in selected_ids:
+                continue
+            anchor = anchors.get(page_number, {}).get(source_id)
+            assert anchor is None or anchor in primary_ids
+            insertions.append(
+                {
+                    "after_primary_id": anchor,
+                    "secondary_source_index": index,
+                    "source_element_id": source_id,
+                }
+            )
+        answer_page["insertions"] = insertions
+
+
+def _add_unrouted_primary_rows(manifest, page_rows):
+    """Record primary-provider identities outside the routed pages.
+
+    ``replaced_primary_pages`` is the artifact's primary-provider evidence.
+    ``document.document.elements`` belongs to the secondary provider and must
+    not be used to establish a primary donor's identity.
+    """
+    artifact = next(
+        item for item in manifest.artifacts if item.kind == SECONDARY_EXTRACTION_KIND
+    )
+    path = Path(artifact.path)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    replaced = record.setdefault("replaced_primary_pages", {})
+    replaced.update({str(page): rows for page, rows in page_rows.items()})
+    content = json.dumps(record).encode("utf-8")
+    path.write_bytes(content)
+    artifact.sha256 = hashlib.sha256(content).hexdigest()
+
+
 def test_rescued_child_points_to_parent_rescued_in_the_same_batch(tmp_path):
     rows = [
         _row("d-parent", "list_item", "Parent item", LOWER, 1),
@@ -672,6 +726,90 @@ def test_child_parent_id_ambiguous_on_page_is_not_rebuilt(tmp_path):
     validate_delivered_manifest(manifest)
 
 
+@pytest.mark.parametrize("duplicate_identity", ["parent", "child"])
+@pytest.mark.parametrize("invalid_first", [False, True])
+def test_invalid_rows_still_make_donor_ids_ambiguous(
+    tmp_path, fusion_compare, duplicate_identity, invalid_first
+):
+    """Identity is counted from the artifact before invalid rows are filtered."""
+    invalid_parent = _row(
+        "d-parent", "unsupported-type", "Invalid duplicate parent", FOOT, 0
+    )
+    invalid_child = _row(
+        "d-child", "unsupported-type", "Invalid duplicate child", FOOT, 0
+    )
+    if duplicate_identity == "parent":
+        duplicate_rows = [
+            _row("d-parent", "list_item", "Valid parent", LOWER, 1),
+            invalid_parent,
+            _row("d-child", "list_item", "Child of ambiguous parent", BOTTOM, 3,
+                 parent_id="d-parent"),
+        ]
+    else:
+        duplicate_rows = [
+            _row("d-parent", "list_item", "Child parent", LOWER, 1),
+            _row("d-child", "list_item", "Valid ambiguous child", BOTTOM, 2,
+                 parent_id="d-parent"),
+            invalid_child,
+        ]
+    if invalid_first:
+        invalid = invalid_parent if duplicate_identity == "parent" else invalid_child
+        duplicate_rows.remove(invalid)
+        duplicate_rows.insert(0, invalid)
+    for order, row in enumerate(duplicate_rows, start=1):
+        row["reading_order"] = order
+
+    duplicate_rows.extend(
+        [
+            _row("d-independent-parent", "list_item", "Independent parent", LOWER, 10),
+            _row(
+                "d-independent-child", "list_item", "Independent child", BOTTOM, 11,
+                parent_id="d-independent-parent",
+            ),
+            _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 12),
+        ]
+    )
+    manifest = _hierarchy_manifest(tmp_path, duplicate_rows)
+    fusion_compare.mutate = lambda document: _select_rescue_sources(
+        document,
+        fusion_compare.requests[-1],
+        {1: {"d-parent", "d-child", "d-independent-parent", "d-independent-child"}},
+    )
+
+    result = _rescue(manifest)
+
+    assert result.success, result.message
+    rescued = {
+        element.text: element
+        for element in manifest.elements
+        if element.metadata.get("rescued_by") == "rescue-omitted"
+    }
+    ambiguous_child = next(
+        element
+        for element in rescued.values()
+        if element.text in {"Child of ambiguous parent", "Valid ambiguous child"}
+    )
+    independent_parent = rescued["Independent parent"]
+    independent_child = rescued["Independent child"]
+    assert ambiguous_child.parent_id is None
+    assert ambiguous_child.parent_ref is None
+    assert independent_child.parent_id == independent_parent.id
+    assert len([e for e in manifest.elements if e.metadata.get("rescued_by")]) == 4
+    assert len({e.id for e in manifest.elements}) == len(manifest.elements)
+    assert [e.reading_order for e in manifest.elements] == list(
+        range(1, len(manifest.elements) + 1)
+    )
+    assert manifest.pages[0].element_ids == [e.id for e in manifest.elements]
+    assert [e.text for e in manifest.elements] == [
+        "Valid parent" if duplicate_identity == "parent" else "Child parent",
+        "Child of ambiguous parent" if duplicate_identity == "parent" else "Valid ambiguous child",
+        "Independent parent",
+        "Independent child",
+        "Existing body text.",
+    ]
+    validate_delivered_manifest(manifest)
+
+
 def test_duplicate_ids_on_separate_pages_do_not_make_parent_ambiguous(tmp_path):
     page1 = [
         _row("d-parent", "list_item", "Page one parent", LOWER, 1, page=1, source_ref="parent-page-one"),
@@ -733,6 +871,231 @@ def test_parent_on_another_page_is_not_inferred_from_unselected_elements(tmp_pat
     child = _rescued_by_source_id(manifest)["d-child"]
     assert child.parent_id is None
     assert child.parent_ref is None
+    validate_delivered_manifest(manifest)
+
+
+@pytest.mark.parametrize(
+    ("reference_case", "remote_location", "should_link"),
+    [
+        ("other-page", "routed-but-unselected", False),
+        ("other-page", "outside-routed-pages", False),
+        ("shared", "routed-but-unselected", False),
+        ("local", "replaced-but-unselected", True),
+        ("legacy", None, True),
+    ],
+)
+def test_parent_identity_uses_page_and_parent_ref_evidence(
+    tmp_path, fusion_compare, reference_case, remote_location, should_link
+):
+    local_ref = "#/pages/2/parent"
+    remote_ref = (
+        "#/pages/1/parent"
+        if remote_location in {"routed-but-unselected", "replaced-but-unselected"}
+        else "#/pages/3/parent"
+    )
+    child_ref = {
+        "other-page": remote_ref,
+        "shared": remote_ref,
+        "local": local_ref,
+        "legacy": "#/old/parent",
+    }[reference_case]
+    local_parent = _row(
+        "d-parent", "list_item", "Local page two parent", LOWER, 1, page=2,
+        source_ref=remote_ref if reference_case == "shared" else local_ref,
+    )
+    child = _row(
+        "d-child", "list_item", "Page two child", BOTTOM, 2, page=2,
+        parent_id="d-parent", parent_ref=child_ref,
+    )
+    existing_row = _row(
+        "d-existing", "paragraph", "Existing page two body text.", MIDDLE, 3,
+        page=2,
+    )
+    page_two_rows = [local_parent, child, existing_row]
+    adopted = _adopted(
+        "m-2", "paragraph", "Existing page two body text.", MIDDLE, 1, page=2
+    )
+    replaced = {2: page_two_rows}
+    unrouted_primary_rows = {}
+    if remote_location in {"routed-but-unselected", "replaced-but-unselected"}:
+        replaced[1] = [
+            _row("d-parent", "list_item", "Page one parent", LOWER, 1, page=1,
+                 source_ref=remote_ref)
+        ]
+    elif remote_location == "outside-routed-pages":
+        unrouted_primary_rows[3] = [
+            _row(
+                "d-parent", "list_item", "Page three parent", LOWER, 1, page=3,
+                source_ref=remote_ref,
+            )
+        ]
+
+    elements = [adopted]
+    targets = ["m-2"]
+    unrelated_secondary = None
+    if remote_location == "routed-but-unselected":
+        elements.insert(
+            0,
+            _adopted(
+                "m-1", "paragraph", "Existing page one body text.", MIDDLE, 1,
+                page=1,
+            ),
+        )
+        targets.insert(0, "m-1")
+    if reference_case == "local":
+        unrelated_secondary = _adopted(
+            "secondary-parent", "list_item", "Unrelated secondary parent", TOP,
+            4, page=3, provider="mineru",
+        ).model_copy(update={"source_ref": local_ref})
+        elements.append(unrelated_secondary)
+    manifest = _hierarchy_manifest(
+        tmp_path, page_two_rows, pages=replaced, elements=elements, targets=targets
+    )
+    if unrouted_primary_rows:
+        _add_unrouted_primary_rows(manifest, unrouted_primary_rows)
+
+    def select_page_two_donors(document):
+        request = fusion_compare.requests[-1]
+        page_two = next(page for page in request["pages"] if page["page_number"] == 2)
+        source_ids = {
+            row["id"]
+            for row in page_two["secondary_elements"]
+            if row.get("text") in {"Local page two parent", "Page two child"}
+        }
+        _select_rescue_sources(document, request, {2: source_ids})
+
+    fusion_compare.mutate = select_page_two_donors
+
+    result = _rescue(manifest)
+
+    assert result.success, result.message
+    if remote_location == "replaced-but-unselected":
+        remote_parent = replaced[1][0]
+        assert remote_parent["id"] == local_parent["id"]
+        assert remote_parent["source_ref"] != local_parent["source_ref"]
+    if unrelated_secondary is not None:
+        assert unrelated_secondary.metadata["provider"] == "mineru"
+        assert unrelated_secondary.source_ref == local_ref
+    if reference_case == "shared":
+        assert replaced[1][0]["id"] == local_parent["id"]
+        assert replaced[1][0]["source_ref"] == local_parent["source_ref"] == child_ref
+    if remote_location == "routed-but-unselected":
+        assert any(
+            page["page_number"] == 1
+            for request in fusion_compare.requests
+            for page in request["pages"]
+        )
+        assert not any(
+            element.text == "Page one parent"
+            and element.metadata.get("rescued_by") == "rescue-omitted"
+            for element in manifest.elements
+        )
+    rescued = _rescued_by_source_id(manifest)
+    rescued_parent = rescued["d-parent"]
+    rescued_child = rescued["d-child"]
+    if should_link:
+        assert rescued_child.parent_id == rescued_parent.id
+        if reference_case == "legacy":
+            assert rescued_child.parent_ref == local_ref
+            assert rescued_child.metadata["original_parent_ref"] == "#/old/parent"
+        else:
+            assert rescued_child.parent_ref == local_ref
+    else:
+        assert rescued_child.parent_id is None
+        assert rescued_child.parent_ref is None
+    assert rescued_parent.id != rescued_child.id
+    assert len({element.id for element in manifest.elements}) == len(manifest.elements)
+    assert [element.reading_order for element in manifest.elements] == list(
+        range(1, len(manifest.elements) + 1)
+    )
+    for page in manifest.pages:
+        assert page.element_ids == [
+            element.id
+            for element in manifest.elements
+            if element.page_number == page.page_number
+        ]
+    expected_ids = [
+        rescued_parent.id,
+        rescued_child.id,
+        "m-2",
+    ]
+    if remote_location == "routed-but-unselected":
+        expected_ids.insert(0, "m-1")
+    if unrelated_secondary is not None:
+        expected_ids.append(unrelated_secondary.id)
+    assert [element.id for element in manifest.elements] == expected_ids
+    validate_delivered_manifest(manifest)
+
+
+@pytest.mark.parametrize(
+    "explicit_primary_provider", [True, False],
+    ids=["provider-tagged", "routing-provenance"],
+)
+def test_retained_primary_page_parent_ref_blocks_local_rescue_link(
+    tmp_path, fusion_compare, explicit_primary_provider
+):
+    """A kept primary page can prove that a page-local donor ID is remote."""
+    remote_ref = "#/pages/1/parent"
+    local_parent = _row(
+        "d-parent", "list_item", "Local page two parent", LOWER, 1, page=2,
+        source_ref="#/pages/2/parent",
+    )
+    child = _row(
+        "d-child", "list_item", "Page two child", BOTTOM, 2, page=2,
+        parent_id="d-parent", parent_ref=remote_ref,
+    )
+    existing_row = _row(
+        "d-existing", "paragraph", "Existing page two body text.", MIDDLE, 3,
+        page=2,
+    )
+    rows = [local_parent, child, existing_row]
+    if explicit_primary_provider:
+        retained_parent = _adopted(
+            "d-parent", "list_item", "Primary page one parent", LOWER, 1,
+            page=1, provider="docling",
+        ).model_copy(update={"source_ref": remote_ref})
+    else:
+        retained_parent = _el(
+            "d-parent", "list_item", "Primary page one parent", LOWER, 1, page=1
+        ).model_copy(update={"source_ref": remote_ref})
+        assert "provider" not in retained_parent.metadata
+    adopted = _adopted(
+        "m-2", "paragraph", "Existing page two body text.", MIDDLE, 1, page=2
+    )
+    manifest = _hierarchy_manifest(
+        tmp_path,
+        rows,
+        pages={2: rows},
+        elements=[retained_parent, adopted],
+        targets=["m-2"],
+    )
+
+    def select_page_two_donors(document):
+        request = fusion_compare.requests[-1]
+        page_two = next(page for page in request["pages"] if page["page_number"] == 2)
+        source_ids = {
+            row["id"]
+            for row in page_two["secondary_elements"]
+            if row.get("text") in {"Local page two parent", "Page two child"}
+        }
+        _select_rescue_sources(document, request, {2: source_ids})
+
+    fusion_compare.mutate = select_page_two_donors
+
+    result = _rescue(manifest)
+
+    assert result.success, result.message
+    rescued = _rescued_by_source_id(manifest)
+    assert rescued["d-parent"].text == "Local page two parent"
+    assert rescued["d-child"].parent_id is None
+    assert rescued["d-child"].parent_ref is None
+    assert any(
+        element.id == "d-parent" and element.source_ref == remote_ref
+        for element in manifest.elements
+    )
+    assert {element.id for element in manifest.elements} >= {
+        "d-parent", rescued["d-parent"].id, rescued["d-child"].id, "m-2"
+    }
     validate_delivered_manifest(manifest)
 
 

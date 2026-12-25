@@ -45,6 +45,7 @@ executor selects what a handler adds and replans for it.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -247,6 +248,21 @@ def _handle_rescue_omitted_method(
     assert plan is not None
     secondary, routed, kept = plan.secondary, plan.routed, plan.kept
 
+    donor_identity_counts = {
+        page: Counter(
+            row["id"]
+            for row in secondary.replaced_primary[page]
+            if isinstance(row.get("id"), str)
+        )
+        for page in routed
+    }
+    primary_source_identities = _primary_source_identity_index(
+        secondary.replaced_primary,
+        manifest.elements,
+        primary_provider=str(
+            (manifest.extractor.configuration or {}).get("toolbox_provider") or ""
+        ),
+    )
     donors = {
         page: _primary_elements(secondary.replaced_primary[page], page)
         for page in routed
@@ -286,6 +302,8 @@ def _handle_rescue_omitted_method(
         donors,
         {} if outcome is None else _insertions(outcome.pages),
         present,
+        donor_identity_counts=donor_identity_counts,
+        primary_source_identities=primary_source_identities,
     )
     restored, complete = _splice_rescues(manifest, routed, planned)
     artifact = None
@@ -420,6 +438,9 @@ def _planned_rescues(
     donors: Mapping[int, list[ManifestElement]],
     answers: Mapping[int, tuple[RescueInsertion, ...]],
     present: set[str],
+    *,
+    donor_identity_counts: Mapping[int, Mapping[str, int]] | None = None,
+    primary_source_identities: Mapping[str, set[tuple[int, str]]] | None = None,
 ) -> dict[int, dict[int, list[ManifestElement]]]:
     """Each page's insertions by anchor index, with the ids the Core generates.
 
@@ -457,13 +478,54 @@ def _planned_rescues(
             selected.setdefault(page, []).append((donor, rescued))
         if inserts:
             planned[page] = inserts
-    _rebuild_rescued_hierarchy(donors, selected)
+    _rebuild_rescued_hierarchy(
+        donors, selected, donor_identity_counts, primary_source_identities
+    )
     return planned
+
+
+def _primary_source_identity_index(
+    replaced_primary: Mapping[int, Sequence[dict[str, Any]]],
+    retained_elements: Sequence[ManifestElement] = (),
+    *,
+    primary_provider: str = "",
+) -> dict[str, set[tuple[int, str]]]:
+    """Index primary source refs from replaced donors and retained pages.
+
+    The extraction artifact identifies every replaced page and stores its
+    original primary rows. Page routing replaces only those pages, so a page
+    outside that set remains from the primary extraction. Elements there may
+    omit ``metadata.provider``; an explicit non-primary provider or fusion
+    marker prevents them from supplying primary identity evidence.
+    """
+    identities: dict[str, set[tuple[int, str]]] = {}
+    for page, rows in replaced_primary.items():
+        for row in rows:
+            source_ref = row.get("source_ref")
+            donor_id = row.get("id")
+            if isinstance(source_ref, str) and isinstance(donor_id, str):
+                identities.setdefault(source_ref, set()).add((page, donor_id))
+    if primary_provider:
+        for element in retained_elements:
+            page = element.page_number
+            provider = element.metadata.get("provider")
+            if (
+                page is None
+                or page in replaced_primary
+                or (provider is not None and provider != primary_provider)
+                or element.metadata.get("fusion_provider")
+                or element.source_ref is None
+            ):
+                continue
+            identities.setdefault(element.source_ref, set()).add((page, element.id))
+    return identities
 
 
 def _rebuild_rescued_hierarchy(
     donors: Mapping[int, list[ManifestElement]],
     selected: Mapping[int, Sequence[tuple[ManifestElement, ManifestElement]]],
+    donor_identity_counts: Mapping[int, Mapping[str, int]] | None = None,
+    primary_source_identities: Mapping[str, set[tuple[int, str]]] | None = None,
 ) -> None:
     """Restore parent links among donors selected in each rescue page batch.
 
@@ -472,9 +534,11 @@ def _rebuild_rescued_hierarchy(
     accepted edges from that parent cannot reach the child.
     """
     for page, selected_pairs in selected.items():
-        donor_counts: dict[str, int] = {}
-        for donor in donors.get(page, []):
-            donor_counts[donor.id] = donor_counts.get(donor.id, 0) + 1
+        donor_counts = (
+            donor_identity_counts.get(page, {})
+            if donor_identity_counts is not None
+            else Counter(donor.id for donor in donors.get(page, []))
+        )
         selected_by_id = {
             donor.id: rescued
             for donor, rescued in selected_pairs
@@ -494,6 +558,15 @@ def _rebuild_rescued_hierarchy(
             parent = selected_by_id.get(parent_id)
             if parent is None or parent.id == child.id:
                 continue
+
+            parent_ref = donor.parent_ref
+            if parent_ref is not None and primary_source_identities is not None:
+                candidate_identity = (page, parent_id)
+                if any(
+                    identity != candidate_identity
+                    for identity in primary_source_identities.get(parent_ref, set())
+                ):
+                    continue
 
             if _rescued_parent_creates_cycle(donor_id, parent_id, accepted_parent):
                 continue

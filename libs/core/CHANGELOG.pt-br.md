@@ -12,6 +12,12 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   os doadores, inclusive os que não foram selecionados para resgate. Os
   elementos resgatados são preservados, mas vínculos dependentes de IDs
   ambíguos não são reconstruídos.
+- A evidência original de `parent_ref` é conferida contra as identidades de
+  origem primárias das páginas substituídas e do conteúdo primário mantido nas
+  páginas que o roteador não substituiu. Se a referência identificar outra
+  identidade local à página, o vínculo hierárquico local não é reconstruído.
+  Referências conflitantes compartilhadas por várias identidades também são
+  recusadas.
 - Autorreferências e vínculos que criariam ciclos são rejeitados. Um pai que
   não foi selecionado no lote permanece sem resolução, com `parent_id` e
   `parent_ref` nulos. Reconectar pais resgatados em um lote anterior ou
