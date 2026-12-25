@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -369,6 +369,14 @@ def _check_metadata(result: dict[str, Any]) -> None:
             )
 
 
+def _block_readings(sections: Iterable[dict[str, Any]]) -> Iterator[tuple[str, str, str | None]]:
+    """Each block's id, type and text, but for a formula's text."""
+    for section in sections:
+        for block in section.get("blocks", ()):
+            yield block["id"], block["type"], None if block["type"] == "math" else block.get("text")
+        yield from _block_readings(section.get("children", ()))
+
+
 def _check_same_reading(
     first: dict[str, Any], last: dict[str, Any], *, same_elements: bool
 ) -> None:
@@ -381,6 +389,10 @@ def _check_same_reading(
                 {key: value for key, value in item.items() if key != "missing"}
                 for item in result["math"]["expressions"]
             ],
+            "title": result["document"]["title"],
+            # Read apart from the pages, which only an extraction's answer brings.
+            # A formula's text is compared by its expression, above.
+            "blocks": list(_block_readings(result["document"]["sections"])),
             "pages": result["pages"] if same_elements else None,
             "omitted": result["omitted"],
             "merged_lists": result["merged_lists"],
