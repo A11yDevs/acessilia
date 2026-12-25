@@ -9,19 +9,24 @@ beside it.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from typing import Any
 
 import httpx
 import pytest
 
 from acessilia_core.manifest import toolbox_inline_math
+from acessilia_core.manifest.toolbox_docstruct_capabilities import (
+    AUTHORITY_ERRORS,
+    outcome_unknown,
+)
 from acessilia_core.manifest.toolbox_table_normalize import verify_linearizable
 from acessilia_core.pipeline.fusion_compare_wire import element_payload, page_input
 from acessilia_core.pipeline.toolbox_fusion_compare import (
     compare_context,
     compare_operation,
 )
-from acessilia_core.ports import RunPorts
+from acessilia_core.ports import FailedCall, RunPorts, failed_call
 from acessilia_sdk.toolbox import (
     ToolboxAuthorityMismatch,
     ToolboxAuthoritySubstituted,
@@ -121,8 +126,9 @@ class Call:
         ports, records = RunPorts.none(), Records()
         object.__setattr__(ports, "operations", JobOperations(JOB, OperationRegistry()))
         object.__setattr__(ports, "capability_records", records)
-        with pytest.raises(error):
+        with pytest.raises(error) as raised:
             self.run(ports)
+        assert failed_call(raised.value).operation_id == self.row().operation_id
         return records.records
 
     @staticmethod
@@ -176,3 +182,55 @@ def test_a_refusal_on_resume_does_not_decide_the_earlier_request(call):
     assert call.attempt(ToolboxAuthorityUnconfirmed) == []
     assert call.execution.call_count == 1
     assert call.row().state == "unresolved"
+
+
+@pytest.mark.parametrize("error", AUTHORITY_ERRORS)
+def test_a_refusal_of_unknown_origin_may_have_been_admitted(error):
+    assert failed_call(error("refused")) == FailedCall(operation_id=None, maybe_admitted=True)
+    assert outcome_unknown(error("refused"))
+
+
+@pytest.mark.asyncio
+async def test_concurrent_refusals_keep_their_own_operation(respx_mock):
+    """One is refused before its request while the other waits for its answer."""
+    operations, records = JobOperations(JOB, OperationRegistry()), Records()
+    ports = RunPorts.none()
+    object.__setattr__(ports, "operations", operations)
+    object.__setattr__(ports, "capability_records", records)
+    sent, probed = asyncio.Event(), asyncio.Event()
+
+    async def answer(_request):
+        sent.set()
+        await probed.wait()
+        return httpx.Response(200, json={})
+
+    async def refuse(_request):
+        await sent.wait()
+        probed.set()
+        return httpx.Response(404)
+
+    respx_mock.get(f"{BASE}/v1/operations/authority").respond(
+        200, headers=STORE, json={"authority_id": "store-a"}
+    )
+    respx_mock.post(url__startswith=f"{BASE}/v1/capabilities/").mock(side_effect=answer)
+    respx_mock.get("http://other.test/v1/operations/authority").mock(side_effect=refuse)
+
+    async def ask(element_id, base_url):
+        manifest = build_manifest(
+            [build_element(element_id, "table", metadata={"table_ast": TABLE})], []
+        )
+        toolbox = dataclasses.replace(TOOLBOX, base_url=base_url)
+        await verify_linearizable(
+            manifest, element_id=element_id, table_ast=TABLE, toolbox=toolbox, ports=ports
+        )
+
+    errors = await asyncio.wait_for(
+        asyncio.gather(ask("t-1", BASE), ask("t-2", "http://other.test"), return_exceptions=True), 10
+    )
+
+    assert [type(error) for error in errors] == [ToolboxAuthorityUnconfirmed] * 2
+    answered, refused = map(failed_call, errors)
+    assert (answered.maybe_admitted, refused.maybe_admitted) == (True, False)
+    states = {row.operation_id: row.state for row in journal.list_task_entries(JOB)}
+    assert states == {answered.operation_id: "unresolved", refused.operation_id: "reserved"}
+    assert [record["operation_id"] for record in records.records] == [refused.operation_id]
