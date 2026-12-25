@@ -2,6 +2,22 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.78 — tabela ou código mal lido não derruba mais o job (#1282, #1283)
+
+- Uma tabela com linhas de larguras diferentes, ou um bloco de código sem recuo, é
+  entregue como foi lido. O documento diz em `technical_warnings` quais páginas
+  conferir, e o e-mail de resultado também (`pipeline.validators.reading_warnings`).
+  Os dois eram bloqueios da auditoria, que derrubavam o job na exportação do TXT.
+  Veja a emenda ao ADR-0026.
+- docstruct 0.6.5: esses dois achados de `audit_canonical_document` passam de
+  `BLOCKER` para `WARNING`, e `validate_canonical_document` não os devolve mais. No
+  TXT, o cabeçalho de tabela ganha linhas próprias quando nenhuma linha abaixo tem
+  célula em todas as colunas dele; antes, texto dele se perdia.
+- O Core aceita da Toolbox o Docstruct 0.6.5 ao lado do 0.6.4, no documento
+  canônico, nas exportações, no candidato de fusão e na normalização de texto.
+  Implante este Core antes da Toolbox que traz o 0.6.5. Com uma Toolbox anterior,
+  esses documentos continuam recusados na exportação.
+
 ## 0.3.77 — a Toolbox renderiza o DOCX e o PDF/UA a partir do documento canônico (AEP-0002, tarefa 12A-3)
 
 O Core não monta mais a AST do Pandoc. Ele envia o documento canônico para

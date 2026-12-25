@@ -595,8 +595,10 @@ def linearize_table_for_text(block: dict[str, Any]) -> list[str]:
 
     Returns:
         list[str]: One line per caption, body row, and footer row, using the
-        canonical English msgid templates (already formatted). Empty when the
-        block has no usable table_ast.
+        canonical English msgid templates (already formatted). Header cells
+        label the body rows that have their width; unless one row has a cell
+        under every header, each header row is also a line of its own, so its
+        text is never lost. Empty when the block has no usable table_ast.
     """
     table_ast = table_ast_from_block(block)
     if table_ast is None:
@@ -610,7 +612,11 @@ def linearize_table_for_text(block: dict[str, Any]) -> list[str]:
     header_rows, body_rows, footer_rows = split_header_and_body(table_ast)
     headers = _effective_headers(header_rows)
 
-    for index, joined in enumerate(_linearized_body_rows(body_rows, headers), start=1):
+    projected_body = _project_text_rows(body_rows, len(headers))
+    # A row can end at the last header and still skip one, under a row span.
+    if not any(set(row) == set(range(len(headers))) for row in projected_body):
+        lines.extend(filter(None, (" | ".join(filter(None, _row_texts(row))) for row in header_rows)))
+    for index, joined in enumerate(_linearized_body_rows(projected_body, headers), start=1):
         lines.append(MSG_TABLE_TEXT_ROW.format(row_index=index, joined=joined))
 
     for row in footer_rows:
@@ -690,9 +696,14 @@ def _effective_headers(header_rows: list[dict[str, Any]]) -> list[str]:
     return headers
 
 
-def _linearized_body_rows(body_rows: list[dict[str, Any]], headers: list[str]) -> list[str]:
+def _headers_label(row: dict[int, tuple[int, str]], headers: list[str]) -> bool:
+    """Whether ``headers`` are the labels of ``row``: both span the same columns."""
+    return bool(headers) and max(row, default=-1) + 1 == len(headers)
+
+
+def _linearized_body_rows(body_rows: list[dict[int, tuple[int, str]]], headers: list[str]) -> list[str]:
     result: list[str] = []
-    for row in _project_text_rows(body_rows, len(headers)):
+    for row in body_rows:
         groups: dict[int, tuple[str, list[str]]] = {}
         for column, (identity, text) in sorted(row.items()):
             if identity not in groups:
@@ -700,7 +711,7 @@ def _linearized_body_rows(body_rows: list[dict[str, Any]], headers: list[str]) -
             labels = groups[identity][1]
             if column < len(headers) and headers[column] and headers[column] not in labels:
                 labels.append(headers[column])
-        use_headers = bool(headers) and max(row, default=-1) + 1 == len(headers)
+        use_headers = _headers_label(row, headers)
         result.append(("; " if use_headers else " | ").join(
             f"{' / '.join(labels)}: {text}" if use_headers and labels else text
             for text, labels in groups.values()

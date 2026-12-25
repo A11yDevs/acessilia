@@ -276,19 +276,23 @@ async def test_email_delivery_status_does_not_lose_download(
 
 
 @pytest.mark.asyncio
-async def test_result_email_reports_open_obligations_of_a_delivered_document(
+async def test_result_email_reports_what_a_delivered_document_left_open(
     isolated_runtime, monkeypatch, tmp_path, fake_pdf_ua_audit
 ):
-    """A block dropped by fusion is delivered without it; the e-mail says so."""
+    """A block dropped by fusion, or one that looks misread, is delivered; the e-mail says so."""
     source = tmp_path / "doc.pdf"
     source.write_bytes(b"%PDF")
     job_store.save_request("open", "capability", {}, {"status": "queued"})
     summary = "Open obligations: rescue-omitted-block (page 3)"
+    flat_code = {
+        "id": "c", "type": "code", "text": "import os\nimport sys\nimport json\nimport re",
+        "source_location": {"page_number": 22},
+    }
 
     async def process(*a, **kw):
         return {
             "title": "Example",
-            "sections": [],
+            "sections": [{"id": "s", "title": "S", "level": 1, "blocks": [flat_code]}],
             "metadata": {"pddl_unsatisfied_summary": summary},
         }
 
@@ -318,7 +322,8 @@ async def test_result_email_reports_open_obligations_of_a_delivered_document(
         await executor.run(worker.ApiJob("open", source, "doc.pdf", email="test@example.invalid"))
     finally:
         executor._executor.shutdown(wait=True)
-    assert warnings == [summary]
+    assert warnings[0] == summary
+    assert len(warnings) == 2 and "22" in warnings[1]
 
 
 def test_terminal_job_is_not_overwritten_by_delayed_cancel(isolated_runtime):

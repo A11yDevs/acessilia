@@ -56,6 +56,7 @@ from acessilia_core.i18n.stage_messages import (
     STAGE_RESTART_RESUBMIT,
 )
 from acessilia_core.logger import logger
+from acessilia_core.pipeline.validators import reading_warnings
 from acessilia_core.ports import RunOutcome
 from acessilia_core.telemetry import Span, file_bytes
 from acessilia_core.toolbox.pdf_ua_audit import audit_pdf_ua, summarize_audit
@@ -961,7 +962,7 @@ class JobExecutor:
                         job.filename,
                         download_url=download_url,
                         completed_formats=completed_formats,
-                        warnings=[*optional_errors, *_open_obligations_warning(canonical)],
+                        warnings=[*optional_errors, *_document_warnings(canonical)],
                         audit=audit_lines,
                     )
                 except Exception:
@@ -1126,15 +1127,16 @@ def _build_zip_package(zip_path: Path, out_paths: list[Path]) -> None:
                 archive.write(out_path, arcname=out_path.name)
 
 
-def _open_obligations_warning(canonical: dict[str, Any]) -> list[str]:
-    """The PDDL obligations a delivered document still has open, for the e-mail.
+def _document_warnings(canonical: dict[str, Any]) -> list[str]:
+    """What a delivered document leaves for its reader to check, for the e-mail.
 
-    Only non-critical ones reach a delivered document (a dropped block, an
-    unapplied adjudication), and nothing else tells the user about them.
+    The PDDL obligations still open, of which only non-critical ones get here (a
+    dropped block, an unapplied adjudication), and the content that looks misread.
     """
     metadata = canonical.get("metadata")
     summary = metadata.get("pddl_unsatisfied_summary") if isinstance(metadata, dict) else None
-    return [summary] if isinstance(summary, str) and summary else []
+    open_obligations = [summary] if isinstance(summary, str) and summary else []
+    return [*open_obligations, *reading_warnings(canonical)]
 
 
 async def _until_cancelled(task_id: str, awaitable: Any) -> Any:

@@ -134,8 +134,8 @@
       "complexity": 18
     },
     "libs/docstruct/src/docstruct/validation.py::_validate_table_block": {
-      "lines": 135,
-      "complexity": 31
+      "lines": 121,
+      "complexity": 29
     },
     "libs/docstruct/src/docstruct/validation.py::audit_canonical_document.check_accessibility": {
       "complexity": 17

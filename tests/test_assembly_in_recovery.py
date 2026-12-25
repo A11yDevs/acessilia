@@ -19,6 +19,7 @@ import pytest
 
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.pipeline.enrichment.pictures import media_facts_from_inspection
+from acessilia_core.pipeline.validators import reading_warnings
 from acessilia_core.planning.planner_agent import PlannerAgent
 from acessilia_core.ports import PHASE_ENRICHED, PHASE_MANIFEST, PHASE_MEDIA, PHASE_PLAN
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES
@@ -30,6 +31,7 @@ from acessilia_sdk.toolbox.errors import (
 )
 from acessilia_sdk.toolbox.operation import OPERATION_ID_HEADER
 from acessilia_sdk.toolbox.recovery import grant_recovery, is_automatic_recovery
+from backend.agents.state_manager import state_manager
 from backend.config.settings import settings
 from backend.services import job_checkpoint, job_store, operation_journal
 from backend.services.job_store import load_record
@@ -84,7 +86,7 @@ def restarted(isolated_worker, tmp_path, monkeypatch, model_calls, canonical_pre
     )
     recovered = {}
 
-    def save(prose, metadata):
+    def save(prose, metadata, more):
         source.write_bytes(b"%PDF-assembly-recovery")
         _save_processing_job(TASK, source)
         obligation = build_obligation("normalize-text", ["p"], ["norm-fix"])
@@ -93,6 +95,7 @@ def restarted(isolated_worker, tmp_path, monkeypatch, model_calls, canonical_pre
                 build_element("p", "paragraph", text=prose),
                 build_element("f", "formula", text="x^2", metadata={**ACCEPTED_READING, **metadata},
                               reading_order=2),
+                *more,
             ],
             [obligation],
         )
@@ -109,9 +112,9 @@ def restarted(isolated_worker, tmp_path, monkeypatch, model_calls, canonical_pre
         ):
             job_checkpoint.save(TASK, phase, payload)
 
-    async def run(prose="A paragraph.", metadata=None, *, recovery=True, scope=None):
+    async def run(prose="A paragraph.", metadata=None, *, more=(), recovery=True, scope=None):
         if not recovered:
-            save(prose, metadata or {})
+            save(prose, metadata or {}, more)
             await worker.recover_pending_jobs()
             item = isolated_worker._queue.popleft()
             assert item.callback_args["job"].recovery
@@ -198,6 +201,25 @@ async def test_a_restart_after_the_plan_delivers_the_document(
         for entry in operation_journal.list_task_entries(TASK)
     }
     assert {journal[call] for call in converted} <= {"unresolved"}
+
+
+@pytest.mark.asyncio
+async def test_a_restarted_job_keeps_the_warning_of_a_misread_block(
+    restarted, respx_mock, canonical_prepare,
+):
+    respx_mock.post(url__regex=rf"{BASE}/.*").mock(return_value=httpx.Response(503))
+    code = build_element("c", "code", text="import os\nimport sys\nimport json", reading_order=3)
+
+    outcome, status, _kept = await restarted(
+        metadata={"mathml": MATHML, "verbalization": "x"}, more=[code]
+    )
+
+    assert outcome == "done", status
+    document = json.loads(state_manager.obter(TASK)["resultado"])
+    warnings = reading_warnings(document)
+    assert len(warnings) == 1
+    # The e-mail is written from the same document, so it says the same.
+    assert warnings[0] in document["technical_warnings"]
 
 
 @pytest.mark.asyncio

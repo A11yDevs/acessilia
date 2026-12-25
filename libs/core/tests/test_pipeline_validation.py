@@ -12,6 +12,7 @@ from locale_support import use_server_locale
 
 import acessilia_core.i18n as i8n
 from acessilia_core.pipeline.validators import (
+    audit_canonical_document,
     validate_canonical_document,
     validate_export_profile,
     validate_output_text,
@@ -346,8 +347,8 @@ def test_validate_canonical_document_allows_short_multiline_code_block():
     assert not any("blk-code-short" in error for error in errors)
 
 
-def test_validate_canonical_document_flags_flattened_multiline_code_without_indent():
-    """A flattened multi-line code block with no indented interior lines must be flagged as inconsistent indentation."""
+def test_the_audit_warns_of_flattened_multiline_code_without_indent():
+    """A flattened multi-line code block with no indented interior lines is reported and does not block (#1283)."""
     document = _sample_document()
     document["sections"][0]["blocks"].append(
         {
@@ -357,6 +358,7 @@ def test_validate_canonical_document_flags_flattened_multiline_code_without_inde
         }
     )
 
-    errors = validate_canonical_document(document)
+    report = audit_canonical_document(document)
 
-    assert any("blk-code-flat" in error for error in errors)
+    assert report["BLOCKER"] == []
+    assert any("blk-code-flat" in warning for warning in report["WARNING"])

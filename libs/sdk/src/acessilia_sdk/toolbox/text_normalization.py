@@ -24,13 +24,14 @@ PROVIDER_VERSION = "1.0.0"
 DOCSTRUCT_VERSION = "0.5.8"
 #: Accepted (provider version, Docstruct version) pairs. The set is closed: a pair
 #: enters after its ``norm_fix`` is shown to give the same result as the others.
-#: These three ship the same ``docstruct/text/norm_fix.py``, byte for byte. They are
-#: the original pair, the one in use and the next one. Docstruct 0.6.0 has the same
+#: These four ship the same ``docstruct/text/norm_fix.py``, byte for byte. They are
+#: the original pair, the two published since and the next one. Docstruct 0.6.0 has the same
 #: file; its pairs stay out by support policy, not because the result would differ.
 SUPPORTED_RUNTIMES = (
     (PROVIDER_VERSION, DOCSTRUCT_VERSION),
     ("1.1.1", "0.6.3"),
     ("1.1.1", "0.6.4"),
+    ("1.1.1", "0.6.5"),
 )
 MAX_TARGETS = TextNormalizationRequest._rule["properties"]["targets"]["maxItems"]
 # Published adapter limit; it covers the complete serialized request, not text length.
