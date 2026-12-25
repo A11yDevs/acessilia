@@ -3,7 +3,7 @@
 Estado em 25/12/2026, 03:00 UTC. Escrito pela thread de arquitetura para quem retomar em outra conta. Confira o estado real no GitHub antes de agir: os PRs andam depois deste texto.
 
 ## O que acompanha este roteiro
-- Os resumos das outras threads, nesta pasta. No assunto de cada um, eles valem mais que este texto.
+- Os resumos das outras frentes: `piloto.md` (piloto de fórmulas), `desenvolver-aeps.md` (montagem do documento e migração restante) e `exportacao.md` (TXT, HTML, DOCX e PDF/UA). No assunto de cada um, eles valem mais que este texto.
 - O trabalho pronto que ainda não tem PR: tarefa 20 e issue 1280 (`piloto-anexos/`) e Docstruct 0.6.5 (`docstruct-0.6.5-issues-1282-1283.patch`).
 - O roteiro da corrida final, `piloto-anexos/tarefa-21-corrida-final-g10.md`.
 
@@ -44,17 +44,17 @@ As que mais afetam o que falta:
 | --- | --- | --- |
 | 1 | PR 1285: job do piloto recuperado até a entrega | Aprovada pela arquitetura em `62a46dd`, se o CI ficar verde. Falta a revisão de Marcelo. Implantar sem job do piloto em andamento e com `TOOLBOX_VERIFY_AUTHORITY=true` |
 | 2 | Tarefa 20: banco restaurado | Patch aprovado; abrir depois da 1285 |
-| 3 | PR 1279: montagem do documento pela Toolbox | `dbc2a7b0`, já com a 1284, aprovada pela arquitetura se o CI ficar verde. Falta Marcelo mesclar |
+| 3 | PR 1279: montagem do documento pela Toolbox | `dbc2a7b0`, já com a 1284, aprovada pela arquitetura, com CI verde. Falta Marcelo mesclar |
 | 4 | Issues 1282 e 1283: Docstruct 0.6.5 | Desenho aprovado; abrir depois da 1279 |
 | 5 | Issue 1280: registro da recusa de identidade | Patch pronto; obrigatória antes da G10 |
-| 6 | 12A-3: DOCX e PDF/UA pela Toolbox, parte do Core | PR ainda não aberto; independe dos itens 1 a 5 |
+| 6 | PR 1287: DOCX e PDF/UA pela Toolbox (12A-3) | `743aa2ab` aprovada pela arquitetura se o CI ficar verde. Falta a revisão de Marcelo. A 1279 usa o mesmo número de versão (0.3.76): quem entrar depois renumera |
 | 7 | Issue 1263: container-tests | Condições em `piloto-anexos/pr-container-tests-condicoes.md` |
 
 Marcelo quer a 1279 antes da troca de conta, e ela pode entrar primeiro. Se for mesclada antes da 1285 e da tarefa 20, repetir nelas os testes de retomada com um job do piloto, porque a 1279 acrescenta chamadas à entrega.
 
-**Implantação da 0.6.5:** mesclar no Core; publicar `docstruct-v0.6.5` (ok de Marcelo); pôr no ar o Core que aceita 0.6.4 e 0.6.5; só então a Toolbox. Retorno: Toolbox primeiro.
+**Implantação da 0.6.5:** mesclar no Core; publicar `docstruct-v0.6.5` (ok de Marcelo); pôr no ar o Core que aceita 0.6.4 e 0.6.5; só então a Toolbox. Retorno: Toolbox primeiro. Se a 1287 entrar antes, acrescente a 0.6.5 também em `SUPPORTED_RENDER_VERSIONS`; sem isso, o Core recusa DOCX e PDF/UA da Toolbox nova.
 
-**Condição da 12A-3:** o contêiner do Core precisa estar no ar com `TOOLBOX_PDF_UA_TIMEOUT_SECONDS=660` antes da mesclagem. Fórmula recusada e veraPDF já foram relatados como testados.
+**Condição da 1287:** `TOOLBOX_PDF_UA_TIMEOUT_SECONDS=660` antes de o Core novo entrar no ar. Na homologação já está assim; na produção, trocar ao atualizar.
 
 ## Estado dos critérios da 0.3.0
 Nenhum está declarado cumprido. O quadro resume o que falta em cada um.
@@ -62,7 +62,7 @@ Nenhum está declarado cumprido. O quadro resume o que falta em cada um.
 | Critério | O que falta |
 | --- | --- |
 | G01 Governança | Confirmar o quadro de disposições, com a exceção do MinerU; decidir a ADR-0044; atualizar #1068, #1106, #1212 e #1214 |
-| G02 Migração | 1279, parte do Core da 12A-3, 12B-3 (texto simples e sobras) e 12E |
+| G02 Migração | 1279, 1287, 12B-3 (texto simples e sobras) e 12E |
 | G03 Fronteira do Docstruct | Rever a lista de exceções depois da migração; o que sobrar sai ou vira exceção registrada |
 | G04 SDK cliente | `acessilia_sdk.operations` já foi retirado do código; confirmar na versão publicada e reunir a evidência |
 | G05 Independência da Toolbox | Reunir a evidência |
