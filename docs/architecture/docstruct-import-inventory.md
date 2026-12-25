@@ -257,6 +257,22 @@ The list is a ceiling, not a permission: a new use fails the guard.
 | `visual_text.is_document_artifact` | `pipeline/enrichment/pictures` | decision | Reads the `media.inspect` answer: a document page, or not. |
 | `visual_text.is_scene_artifact` | `pipeline/enrichment/pictures` | decision | The same, for a photo. |
 
+### When each computation leaves
+
+The maintainer owns these exceptions, and [#1305](https://github.com/A11yDevs/acessilia/issues/1305)
+tracks them. A **computation** without a condition here fails the guard.
+
+| Function | Leaves when |
+|---|---|
+| `export.markers.wrap_object_markers` | The Toolbox's assembly or export takes the job's choice of markers. |
+| `fusion.repetition.collapse` | A Toolbox operation cuts the repetition of a salvaged answer, or the salvage is retired. The existing capability is deprecated: whether it returns is decided first. |
+| `fusion.verse.split_box_rows` | A Toolbox structure operation splits the element and returns the boxes. |
+| `text.equations.preserve_equation_number` | The extraction returns the number apart from the formula. |
+| `text.equations.split_equation_number` | The same, or the comparison with the text layer leaves. |
+| `text.implicit_products.implicit_product_variables` | `math.convert` and `math.verbalize` take the document's variables. |
+| `text.implicit_products.mark_implicit_products` | `math.convert` and `math.verbalize` mark the products themselves. |
+| `text.latex.latex_text_agreement` | A Toolbox operation scores a formula it did not recognize, or the vision reading of formulas is retired. |
+
 ## The SDK, for information
 
 The SDK imports two docstruct modules, one of them computational -- the "5" in
