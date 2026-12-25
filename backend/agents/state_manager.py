@@ -40,6 +40,7 @@ class StateManager:
             "progresso": 0.0,
             "etapa_atual": "",
             "erros": [],
+            "avisos": [],
             "resultado": None,
             "inicio": time.time(),
             "fim": None,
@@ -78,6 +79,7 @@ class StateManager:
         erro: str | None = None,
         resultado: str | None = None,
         email_delivery: str | None = None,
+        avisos: list[str] | None = None,
     ) -> None:
         task = self._tasks.get(task_id)
         if not task:
@@ -98,6 +100,8 @@ class StateManager:
             task["resultado"] = resultado
         if email_delivery is not None:
             task["email_delivery"] = email_delivery
+        if avisos is not None:
+            task["avisos"] = avisos
         if status in ("done", "error", "cancelled"):
             task["fim"] = time.time()
 

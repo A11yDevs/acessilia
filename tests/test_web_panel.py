@@ -296,6 +296,22 @@ def test_receipt_recovers_result_after_refresh(web_client, monkeypatch, delivery
         assert 'http-equiv="refresh"' not in page.text
 
 
+@pytest.mark.parametrize("warnings", [[], ["Check page 7 <of> the original."]])
+def test_receipt_lists_what_to_check_in_the_original(web_client, monkeypatch, warnings):
+    from frontend.web.messages import WEB_JOB_WARNINGS
+    web_client.post("/process", files={"document_file": ("doc.pdf", _fake_pdf_bytes(), "application/pdf")},
+        data={"email": "test@example.com"})
+
+    async def status(task_id, job_token=None):
+        return {"arquivo": "doc.pdf", "status": "done", "avisos": warnings, "erros": []}
+
+    monkeypatch.setattr(web_client.fake, "get_job_status", status)
+    page = web_client.get("/jobs/web12345").text
+
+    assert (t(WEB_JOB_WARNINGS) in page) == bool(warnings)
+    assert ("<li>Check page 7 &lt;of&gt; the original.</li>" in page) == bool(warnings)
+
+
 @pytest.mark.parametrize("delivery", ["sent", "failed"])
 def test_receipt_explains_the_failure_email(web_client, monkeypatch, delivery):
     """A failed job must not promise a result e-mail: the failure copy is different."""

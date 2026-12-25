@@ -103,8 +103,9 @@ Bastava um deles para o job inteiro falhar no TXT, depois de o plano o ter aceit
   Outro achado só vira aviso com a mesma evidência de que nenhum formato perde texto. A
   auditoria vê o que foi lido: ela não sabe dizer se a própria leitura deixou texto de fora.
 - O documento canônico diz em `technical_warnings` quais páginas conferir. O e-mail de
-  resultado diz o mesmo, a partir da mesma função (`reading_warnings`). Os arquivos
-  exportados e o status do job ainda não trazem esses avisos
+  resultado e o status do job (`avisos`, mostrado na página web e no bot do Telegram)
+  dizem o mesmo, a partir da mesma função (`reading_warnings`). Os arquivos exportados
+  ainda não trazem esses avisos
   ([#1294](https://github.com/A11yDevs/acessilia/issues/1294)).
 - A Toolbox aplica a mesma auditoria. O Core que aceita o Docstruct 0.6.5 (0.3.78)
   precisa estar no ar antes de a Toolbox passar para ele. Até a Toolbox mudar, ela
