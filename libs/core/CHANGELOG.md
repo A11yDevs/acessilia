@@ -2,6 +2,14 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.83 — a table's caption reaches DOCX and PDF/UA (#1302)
+
+- docstruct 0.6.6: the caption in `table_ast.caption` goes to the Pandoc caption's
+  blocks, which the DOCX and LaTeX writers print. It was only in the short caption, so
+  those two files lost it. TXT and HTML do not change.
+- The Core accepts the Toolbox with Docstruct 0.6.6 beside 0.6.5 and the earlier ones.
+  It must be running before the Toolbox moves to 0.6.6.
+
 ## 0.3.82 — Docstruct uses without a function leave the Core (AEP-0002, task 12E)
 
 - **Removed:** `formula_tools.wrap_latex` and its deprecated names, and

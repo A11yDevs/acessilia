@@ -8,6 +8,8 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 ## Não lançado
 
 - **Alterado** `read_normalization` também aceita `docstruct-text` 1.1.1 com o
+  Docstruct 0.6.6, cujo `norm_fix` é o mesmo do 0.6.5 (#1302).
+- **Alterado** `read_normalization` também aceita `docstruct-text` 1.1.1 com o
   Docstruct 0.6.5, cujo `norm_fix` é o mesmo do 0.6.4 (#1282).
 - **Removido** `acessilia_sdk.operations` (`formula`, `page_judge` e `fusion`,
   com `Step`, `FormulaCrop` e os demais tipos de resultado) e a execução por trás

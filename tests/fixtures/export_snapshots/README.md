@@ -50,6 +50,13 @@ separate E1.2b compatibility decision. Schema packaging/injection (E1.2a),
 public-type deprecation (E1.3), the walker/migration (E1.6/E1.7), format catalogue
 (E1.9), labels (E1.8) and verbosity changes (E1.11) are not implemented here.
 
+## Deliberate changes since the baseline
+
+- **Table caption (#1302, docstruct 0.6.6).** In `blocks/pandoc-docx.json` and
+  `blocks/pandoc-pdf-ua.json` the caption moved from Pandoc's short caption to the
+  caption's blocks. The 0.5.0 form never reached the DOCX or the PDF. The capture below
+  differs from the committed files in that place only.
+
 ## Run the parity gate
 
 From the repository root, in its locked development environment:
