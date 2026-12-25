@@ -4,8 +4,6 @@
     "files": {
       "libs/core/src/acessilia_core/pipeline/canonical_builder.py": [
         "MathEnricher",
-        "_enrich_math_blocks",
-        "build_canonical_document",
         "sanitize_canonical_document"
       ]
     }
@@ -112,14 +110,6 @@
       ]
     }
   },
-  "docstruct.profiles": {
-    "class": "policy",
-    "files": {
-      "backend/service.py": [
-        "verbosity_for_mode"
-      ]
-    }
-  },
   "docstruct.regions.classify": {
     "class": "algorithm",
     "files": {
@@ -136,13 +126,6 @@
       ],
       "libs/core/src/acessilia_core/pipeline/handlers/content.py": [
         "raw_rows_from_table_ast"
-      ],
-      "libs/core/src/acessilia_core/pipeline/table_ast.py": [
-        "*",
-        "MSG_TABLE_TEXT_CAPTION",
-        "MSG_TABLE_TEXT_FOOTER",
-        "MSG_TABLE_TEXT_ROW",
-        "linearize_table_for_text"
       ]
     }
   },
@@ -209,14 +192,6 @@
       ]
     }
   },
-  "docstruct.text.paragraphs": {
-    "class": "algorithm",
-    "files": {
-      "backend/service.py": [
-        "merge_broken_paragraphs"
-      ]
-    }
-  },
   "docstruct.validation": {
     "class": "validation",
     "files": {
@@ -224,7 +199,8 @@
         "validate_against_schema"
       ],
       "libs/core/src/acessilia_core/pipeline/validators.py": [
-        "*",
+        "MSG_INCONSISTENT_CODE_INDENT",
+        "MSG_TABLE_AST_WIDTH_INCONSISTENT",
         "audit_canonical_document",
         "validate_canonical_document",
         "validate_export_profile",

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from assembly_support import assembled_pages
+from canonical_document_support import build_canonical_document
 from canonical_export_support import ast_of
 from structure_arrange_support import build_processing_manifest
 
@@ -18,7 +19,6 @@ from acessilia_core.export.exporters.docx_exporter import export_docx
 from acessilia_core.export.exporters.txt_exporter import export_txt
 from acessilia_core.manifest.schema import validate_manifest
 from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
-from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from acessilia_core.pipeline.validators import validate_canonical_document
 from docstruct.tables.ast import rows_from_table_ast
 from tests.core_config_support import export_config, toolbox_config

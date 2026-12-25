@@ -1,4 +1,4 @@
-"""The compatibility modules share one deprecated-attribute shim."""
+"""The deprecated-attribute shim of ``formula_tools``."""
 
 from __future__ import annotations
 
@@ -10,13 +10,11 @@ import warnings
 import pytest
 
 from acessilia_core import formula_tools
-from acessilia_core.pipeline import table_ast, validators
 
 
-@pytest.mark.parametrize("module", [table_ast, validators, formula_tools])
-def test_unknown_attributes_are_attribute_errors(module) -> None:
+def test_unknown_attributes_are_attribute_errors() -> None:
     with pytest.raises(AttributeError, match="has no attribute 'missing'"):
-        getattr(module, "missing")
+        getattr(formula_tools, "missing")
 
 
 def test_formula_tools_replacements_cover_every_deprecated_name() -> None:
@@ -30,19 +28,11 @@ def test_a_mapping_missing_a_replacement_fails_clearly() -> None:
         _deprecated_attribute("example.module", "gone", {}, {"gone": object()})
 
 
-@pytest.mark.parametrize(
-    ("module", "name"),
-    [
-        (table_ast, "rows_from_table_ast"),
-        (validators, "MSG_DUPLICATE_ID"),
-        (formula_tools, "normalize_latex"),
-    ],
-)
-def test_deprecation_warning_points_to_the_caller(module, name) -> None:
+def test_deprecation_warning_points_to_the_caller() -> None:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         line = inspect.currentframe().f_lineno + 1
-        getattr(module, name)
+        getattr(formula_tools, "normalize_latex")
 
     assert len(caught) == 1
     assert caught[0].filename == __file__
@@ -51,12 +41,9 @@ def test_deprecation_warning_points_to_the_caller(module, name) -> None:
 
 #: Consumers of the shared shim under ``pipeline/``, plus the package itself.
 #: ``canonical_builder`` and ``handlers.formula`` are the two modules that
-#: import ``formula_tools`` back; ``table_ast`` and ``validators`` consume the
-#: shim. Importing any of them executes ``pipeline/__init__``.
+#: import ``formula_tools`` back. Importing any of them executes ``pipeline/__init__``.
 _PIPELINE_CONSUMERS = (
     "acessilia_core.pipeline",
-    "acessilia_core.pipeline.table_ast",
-    "acessilia_core.pipeline.validators",
     "acessilia_core.pipeline.canonical_builder",
     "acessilia_core.pipeline.handlers.formula",
 )
@@ -81,7 +68,7 @@ def _run_python(code: str) -> None:
 @pytest.mark.parametrize(
     "consumer",
     _PIPELINE_CONSUMERS,
-    ids=["pipeline", "table_ast", "validators", "canonical_builder", "handlers.formula"],
+    ids=["pipeline", "canonical_builder", "handlers.formula"],
 )
 @pytest.mark.parametrize(
     "formula_tools_first",

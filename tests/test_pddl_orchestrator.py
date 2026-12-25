@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from assembly_support import delivered_payload, element_block
+from canonical_document_support import build_canonical_document
 
 from acessilia_core.agents.output_schemas import DataOutput, VisionOutput
 from acessilia_core.manifest.models import (
@@ -18,7 +19,6 @@ from acessilia_core.manifest.models import (
     ProcessingManifest,
     SourceDocument,
 )
-from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from acessilia_core.pipeline.elements import _table_element_has_structured_content
 from acessilia_core.pipeline.enrichment import (
     pictures as picture_stage,

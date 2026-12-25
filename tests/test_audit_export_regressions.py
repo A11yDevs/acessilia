@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 from assembly_support import delivered_payload
+from canonical_document_support import build_canonical_document
 
 from acessilia_core.export.pandoc_exporter import export_accessible_document
 from acessilia_core.manifest.builder import _derive_processing_needs
-from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from docstruct.export.html import document_to_html
 from docstruct.validation import (
     MSG_IMAGE_MISSING_ALT,

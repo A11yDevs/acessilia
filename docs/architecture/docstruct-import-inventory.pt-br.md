@@ -29,9 +29,10 @@ plano de redução ao SDK).
   `document.fusion.candidate@1`, as tarefas 12A-2 e 12B da AEP-0002 levaram o TXT
   e o HTML para `document.export.canonical@1` e a montagem do documento para
   `document.canonical.prepare@1`, a tarefa 12A-4 retirou o Markdown de benchmark
-  de cada job e a tarefa 12A-3 levou a AST Pandoc do DOCX e do PDF/UA para
-  `document.export.docx@2` e `document.export.pdf_ua@2`, **30 arquivos** importam
-  **25 módulos** do Docstruct, e **24 arquivos** importam computação. As contagens
+  de cada job a tarefa 12A-3 levou a AST Pandoc do DOCX e do PDF/UA para
+  `document.export.docx@2` e `document.export.pdf_ua@2` e a tarefa 12B-3 levou o
+  documento de texto simples para `document.canonical.prepare@1`, **28 arquivos**
+  importam **23 módulos** do Docstruct, e **22 arquivos** importam computação. As contagens
   abaixo são as anteriores.
 - 43 arquivos importam 50 módulos do Docstruct.
 - **37 arquivos** importam computação (algoritmo ou operação), medidos depois
@@ -56,9 +57,9 @@ plano de redução ao SDK).
 |---|---|---|---|
 | contrato | 2 | Modelos, mensagens e schemas de interoperabilidade | Importável em qualquer lugar, até a ADR de contratos decidir onde ficam |
 | validação | 1 | Verificação de um documento contra um schema ou regras | Transitória, fixada: a validação de schema fica perto da camada de interoperabilidade; a auditoria do documento vira capacidade |
-| política | 1 | Regras de decisão que o Core usa para coordenar | Transitória, fixada: a parte estratégica vai para o Core (ADR-0029); os parâmetros dos algoritmos ficam com a Toolbox |
+| política | 0 | Regras de decisão que o Core usa para coordenar | Não resta nenhuma: a parte estratégica está no Core (ADR-0029); os parâmetros dos algoritmos ficam com a Toolbox |
 | operação | 4 | Composições: montagem canônica, renderização de exportação | Uma capacidade composta da Toolbox, por trás de uma ação planejada |
-| algoritmo | 17 | Algoritmos estruturais sobre o conteúdo do documento e os tipos internos a eles | Uma capacidade atômica da Toolbox, migrada com o método do plano ou o agente que a usa |
+| algoritmo | 16 | Algoritmos estruturais sobre o conteúdo do documento e os tipos internos a eles | Uma capacidade atômica da Toolbox, migrada com o método do plano ou o agente que a usa |
 
 Toda classe, exceto contrato, é fixada: cada importador e cada nome que ele
 importa ficam listados, e a lista só diminui.
@@ -95,8 +96,9 @@ contrato no próprio teste, então ampliá-lo é uma mudança revisada no teste.
     (por exemplo `document.audit.*`).
 
   O módulo inteiro não recebe uma allowlist permanente.
-- **Política.** Regras de decisão, **transitórias** e fixadas:
-  - `profiles.verbosity_for_mode`, o exemplo da ADR-0028;
+- **Política.** Regras de decisão. Nenhuma é importada agora:
+  - `profiles.verbosity_for_mode`, o exemplo da ADR-0028, é o
+    `acessilia_core.verbosity` do próprio Core desde a tarefa 12B-3 da AEP-0002;
   - `policy.FusionPolicy`, que deixou de ser importada quando toda fusão passou
     para a Toolbox (#804) e mistura política de workflow com os
     parâmetros dos algoritmos (veja [Política estratégica e configuração operacional](#política-estratégica-e-configuração-operacional)).
@@ -174,12 +176,11 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | Agentes operacionais (`agents/*`) | fusion, vision, prompt tools, output schemas | Fusão, ordem de leitura, guarda contra repetição. Saem com os agentes classificados como operacionais (#735, linha dos agentes) |
 | Handlers dos métodos do plano (`pipeline/handlers/*`) | text, content, formula, structure, order, rescue, unicode repair, inspection, fusion, judge | Uma capacidade por método, a migração por método da ADR-0028 |
 | Enriquecimento (`pipeline/enrichment/*`) | common, formulas, inline math, pictures, tables | Recorte de imagem, fórmulas e matemática inline, contexto de figuras, recuperação de tabelas. São também os estágios semânticos que a ADR-0029 planeja |
-| Documento entregue | `pipeline/canonical_builder`, `pipeline/delivery`, `pipeline/elements`, `pipeline/formula_conversions`, `pipeline/obligations` | A montagem do documento de uma execução é uma chamada a `document.canonical.prepare@1` desde a tarefa 12B da AEP-0002. Restam: o documento construído de texto puro, para scripts, o texto reunido das páginas e as variáveis do documento durante o plano |
+| Documento entregue | `pipeline/canonical_builder`, `pipeline/delivery`, `pipeline/elements`, `pipeline/formula_conversions`, `pipeline/obligations` | A montagem do documento de uma execução é uma chamada a `document.canonical.prepare@1` desde a tarefa 12B da AEP-0002. A do documento construído de texto simples, para scripts, também, desde a tarefa 12B-3. Restam: o texto reunido das páginas e as variáveis do documento durante o plano |
 | Exportação acessível (`export/*`) | exporters, exportador Pandoc, markers, catalog | O filtro de auditoria e os marcadores, aplicados antes da exportação. TXT e HTML são chamadas a `document.export.canonical@1`; DOCX e PDF/UA, a `document.export.docx@2` e `document.export.pdf_ua@2` |
 | Construção do manifesto (`manifest/*`) | builder, detectores de layout e texto | Campos de fórmula e marcas de página sem estrutura durante a construção do manifesto; o roteamento de páginas, as identidades, a ordem de leitura, os slides e as lacunas de título são uma chamada `document.structure.arrange@1` desde a #804; as detecções de layout (ordem XY-cut, junção da cauda, versos, números de linha marginais) e o reparo de títulos são chamadas a `document.structure.repair@1` desde a #1119 |
 | Coordenação e fronteira | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Recorte de regiões e o limiar do juiz; a fusão é `document.fusion.candidate@1` e o roteamento de páginas faz parte de `document.structure.arrange@1` |
-| Shims de compatibilidade | `pipeline/table_ast`, `formula_tools`, `pipeline/validators` | Reexportações mantidas para imports antigos (`import docstruct.x`); saem quando seus chamadores saírem |
-| Serviço (`backend/service.py`) | `backend/service` | `merge_broken_paragraphs` (algoritmo) e `verbosity_for_mode` (política) |
+| Shims de compatibilidade | `formula_tools`, `pipeline/validators` | O `formula_tools` mantém reexportações para imports antigos; o `pipeline/validators` traduz os achados de `docstruct.validation` |
 
 ## Módulos
 | Módulo | Classe | Nomes que o Core importa | Quem importa |
@@ -187,8 +188,7 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.export.formats` | contrato | `FormatSpec` | `export/catalog` |
 | `docstruct.manifest` | contrato | `MSG_CHAR_RANGE_REVERSED`, `MSG_DUPLICATE_ELEMENT_IDS`, `MSG_DUPLICATE_PAGE_NUMBERS`, `MSG_ELEMENT_UNKNOWN_PAGE`, `MSG_PAGE_DUPLICATE_ELEMENT_IDS`, `MSG_PAGE_UNKNOWN_ELEMENTS`, `MSG_PARENT_CYCLE`, `MSG_PARENT_REF_MISMATCH`, `MSG_PROVENANCE_UNKNOWN_PAGE`, `MSG_SELF_PARENT`, `MSG_UNKNOWN_PARENT`, `StructuredDocument`, `document_invariant_findings`, `structured_document_from_payload`, `structured_document_to_payload` | `manifest/document_adapter`, `manifest/models` |
 | `docstruct.validation` | validação | módulo, `audit_canonical_document`, `validate_against_schema` | `export/pandoc_exporter`, `pipeline/validators` |
-| `docstruct.profiles` | política | `verbosity_for_mode` | `backend/service` |
-| `docstruct.canonical` | operação | `MathEnricher`, `_enrich_math_blocks`, `build_canonical_document`, `sanitize_canonical_document` | `pipeline/canonical_builder` (`ToolboxMathEnricher` ativa `MathEnricher.handles_wire_preparation = True` para que o envio `@2` não aplique `bare_latex` nem `named_operators` localmente, #1128) |
+| `docstruct.canonical` | operação | `MathEnricher`, `sanitize_canonical_document` | `pipeline/canonical_builder` (`ToolboxMathEnricher` ativa `MathEnricher.handles_wire_preparation = True` para que o envio `@2` não aplique `bare_latex` nem `named_operators` localmente, #1128) |
 | `docstruct.export.filters` | operação | `strip_internal_audit_blocks` | `export/pandoc_exporter` |
 | `docstruct.export.markers` | operação | `wrap_object_markers` | `export/markers` |
 | `docstruct.export.page_text` | operação | `pages_text` | `pipeline/payload` |
@@ -200,14 +200,13 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.geometry.boxes` | algoritmo | `PageBox`, `best_effort_clip` | `pipeline/enrichment/common`, `pipeline/toolbox` (`pipeline/enrichment/inline_math` deixou de importar `holds_point` quando a marcação de matemática inline passou para `document.math.mark_inline@1`, #1132; `pipeline/handlers/unicode_repair` deixou de importar `downward_edges` quando a busca de hospedeiro da sobreposição de negação migrou para `document.text.repair_unicode@1`, #1118) |
 | `docstruct.placeholders` | algoritmo | `UNSTRUCTURED_PAGE_FLAG`, `UNSTRUCTURED_PAGE_LABEL`, `has_meaningful_text`, `is_mostly_visual`, `is_placeholder_visual`, `is_unstructured_page_placeholder` | `manifest/builder`, `pipeline/enrichment/pictures`, `pipeline/handlers/content` |
 | `docstruct.regions.classify` | algoritmo | `region_prompt_key` | `agents/vision_agent` |
-| `docstruct.tables.ast` | algoritmo | módulo, `TABLE_SECTIONS`, `analyze_table_complexity`, `linearize_table_for_text`, `raw_rows_from_table_ast`, `table_ast_column_count`, `table_ast_from_rows` | `manifest/detectors/text`, `pipeline/handlers/content`, `pipeline/table_ast` (`pipeline/enrichment/inline_math` deixou de importar `TABLE_SECTIONS` quando a marcação de matemática inline passou para `document.math.mark_inline@1`, #1132; `pipeline/enrichment/tables` deixou de importar `raw_rows_from_table_ast`, `table_ast_column_count` e `table_ast_from_rows` quando o enriquecimento de tabelas passou para `document.table.normalize@1`, #1135; `pipeline/handlers/unicode_repair` deixou de importar `TABLE_SECTIONS` quando o reparo de células de tabela migrou para `document.text.repair_unicode@1`, #1118; `pipeline/handlers/fusion` deixou de importar `analyze_table_complexity` quando o `table_select` passou para `document.fusion.compare@1`, #1130; `pipeline/handlers/content` deixou de importar `linearize_table_for_text` quando a validação do pandoc passou para `document.table.normalize@1`, #1135) |
+| `docstruct.tables.ast` | algoritmo | `raw_rows_from_table_ast` | `manifest/detectors/text`, `pipeline/handlers/content` (o `pipeline/table_ast` saiu com a tarefa 12B-3 da AEP-0002; `pipeline/enrichment/inline_math` deixou de importar `TABLE_SECTIONS` quando a marcação de matemática inline passou para `document.math.mark_inline@1`, #1132; `pipeline/enrichment/tables` deixou de importar `raw_rows_from_table_ast`, `table_ast_column_count` e `table_ast_from_rows` quando o enriquecimento de tabelas passou para `document.table.normalize@1`, #1135; `pipeline/handlers/unicode_repair` deixou de importar `TABLE_SECTIONS` quando o reparo de células de tabela migrou para `document.text.repair_unicode@1`, #1118; `pipeline/handlers/fusion` deixou de importar `analyze_table_complexity` quando o `table_select` passou para `document.fusion.compare@1`, #1130; `pipeline/handlers/content` deixou de importar `linearize_table_for_text` quando a validação do pandoc passou para `document.table.normalize@1`, #1135) |
 | `docstruct.tables.structured` | algoritmo | `table_ast_has_structured_content` | `pipeline/elements` (`agents/output_schemas` deixou de importar `table_ast_from_structured_rows` com `DataOutput.table_ast()` quando a normalização da leitura passou para `document.table.normalize@1`, #1135) |
 | `docstruct.text.equations` | algoritmo | `preserve_equation_number`, `split_equation_number` | `manifest/builder`, `pipeline/enrichment/formulas` (`pipeline/enrichment/formulas` mantém os dois: `math.recognize@2` separa o número da equação no caminho de reconhecimento e o informa no documento de reconhecimento, enquanto `preserve_equation_number` mantém um rótulo da fonte que vence o reconhecido e a comparação da própria queda de visão ainda separa a leitura antes de concordar com a camada de texto, #1131) |
 | `docstruct.text.implicit_products` | algoritmo | `implicit_product_variables`, `mark_implicit_products` | `pipeline/formula_conversions` |
 | `docstruct.text.latex` | algoritmo | módulo, `bare_latex`, `has_latex_markup`, `latex_text_agreement` | `formula_tools`, `manifest/builder`, `pipeline/canonical_builder` (mantém `bare_latex` apenas para paridade de exibição / `no-conversion` enquanto `math.convert@2`/`math.verbalize@2` fazem o preparo de fio, #1128), `pipeline/enrichment/formulas`, `pipeline/handlers/inspection`, `pipeline/obligations` (`manifest/detectors/text` deixou de importar `normalize_latex` quando `normalize-formula-detected` foi removido, #1111; `pipeline/formula_conversions` deixou de importar `bare_latex` quando `math.convert@2`/`math.verbalize@2` absorveram o preparo de fio, #1112; `pipeline/handlers/unicode_repair` deixou de importar `has_latex_markup` quando a verificação de hospedeiro da sobreposição de negação migrou para `document.text.repair_unicode@1`, #1118; `agents/fusion_agent` era o último chamador de `normalize_latex` e foi aposentado, #1137; `pipeline/enrichment/formulas` deixou de usar `latex_text_agreement` no reconhecimento quando `math.recognize@2` passou a pontuar cada candidato contra a dica da camada de texto, e o mantém para a comparação da própria queda de visão, #1131) |
 | `docstruct.text.negation_overlay` | algoritmo | `is_detached_overlay` | `pipeline/enrichment/inline_math` (descoberta de alvos: as barras destacadas enviadas ao `document.math.mark_inline@1` como candidatas a sobreposição, #1132); `pipeline/handlers/unicode_repair` deixou de importar `compose_in_grid`/`compose_in_text`/`is_detached_overlay` quando a resolução da sobreposição de negação migrou para `document.text.repair_unicode@1`, #1118 |
 | `docstruct.text.math_spans` | algoritmo | `block_prose`, `inline_math_sources` | `pipeline/formula_conversions` |
-| `docstruct.text.paragraphs` | algoritmo | `merge_broken_paragraphs` | `backend/service` |
 | `docstruct.visual_text` | algoritmo | `bound_surrounding_items`, `is_document_artifact`, `is_scene_artifact` | `agents/prompt_tools`, `pipeline/enrichment/pictures` (`pipeline/enrichment/pictures` deixou de importar `TextOwnership`, `analyze_visual_text_ownership`, `collect_picture_context` e `deduplicate_picture_description` quando a posse, o contexto da imagem e a deduplicação passaram para `document.visual.context@1`, #1135) |
 
 ## O SDK, para informação
@@ -250,19 +249,12 @@ Os testes em `tests/test_architecture_layers.py` leem o fixture:
 - **Alinhado com esta página.** As linhas de módulos da tabela acima, nos
   dois idiomas, precisam ser os módulos do fixture.
 
-### Exceções transitórias: `*`
+### Acesso dinâmico: `*`
 
-Dois shims de compatibilidade leem seu módulo do Docstruct dinamicamente, com
-`getattr(module, name)` sobre uma tupla de nomes depreciados, então suas
-fixações têm `*` e não restringem quais atributos eles leem:
-
-- `pipeline/table_ast` (`docstruct.tables.ast`, `_DEPRECATED_NAMES`);
-- `pipeline/validators` (`docstruct.validation`).
-
-São transitórias: cada uma sai quando seus nomes depreciados não tiverem mais
-chamadores, ou quando as chamadas por trás dela virarem capacidades da
-Toolbox. Um `*` novo é uma fixação nova, então a guarda o recusa como
-qualquer outra.
+Um módulo que lê seu módulo do Docstruct dinamicamente, com `getattr(module,
+name)`, é fixado como `*`, que não restringe os atributos lidos. Nenhum módulo
+faz isso desde a tarefa 12B-3 da AEP-0002, e a guarda recusa um `*` novo como
+qualquer outra fixação nova.
 
 ### Entre commits
 
@@ -337,5 +329,5 @@ A classificação em si foi decidida na revisão do #760. Restam:
 - **Vocabulário e o manifesto.** Quais tipos e vocabulário dos módulos
   mistos e de `docstruct.manifest` vão para o pacote de contratos que a ADR
   de contratos avalia.
-- **Shims.** Os três shims de compatibilidade saem com o último chamador, ou
+- **Shims.** Os dois shims de compatibilidade saem com o último chamador, ou
   antes?

@@ -42,6 +42,7 @@ from acessilia_core.pipeline.payload import (
 )
 from acessilia_core.ports import RunOutcome
 from acessilia_core.telemetry import Span, file_bytes
+from acessilia_core.verbosity import verbosity_for_mode
 from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
     automatic_recovery,
@@ -62,8 +63,6 @@ from backend.services.operation_registry import (
     operation_registry,
 )
 from backend.services.run_ports import service_run_ports
-from docstruct.profiles import verbosity_for_mode
-from docstruct.text.paragraphs import merge_broken_paragraphs
 
 
 def _normalized_engine() -> str:
@@ -564,14 +563,13 @@ async def process(
             file_path=file_path, recovery=recovery,
         )
         canonical_document = delivery.document
-        processed_result = {**delivery.payload, "text": merge_broken_paragraphs(delivery.payload["text"])}
         if run_outcome.result_origin == "unknown":
             run_outcome.result_origin = (
                 "resumed" if resumed and run_outcome.reused_phases else "produced"
             )
 
         await _store_processed_result(
-            processed_result, file_path, cache_variant, task_id=task_id, commitment_scope=commitment_scope
+            delivery.payload, file_path, cache_variant, task_id=task_id, commitment_scope=commitment_scope
         )
         _salvar_json_canonico(canonical_document, file_path.name)
 

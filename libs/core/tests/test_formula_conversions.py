@@ -12,10 +12,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from assembly_support import assembled_pages, delivered_payload
+from canonical_document_support import build_canonical_document
 from pddl_support import READ, build_element, build_manifest
 
 from acessilia_core.manifest.models import ProcessingManifest
-from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from acessilia_core.pipeline.formula_conversions import (
     carries_inline_math,
     document_variables,

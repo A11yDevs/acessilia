@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 from assembly_support import element_blocks
+from canonical_document_support import build_canonical_document, enrich_math_blocks
 
 from acessilia_core.formula_tools import label_spoken_formula
 from acessilia_core.pipeline.handlers import formula as formula_handlers
@@ -99,8 +100,8 @@ def test_enrichment_skips_non_math_without_changing_document(monkeypatch):
     sections = [{"blocks": [{"type": "paragraph", "text": "Texto"}],
                  "children": [{"blocks": [{"type": "code", "text": "x=1"}]}]}]
     before = deepcopy(sections)
-    canonical_builder._enrich_math_blocks(sections, toolbox=toolbox_config())
-    canonical_builder._enrich_math_blocks([], toolbox=toolbox_config())
+    enrich_math_blocks(sections, toolbox=toolbox_config())
+    enrich_math_blocks([], toolbox=toolbox_config())
     assert sections == before
 
 
@@ -116,14 +117,13 @@ def test_enrichment_reaches_nested_math_and_preserves_alt_text(monkeypatch):
     monkeypatch.setattr(canonical_builder, "latex_to_mathml", convert)
     block = {"type": "math", "text": "$x=1$", "alt_text": "Descrição existente"}
     sections = [{"blocks": [], "children": [{"blocks": [block]}]}]
-    canonical_builder._enrich_math_blocks(sections, toolbox=toolbox_config())
+    enrich_math_blocks(sections, toolbox=toolbox_config())
     assert calls == ["$x=1$"]
     assert block == {"type": "math", "text": "x=1", "alt_text": "Descrição existente"}
 
 
 def test_canonical_document_enriches_math_blocks(toolbox_math):
-    from acessilia_core.pipeline.canonical_builder import build_canonical_document
-
+    
     document = build_canonical_document(
         "# Física\n\nConsidere:\n\n$E=mc^2$\n", title="Física",
         toolbox=toolbox_config(),
@@ -149,8 +149,7 @@ def test_canonical_document_strips_equation_environment_wrapper(toolbox_math):
     """#1121/#1128: canonical_builder.normalize (bare_latex) strips a
     \\begin{equation} wrapper for display block['text'], while forwarding the
     raw wrapper to math.*@2 so Toolbox strips outer delimiters once."""
-    from acessilia_core.pipeline.canonical_builder import build_canonical_document
-
+    
     document = build_canonical_document(
         {"pages": [{"blocks": [
             {"type": "math", "text": r"\begin{equation}E=mc^2\end{equation}"},
@@ -171,7 +170,7 @@ def test_rejected_formula_keeps_latex_and_is_counted(monkeypatch, toolbox_math):
     from acessilia_core.pipeline import canonical_builder
 
     monkeypatch.setattr(canonical_builder, "toolbox_convert_latex", lambda latex, **_kw: "")
-    document = canonical_builder.build_canonical_document("$x=1$\n\n$y=2$", toolbox=toolbox_config())
+    document = build_canonical_document("$x=1$\n\n$y=2$", toolbox=toolbox_config())
     block = document["sections"][0]["blocks"][0]
     assert block["text"] == "x=1"
     assert "mathml" not in block.get("metadata", {})
@@ -192,7 +191,7 @@ def test_unavailable_capabilities_are_reported_once(monkeypatch):
     monkeypatch.setattr(canonical_builder, "toolbox_convert_latex", convert)
     monkeypatch.setattr(canonical_builder, "toolbox_verbalize_latex", verbalize)
 
-    document = canonical_builder.build_canonical_document("$x=1$\n\n$y=2$\n\n$z=3$", toolbox=toolbox_config())
+    document = build_canonical_document("$x=1$\n\n$y=2$\n\n$z=3$", toolbox=toolbox_config())
 
     math_blocks = [
         b for section in document["sections"] for b in section.get("blocks", [])
@@ -228,7 +227,6 @@ def test_an_answer_outside_the_contract_turns_the_capability_off_for_the_documen
     Declared in #470 phase 3 (PR 3): on develop, ``mathml: null`` left only that
     formula without MathML and the next one was converted.
     """
-    from acessilia_core.pipeline import canonical_builder
 
     convert = _broken_then_good(respx_mock, "convert", "mathml", FAKE_MATHML)
     verbalize = _broken_then_good(respx_mock, "verbalize", "verbalized", "x igual a 1")
@@ -236,7 +234,7 @@ def test_an_answer_outside_the_contract_turns_the_capability_off_for_the_documen
         200, json={"status": "succeeded", "document": {"verbalized": "x igual a 1"}}
     ))
 
-    document = canonical_builder.build_canonical_document("$x=1$\n\n$y=2$", toolbox=toolbox_config())
+    document = build_canonical_document("$x=1$\n\n$y=2$", toolbox=toolbox_config())
 
     blocks = [b for s in document["sections"] for b in s.get("blocks", []) if b.get("type") == "math"]
     assert convert.call_count == 1
@@ -538,8 +536,7 @@ def test_pddl_handlers_send_a_variable_product_as_a_product(toolbox_math, handle
 
 
 def test_canonical_build_marks_products_in_blocks_and_inline_spans(toolbox_math):
-    from acessilia_core.pipeline.canonical_builder import build_canonical_document
-
+    
     payload = {
         "pages": [
             {
@@ -710,7 +707,6 @@ def test_canonical_build_names_the_domain_operator():
     """#1128: canonical_builder delegates named-operator normalization and pt-BR
     speech preparation to math.convert@2 / math.verbalize@2 on both display
     blocks and inline spans without duplicate local preparation."""
-    from acessilia_core.pipeline.canonical_builder import build_canonical_document
     from tests.differential.fake_toolbox import BASE_URL, installed
     from tests.differential.math_v2_fake import MathV2FakeToolbox
 
@@ -769,7 +765,6 @@ def test_canonical_build_strips_nested_and_mixed_wrappers_once_under_math_v2(
     """#1128: canonical fallback sends raw LaTeX to math.*@2 so nested/mixed
     wrappers are stripped once, preserving block['text'] == MathML/speech parity
     and matching the PDDL handler path."""
-    from acessilia_core.pipeline.canonical_builder import build_canonical_document
     from tests.differential.fake_toolbox import BASE_URL, installed
     from tests.differential.math_v2_fake import MathV2FakeToolbox
 
@@ -824,7 +819,6 @@ def test_canonical_reenrichment_after_adr0036_invalidation_strips_once_under_mat
     from assembly_support import delivered_payload
 
     from acessilia_core.manifest.models import ManifestElement
-    from acessilia_core.pipeline.canonical_builder import build_canonical_document
     from acessilia_core.pipeline.formula_conversions import record_conversion
     from tests.differential.fake_toolbox import BASE_URL, installed
     from tests.differential.math_v2_fake import MathV2FakeToolbox
@@ -880,7 +874,6 @@ def test_canonical_reenrichment_after_adr0036_invalidation_strips_once_under_mat
 def test_canonical_preserve_equation_number_reenrichment_under_math_v2():
     """#1128: preserve_equation_number strips trailing tag, drops stale
     conversions, and re-enriches cleanly on the @2 wire."""
-    from acessilia_core.pipeline.canonical_builder import build_canonical_document
     from tests.differential.fake_toolbox import BASE_URL, installed
     from tests.differential.math_v2_fake import MathV2FakeToolbox
 
@@ -920,7 +913,6 @@ def test_canonical_preserve_equation_number_reenrichment_under_math_v2():
 
 def test_canonical_inline_math_strips_nested_and_mixed_wrappers_once_under_math_v2():
     """#1128: _enrich_inline_math applies the same single-strip wire contract."""
-    from acessilia_core.pipeline.canonical_builder import build_canonical_document
     from tests.differential.fake_toolbox import BASE_URL, installed
     from tests.differential.math_v2_fake import MathV2FakeToolbox
 
@@ -967,7 +959,6 @@ def test_canonical_inline_math_strips_nested_and_mixed_wrappers_once_under_math_
 def test_canonical_build_skips_math_v2_rpc_and_warnings_for_empty_after_strip():
     """#1128: delimiter-only / whitespace-only display and inline formulas
     normalize to '' and skip @2 RPCs without emitting rejected warnings."""
-    from acessilia_core.pipeline.canonical_builder import build_canonical_document
     from tests.differential.fake_toolbox import BASE_URL, installed
     from tests.differential.math_v2_fake import MathV2FakeToolbox
 
@@ -1083,7 +1074,6 @@ def test_a_late_inline_mark_invalidates_the_planned_formula_conversion(
         PageDescriptor,
         Provenance,
     )
-    from acessilia_core.pipeline import canonical_builder
     from acessilia_core.ports import RunPorts
 
     manifest = _manifest_with_formulas('h(12+h)')
@@ -1147,7 +1137,7 @@ def test_a_late_inline_mark_invalidates_the_planned_formula_conversion(
     )
     assert 'mathml' not in formula.metadata
     assert 'verbalization' not in formula.metadata
-    canonical_builder.build_canonical_document(
+    build_canonical_document(
         payload, title='t', toolbox=toolbox_config()
     )
 

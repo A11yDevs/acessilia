@@ -12,7 +12,7 @@ from acessilia_core.logger import logger
 
 
 def export_txt(
-    text: str | dict[str, Any],
+    document: dict[str, Any],
     output_path: Path,
     title: str | None = None,
     *,
@@ -20,12 +20,12 @@ def export_txt(
     check_cancelled: Callable[[], None] | None = None,
     on_receipt: Callable[[str], None] | None = None,
 ) -> Path:
-    """Export a canonical document (or raw markdown/text) to plain text.
+    """Export a canonical document to plain text.
 
     Args:
-        text (str | dict): Raw markdown/text or a canonical document mapping to export.
+        document (dict): The canonical document to export.
         output_path (Path): Destination file path for the rendered .txt output.
-        title (str | None): Document title override; when None the localized default title is used.
+        title (str | None): Not used: the document has its own title.
         toolbox (ToolboxConfig): The run's Toolbox configuration, which renders it.
         check_cancelled (Callable[[], None] | None): Cancellation probe checked before the call and before the file is put in place.
         on_receipt (Callable[[str], None] | None): Receives the artifact id of the export's receipt.
@@ -34,7 +34,7 @@ def export_txt(
         Path: The output_path where the .txt file was written.
     """
     result = export_accessible_document(
-        text,
+        document,
         output_path,
         format_name="txt",
         title=title,

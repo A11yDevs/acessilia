@@ -391,11 +391,11 @@ class TestStructureClientE2E:
         from zipfile import ZipFile
 
         from assembly_support import assembled_pages
+        from canonical_document_support import build_canonical_document
         from structure_arrange_support import build_processing_manifest
 
         from acessilia_core.export.canonical_export import outbound_document
         from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
-        from acessilia_core.pipeline.canonical_builder import build_canonical_document
         from acessilia_sdk.toolbox.clients import ToolboxDocxClient
         from docstruct.export.html import document_to_html
         from docstruct.export.txt import document_to_txt_lines

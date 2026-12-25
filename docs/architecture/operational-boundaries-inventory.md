@@ -78,15 +78,14 @@ docstruct, of which 15 were adapters that call docstruct. After #470 and #612
 `_letterhead_groups`, `_recover_empty_lettered_list_items` and
 `_implicit_product_variables` in favor of direct docstruct imports; #623/#631
 added the `apply_page_routes` and `fuse_extraction_payloads` adapters in
-`pipeline/fusion.py`), 14 module-level functions share a name between
-`libs/core/src` and `libs/docstruct/src`. 12 are adapters that call docstruct,
+`pipeline/fusion.py`), and after AEP-0002
+task 12B-3, 12 module-level functions share a name between
+`libs/core/src` and `libs/docstruct/src`. 9 are adapters that call docstruct,
 so nothing is duplicated there:
-- `pipeline/canonical_builder.py` (`_enrich_math_blocks`,
-  `build_canonical_document`, `sanitize_canonical_document`),
+- `pipeline/canonical_builder.py` (`sanitize_canonical_document`) and
   `pipeline/validators.py` (`audit_canonical_document`,
   `validate_canonical_document`, `validate_export_profile`,
-  `validate_output_text`) and `pipeline/table_ast.py`
-  (`linearize_table_for_text`);
+  `validate_output_text`);
 - `pipeline/fusion.py`: none left. `fuse_extraction_payloads` went when every
   fusion moved to `document.fusion.candidate@1`, and `apply_page_routes` when
   the routing moved to `document.structure.arrange@1` (#804);

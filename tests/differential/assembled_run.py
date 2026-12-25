@@ -24,10 +24,10 @@ async def _run(source: Path, mode: str, checkpoints: Any = None) -> tuple[dict[s
     from acessilia_core.pipeline.delivery import deliver_run
     from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
     from acessilia_core.ports import RunPorts
+    from acessilia_core.verbosity import verbosity_for_mode
     from backend.config.core_config import core_config_from_settings
     from backend.config.settings import Settings
     from backend.services.model_calls import get_model_calls
-    from docstruct.profiles import verbosity_for_mode
 
     settings = Settings()
     config = core_config_from_settings(settings)

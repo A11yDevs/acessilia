@@ -2,6 +2,22 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.81 — o Core não monta mais nenhum documento (AEP-0002, tarefa 12B-3)
+
+- Novo: `pipeline.delivery.deliver_text` e `pipeline.assembly.assemble_text` dão o
+  documento de texto simples ou Markdown. Quem o monta é a Toolbox
+  (`document.canonical.prepare@1`, `representation: text`), que junta as linhas de um
+  parágrafo quebrado.
+- Novo: `acessilia_core.verbosity.verbosity_for_mode`, decisão do próprio Core (ADR-0028).
+- **Incompatível:** `export_accessible_document`, `export_txt`, `export_docx` e
+  `export_pdf_ua` recebem só um documento canônico; para texto, chame `deliver_text`
+  antes. O `title` delas, que só o texto usava, não tem mais efeito.
+- **Removidos:** `pipeline.canonical_builder.build_canonical_document`, o módulo
+  `pipeline.table_ast` e os nomes depreciados de `pipeline.validators`; importe-os de
+  `docstruct.validation`.
+- A segunda resposta de uma montagem é recusada quando o título ou o texto de um bloco
+  difere da primeira; no texto simples e nas páginas do cache, só as fórmulas eram comparadas.
+
 ## 0.3.80 — um job retomado repete as exportações com a mesma operação (#1288)
 
 - O `id` do documento, sorteado a cada entrega, não vai mais no pedido de exportação:

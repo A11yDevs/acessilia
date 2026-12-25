@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -167,9 +167,49 @@ def assemble_pages(
     check_cancelled: Callable[[], None] | None = None,
 ) -> AssembledDocument:
     """The document of pages assembled before, as the processing cache keeps them."""
-    call = _Calls(options, options.language, toolbox, check_cancelled)
     projection = project_pages(pages, text)
     projection.log()
+    return _assemble_ready(
+        projection, pages, options, toolbox=toolbox, converter=converter, check_cancelled=check_cancelled
+    )
+
+
+def assemble_text(
+    text: str,
+    options: DocumentOptions,
+    *,
+    toolbox: ToolboxConfig,
+    converter: FormulaConverter,
+    check_cancelled: Callable[[], None] | None = None,
+) -> AssembledDocument:
+    """The document of plain text, or Markdown, that no extraction gave a structure.
+
+    The Toolbox joins the lines of a broken paragraph and reads the headings,
+    lists and formulas. The document has no pages.
+
+    Raises:
+        ValueError: When ``text`` is blank.
+        acessilia_sdk.toolbox.errors.ToolboxError: When the Toolbox cannot assemble the document or its answer is refused.
+    """
+    if not text.strip():
+        raise ValueError("a document needs some text")
+    projection = Projection({"representation": "text", "text": text})
+    return _assemble_ready(
+        projection, [], options, toolbox=toolbox, converter=converter, check_cancelled=check_cancelled
+    )
+
+
+def _assemble_ready(
+    projection: Projection,
+    pages: list[dict[str, Any]],
+    options: DocumentOptions,
+    *,
+    toolbox: ToolboxConfig,
+    converter: FormulaConverter,
+    check_cancelled: Callable[[], None] | None,
+) -> AssembledDocument:
+    """The document of a structure whose pages, if any, need no assembly."""
+    call = _Calls(options, options.language, toolbox, check_cancelled)
     first = call(projection)
     conversions = _converted(first["math"]["expressions"], set(), converter)
     last = first
@@ -329,6 +369,14 @@ def _check_metadata(result: dict[str, Any]) -> None:
             )
 
 
+def _block_readings(sections: Iterable[dict[str, Any]]) -> Iterator[tuple[str, str, str | None]]:
+    """Each block's id, type and text, but for a formula's text."""
+    for section in sections:
+        for block in section.get("blocks", ()):
+            yield block["id"], block["type"], None if block["type"] == "math" else block.get("text")
+        yield from _block_readings(section.get("children", ()))
+
+
 def _check_same_reading(
     first: dict[str, Any], last: dict[str, Any], *, same_elements: bool
 ) -> None:
@@ -341,6 +389,10 @@ def _check_same_reading(
                 {key: value for key, value in item.items() if key != "missing"}
                 for item in result["math"]["expressions"]
             ],
+            "title": result["document"]["title"],
+            # Read apart from the pages, which only an extraction's answer brings.
+            # A formula's text is compared by its expression, above.
+            "blocks": list(_block_readings(result["document"]["sections"])),
             "pages": result["pages"] if same_elements else None,
             "omitted": result["omitted"],
             "merged_lists": result["merged_lists"],
@@ -422,4 +474,5 @@ __all__ = [
     "FormulaConverter",
     "assemble_manifest",
     "assemble_pages",
+    "assemble_text",
 ]

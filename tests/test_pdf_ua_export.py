@@ -12,6 +12,7 @@ import ast
 from pathlib import Path
 
 import pytest
+from canonical_document_support import plain_document
 
 from acessilia_core.export import canonical_export as module, pandoc_exporter
 from acessilia_core.i18n import reset_request_locale, set_request_locale
@@ -43,12 +44,11 @@ def test_the_default_wait_covers_every_render_of_one_request(monkeypatch):
 # ── Exporter: Toolbox only ──────────────────────────────────────────────
 
 
-def _export_pdf_ua(tmp_path: Path, document="# Relatório\n\nParágrafo.\n", *, check_cancelled=None, **config) -> Path:
+def _export_pdf_ua(tmp_path: Path, document: dict | None = None, *, check_cancelled=None, **config) -> Path:
     return pandoc_exporter.export_accessible_document(
-        document,
+        document or plain_document("# Relatório\n\nParágrafo.\n"),
         tmp_path / "doc.pdf_ua.pdf",
         format_name="pdf_ua",
-        title="Relatório",
         export=export_config(**config),
         toolbox=toolbox_config(),
         check_cancelled=check_cancelled,
@@ -56,7 +56,7 @@ def _export_pdf_ua(tmp_path: Path, document="# Relatório\n\nParágrafo.\n", *, 
 
 
 def test_exporter_sends_the_document_in_its_language(canonical_export, tmp_path):
-    document = pandoc_exporter._ensure_document("# Report\n\nParagraph.\n", title="Report", toolbox=toolbox_config())
+    document = plain_document("# Report\n\nParagraph.\n")
     document["language"] = "en-US"
 
     output = _export_pdf_ua(tmp_path, document)
@@ -135,7 +135,7 @@ def test_the_format_needs_the_run_export_config(canonical_export, tmp_path):
     """No fallback to the settings: PDF/UA without an ``ExportConfig`` is a programming error."""
     with pytest.raises(TypeError, match="ExportConfig"):
         pandoc_exporter.export_accessible_document(
-            "# Report\n", tmp_path / "doc.pdf_ua.pdf", format_name="pdf_ua",
+            plain_document("# Report\n"), tmp_path / "doc.pdf_ua.pdf", format_name="pdf_ua",
             toolbox=toolbox_config(),
         )
     assert canonical_export.requests == []
@@ -145,7 +145,7 @@ def test_the_format_needs_the_run_toolbox_config(tmp_path):
     """No fallback to the settings: a Toolbox format without a ``ToolboxConfig`` is a programming error."""
     with pytest.raises(TypeError, match="ToolboxConfig"):
         pandoc_exporter.export_accessible_document(
-            "# Report\n", tmp_path / "doc.pdf_ua.pdf", format_name="pdf_ua", export=export_config(),
+            plain_document("# Report\n"), tmp_path / "doc.pdf_ua.pdf", format_name="pdf_ua", export=export_config(),
         )
 
 

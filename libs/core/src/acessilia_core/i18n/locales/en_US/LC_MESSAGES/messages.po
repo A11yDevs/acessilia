@@ -1206,9 +1206,6 @@ msgstr ""
 "table_ast.{section_name} with inconsistent width in {block_id} (row "
 "{row_index})"
 
-msgid "Accessible document"
-msgstr "Accessible document"
-
 msgid "DOCX export is disabled (TOOLBOX_DOCX_ENABLED=false)"
 msgstr "DOCX export is disabled (TOOLBOX_DOCX_ENABLED=false)"
 

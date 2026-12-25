@@ -78,7 +78,7 @@ def test_strict_gate_compatibility_matrix(case, format_name, tmp_path, canonical
 
 @pytest.mark.parametrize('case', MATRIX['cases'], ids=lambda case: case['id'])
 def test_matrix_schema_classification_uses_normalized_document(case):
-    normalized = pandoc_exporter._ensure_document(_document(case), title='Document', toolbox=None)
+    normalized = pandoc_exporter.sanitize_canonical_document(_document(case))
     validator = Draft202012Validator(accessible_document_schema())
     assert validator.is_valid(normalized) is case['normalized_schema_valid']
 
@@ -98,10 +98,3 @@ def test_schema_diagnostic_is_localized_without_document_values(locale, tmp_path
         assert secret not in ''.join(traceback.format_exception(error.value))
     finally:
         reset_request_locale(token)
-
-
-def test_raw_markdown_is_built_and_validated_before_export(tmp_path):
-    output = tmp_path / 'result.txt'
-    pandoc_exporter.export_accessible_document('# Title\n\nBody.', output,
-        format_name='txt', toolbox=toolbox_config())
-    assert output.read_text(encoding='utf-8') == 'Title\nBody.'

@@ -12,10 +12,10 @@ from typing import Any
 from acessilia_core.pipeline.assembly import DocumentOptions
 from acessilia_core.pipeline.delivery import deliver_run
 from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
+from acessilia_core.verbosity import verbosity_for_mode
 from backend.config.core_config import core_config_from_settings
 from backend.services.model_calls import get_model_calls
 from backend.services.run_ports import service_run_ports
-from docstruct.profiles import verbosity_for_mode
 
 
 def _count_blocks(document: dict[str, Any]) -> int:

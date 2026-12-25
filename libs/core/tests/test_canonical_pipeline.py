@@ -10,12 +10,12 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from canonical_document_support import build_canonical_document, plain_document
 from core_config_support import toolbox_config
 from locale_support import use_server_locale
 
 import acessilia_core.i18n as i8n
 from acessilia_core.export.pandoc_exporter import export_accessible_document
-from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from acessilia_core.pipeline.validators import (
     validate_canonical_document,
     validate_output_text,
@@ -263,14 +263,14 @@ def test_export_accessible_document_txt_and_html():
         html_path = Path(tmpdir) / "saida.html"
 
         txt_result = export_accessible_document(
-            "# Titulo\n\nParagrafo simples.",
+            plain_document("# Titulo\n\nParagrafo simples."),
             txt_path,
             format_name="txt",
             title="Titulo",
             toolbox=toolbox_config(),
         )
         html_result = export_accessible_document(
-            "# Titulo\n\nParagrafo simples.",
+            plain_document("# Titulo\n\nParagrafo simples."),
             html_path,
             format_name="html",
             title="Titulo",

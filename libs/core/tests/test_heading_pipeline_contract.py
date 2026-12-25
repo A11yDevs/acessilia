@@ -2,6 +2,7 @@
 
 import pytest
 from assembly_support import delivered_payload
+from canonical_document_support import build_canonical_document
 from core_config_support import toolbox_config
 from pddl_support import (
     build_element as _element,
@@ -11,7 +12,6 @@ from pddl_support import (
 from structure_repair_support import structure_toolbox
 
 from acessilia_core.manifest.builder import _derive_processing_needs
-from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from docstruct.export.html import document_to_html
 from docstruct.validation import (
     MSG_HEADING_LEVELS_SKIPPED,

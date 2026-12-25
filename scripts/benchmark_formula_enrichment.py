@@ -19,7 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.export.pandoc_exporter import export_accessible_document
-from acessilia_core.pipeline.canonical_builder import build_canonical_document
+from acessilia_core.pipeline.assembly import DocumentOptions
+from acessilia_core.pipeline.delivery import deliver_text
 from acessilia_core.pipeline.validators import validate_canonical_document
 from backend.config.core_config import core_config_from_settings
 
@@ -65,9 +66,10 @@ def main() -> None:
 
     problems: list[str] = []
     toolbox = core_config_from_settings().toolbox
+    options = DocumentOptions(title="Doc", language="pt-BR", verbosity="detailed", source_name="")
     for name, text, expect_math in CASES:
         start = time.time()
-        doc = build_canonical_document(f"# Doc\n\n{text}\n", title="Doc", toolbox=toolbox)
+        doc = deliver_text(f"# Doc\n\n{text}\n", options, toolbox=toolbox)
         errors = validate_canonical_document(doc)
         blocks = [
             b
