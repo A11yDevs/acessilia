@@ -130,6 +130,28 @@ def test_a_prepared_call_whose_command_was_lost_is_not_prepared_again(toolbox):
     assert suspended.value.reason == "recognition_not_prepared" and toolbox.submissions == []
 
 
+def test_a_recovery_without_a_proven_window_writes_no_command(toolbox):
+    def ended(_connection):
+        raise RuntimeError("the lineage's window ended")
+
+    with restarted() as recovering, pytest.raises(ToolboxRecoveryRequired) as suspended:
+        grant_recovery(PilotRecovery(ended))
+        recovering.prepare([command()])
+    assert suspended.value.reason == "recovery_window_unproven"
+    assert not list(settings.data_dir.glob("jobs/**/call-input-*"))
+
+
+def test_a_store_that_fails_during_the_reservation_proves_no_window(toolbox, monkeypatch):
+    def unavailable(*_args, **_kwargs):
+        raise journal.OperationJournalUnavailableError("locked")
+
+    monkeypatch.setattr(journal, "reserve", unavailable)
+    with restarted() as recovering, pytest.raises(ToolboxRecoveryRequired) as suspended:
+        grant_recovery(PilotRecovery(lambda _connection: None))
+        recovering.prepare([command()])
+    assert suspended.value.reason == "recovery_window_unproven" and toolbox.submissions == []
+
+
 def test_every_formula_is_recognized_once_under_its_journaled_identity(toolbox):
     requests = prepare(port())
     assert toolbox.submissions == [] and [row(item).state for item in requests] == ["reserved"] * 2

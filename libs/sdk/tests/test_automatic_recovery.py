@@ -6,8 +6,9 @@ import httpx
 import pytest
 import respx
 
+from acessilia_sdk.toolbox import recovery
 from acessilia_sdk.toolbox.clients import ToolboxStructureClient
-from acessilia_sdk.toolbox.operation import operation_context
+from acessilia_sdk.toolbox.operation import OperationContext, operation_context
 from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
     automatic_recovery,
@@ -121,7 +122,7 @@ class Permission:
 
 @pytest.mark.asyncio
 async def test_a_permission_covers_the_whole_recovery_and_ends_with_it():
-    """It is granted inside the job, and the exports run after it, in other contexts."""
+    """It is granted inside the job, whose later work runs in other contexts."""
     permission = Permission("document.export.docx")
 
     async def job():
@@ -164,3 +165,33 @@ async def test_the_client_and_the_transport_ask_the_same_permission(allowed):
             await client.close()
     assert execute.called is (allowed != "pdf.render")
     assert {asked[0] for asked in permission.asked} == {"document.structure.extract"}
+
+
+@pytest.mark.asyncio
+async def test_a_dedicated_route_asks_for_the_version_it_calls():
+    client = ToolboxStructureClient(base_url=BASE, provider="docling")
+    permission = Permission("nothing")
+    try:
+        with automatic_recovery(), pytest.raises(ToolboxRecoveryRequired):
+            grant_recovery(permission)
+            await client._request_on("POST", "/v1/x", capability_id="pdf.render", version=3)
+    finally:
+        await client.close()
+    assert permission.asked == [("pdf.render", 3, None)]
+
+
+@pytest.mark.asyncio
+async def test_a_status_that_never_answers_ends_with_the_wait(monkeypatch):
+    """The client's own timeout may be much longer than what is left of the wait."""
+    monkeypatch.setattr(recovery, "_LAST_READ_SECONDS", 0.01)
+    operation = OperationContext(
+        task_id="task", operation_id="op", authority_id="store", verify_authority=True)
+
+    async def never(_request):
+        await asyncio.Event().wait()
+
+    async with httpx.AsyncClient(base_url=BASE, timeout=600) as http:
+        with respx.mock(assert_all_called=False) as router, pytest.raises(ToolboxRecoveryRequired) as suspended:
+            router.get(BASE + "/v1/operations/op").mock(side_effect=never)
+            await asyncio.wait_for(recovery._wait_until_terminal(http, operation, 0.02), 5)
+    assert suspended.value.reason == "operation_wait_timeout"

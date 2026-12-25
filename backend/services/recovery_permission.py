@@ -69,6 +69,14 @@ class PilotRecovery:
         except Exception as exc:  # an unreadable or incompatible store proves nothing
             raise ToolboxRecoveryRequired(WINDOW_UNPROVEN) from exc
 
+    def check(self) -> None:
+        """:meth:`confirm`, in a read of its own: nothing is reserved or sent yet."""
+        try:
+            with journal.read_transaction() as connection:
+                self.confirm(connection)
+        except journal.OperationJournalError as exc:
+            raise ToolboxRecoveryRequired(WINDOW_UNPROVEN) from exc
+
     def opened(self, entry: journal.JournalEntry) -> None:
         """Note whether this run may send the identity it holds: nobody has yet."""
         never_sent = entry.state == "reserved" and entry.submitted_at is None
@@ -86,11 +94,7 @@ class PilotRecovery:
             with self._lock:
                 if operation.operation_id not in self._opened:
                     return False
-        try:
-            with journal.read_transaction() as connection:
-                self.confirm(connection)
-        except journal.OperationJournalError as exc:
-            raise ToolboxRecoveryRequired(WINDOW_UNPROVEN) from exc
+        self.check()
         return True
 
 
@@ -100,4 +104,13 @@ def pilot_recovery() -> PilotRecovery | None:
     return permission if isinstance(permission, PilotRecovery) else None
 
 
-__all__ = ["WINDOW_UNPROVEN", "PilotRecovery", "pilot_recovery"]
+def unreserved_reason(
+    error: journal.OperationJournalError, permission: PilotRecovery | None
+) -> str:
+    """Why a recovery got no reservation: a store that does not answer proves no window."""
+    if permission is not None and isinstance(error, journal.OperationJournalUnavailableError):
+        return WINDOW_UNPROVEN
+    return "journal_correlation_unavailable"
+
+
+__all__ = ["WINDOW_UNPROVEN", "PilotRecovery", "pilot_recovery", "unreserved_reason"]

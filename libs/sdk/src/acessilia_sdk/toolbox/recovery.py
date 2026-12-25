@@ -35,6 +35,8 @@ from acessilia_sdk.toolbox.operation import (
 
 #: How often a pending operation's status is read when the Toolbox does not say.
 _POLL_SECONDS = 1.0
+#: The least time a status read gets, even when the wait is about to end.
+_LAST_READ_SECONDS = 5.0
 
 
 class RecoveryPermission(Protocol):
@@ -52,7 +54,7 @@ class RecoveryPermission(Protocol):
 @dataclass
 class _Recovery:
     """One recovery. Copies of the context share it, so a permission granted
-    inside the job also covers the work after it (the exports)."""
+    inside the job also covers its later work, until the recovery ends."""
 
     permission: RecoveryPermission | None = None
 
@@ -173,14 +175,22 @@ async def recover_result(
 async def _wait_until_terminal(
     http: httpx.AsyncClient, operation: OperationContext, wait_seconds: float
 ) -> None:
-    """Read the operation's status until it ends; suspend when that is unknown."""
+    """Read the operation's status until it ends; suspend when that is unknown.
+
+    No read outlives the wait by more than ``_LAST_READ_SECONDS``, whatever the
+    client's own timeout.
+    """
     deadline = time.monotonic() + wait_seconds
     while True:
-        with operation_attempt():
-            response = await http.get(
-                f"/v1/operations/{quote(operation.operation_id, safe='')}",
-                headers=operation_headers(),
-            )
+        try:
+            async with asyncio.timeout(max(deadline - time.monotonic(), _LAST_READ_SECONDS)):
+                with operation_attempt():
+                    response = await http.get(
+                        f"/v1/operations/{quote(operation.operation_id, safe='')}",
+                        headers=operation_headers(),
+                    )
+        except TimeoutError as exc:
+            raise ToolboxRecoveryRequired("operation_wait_timeout", http_status=504) from exc
         check_operation_response_authority(response, operation, base_url=str(http.base_url))
         if response.status_code != 200:
             raise ToolboxRecoveryRequired("result_unavailable", http_status=response.status_code)

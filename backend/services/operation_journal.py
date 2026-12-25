@@ -454,8 +454,10 @@ def read_transaction() -> Iterator[sqlite3.Connection]:
         raise OperationJournalUnavailableError("operation journal store is not readable")
     with _connection(write=False) as conn:
         conn.execute("BEGIN")
-        yield conn
-        conn.execute("ROLLBACK")
+        try:
+            yield conn
+        finally:
+            _rollback_quietly(conn)
 
 
 def _readonly_select_columns(connection: sqlite3.Connection) -> str | None:

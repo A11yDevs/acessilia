@@ -43,24 +43,12 @@ from backend.services.operation_journal import (
     UNCERTAIN_STATES,
     JournalEntry,
     OperationJournalError,
-    OperationJournalUnavailableError,
 )
-from backend.services.recovery_permission import (
-    WINDOW_UNPROVEN,
-    PilotRecovery,
-    pilot_recovery,
-)
+from backend.services.recovery_permission import pilot_recovery, unreserved_reason
 
 
 class RemoteOperationCancelled(Exception):
     """A new remote operation was refused because its job is being cancelled."""
-
-
-def _unreserved(error: OperationJournalError, permission: PilotRecovery | None) -> str:
-    """Why a recovery got no reservation: a store that does not answer proves no window."""
-    if permission is not None and isinstance(error, OperationJournalUnavailableError):
-        return WINDOW_UNPROVEN
-    return "journal_correlation_unavailable"
 
 
 class OperationSlotActiveError(OperationJournalError):
@@ -157,7 +145,7 @@ class OperationRegistry:
             return operation
         except OperationJournalError as exc:
             if recovering:
-                raise ToolboxRecoveryRequired(_unreserved(exc, permission)) from exc
+                raise ToolboxRecoveryRequired(unreserved_reason(exc, permission)) from exc
             raise
         finally:
             with self._lock:

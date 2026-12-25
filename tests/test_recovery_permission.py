@@ -65,7 +65,7 @@ def source(tmp_path):
 @pytest.fixture
 def wire():
     """The Toolbox: its submissions, by operation id, and the states it will tell."""
-    seen = SimpleNamespace(submitted=[], states=["finished"], status=200, authority=AUTHORITY, reads=0)
+    seen = SimpleNamespace(submitted=[], states=["finished"], status=200, authority=AUTHORITY, body={}, reads=0)
     headers = {"X-Acessilia-Authority-Id": AUTHORITY}
 
     def execute(request):
@@ -92,7 +92,7 @@ def wire():
         state = seen.states.pop(0) if len(seen.states) > 1 else seen.states[0]
         return httpx.Response(seen.status, headers=told, json={
             "operation_id": operation, "authority_id": seen.authority, "state": state,
-            "terminal": state == "finished"})
+            "terminal": state == "finished", **seen.body})
 
     with respx.mock(assert_all_called=False) as router:
         router.post(host="permission.test").mock(side_effect=execute)
@@ -187,7 +187,8 @@ async def test_a_call_already_sent_is_only_read_until_it_ends(wire, state):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("change", "reason"), [
     ({"status": 404}, "result_unavailable"), ({"status": 410}, "result_unavailable"),
-    ({"authority": "store-2"}, "unconfirmed_result"), ({"states": ["running"]}, "operation_wait_timeout"),
+    ({"authority": "store-2"}, "unconfirmed_result"), ({"body": {"authority_id": "store-2"}}, "unconfirmed_result"),
+    ({"body": {"authority_id": None}}, "unconfirmed_result"), ({"states": ["running"]}, "operation_wait_timeout"),
 ])
 async def test_a_sent_call_without_a_readable_result_suspends(wire, change, reason):
     store = lineage()

@@ -90,7 +90,7 @@ from acessilia_sdk.toolbox.recovery import (
 from backend.services import job_checkpoint, operation_journal as journal
 from backend.services.durable_submission import NOTHING_SENT, submit_with_journal
 from backend.services.operation_registry import JobOperations
-from backend.services.recovery_permission import pilot_recovery
+from backend.services.recovery_permission import pilot_recovery, unreserved_reason
 
 #: How often a status is read when the Toolbox does not say.
 DEFAULT_POLL_SECONDS = 1.0
@@ -184,6 +184,8 @@ class JobIdentifiedRecognitions:
             run_sync(self._submission_authority({request.provider for request in missing}))
             if missing else None
         )
+        if permission is not None:
+            permission.check()  # before anything is written; each reservation checks again
         for reason in unavailable:
             self._retain(str(call_target_slot(reason.call_id, reason.target_id)), reason)
         for request in missing:
@@ -199,7 +201,7 @@ class JobIdentifiedRecognitions:
                     absence_proof=None if permission is None else permission.confirm,
                 )
             except journal.OperationJournalError as exc:
-                raise ToolboxRecoveryRequired("journal_correlation_unavailable") from exc
+                raise ToolboxRecoveryRequired(unreserved_reason(exc, permission)) from exc
 
     async def confirm_supported(self) -> None:
         """Raise ``IdentifiedRecognitionUnsupported`` unless the Toolbox accepts
