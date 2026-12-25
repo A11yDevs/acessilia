@@ -2,6 +2,15 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.80 — a resumed job repeats its exports under the same operation (#1288)
+
+- The document's `id`, drawn at each delivery, no longer goes in the export request:
+  the Toolbox gets a fixed one, in the four formats. With the drawn one, a resumed
+  job asked for the same files under other operations, against ADR-0020, and the
+  Toolbox could render them again. The delivered files do not change.
+- The operations and the Toolbox cache entries of exports made by an earlier Core are
+  not reused.
+
 ## 0.3.78 — a misread table or code block no longer fails the job (#1282, #1283)
 
 - A table with rows of different widths, or a code block without indentation, is
@@ -41,8 +50,6 @@ LaTeX refuses also runs in the Toolbox, in a single request.
   removed. The three `LOG_PDF_UA_MATH_*` messages stay.
 - **Breaking** `export_docx` names its third parameter `title`, as `export_pdf_ua`
   does, not `filename`.
-- A resumed job repeats each export under the operation it already recorded. The
-  document's random `id` went in the request and gave the call another identity.
 - The Core refuses a file that another composition or Docstruct rendered:
   `SUPPORTED_RENDER_VERSIONS` lists the accepted ones.
 - A cancelled job also stops a DOCX or PDF/UA export before its file is

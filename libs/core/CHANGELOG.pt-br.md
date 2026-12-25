@@ -2,6 +2,15 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.80 — um job retomado repete as exportações com a mesma operação (#1288)
+
+- O `id` do documento, sorteado a cada entrega, não vai mais no pedido de exportação:
+  a Toolbox recebe um valor fixo, nos quatro formatos. Com o sorteado, um job retomado
+  pedia os mesmos arquivos com outras operações, contra a ADR-0020, e a Toolbox podia
+  renderizá-los de novo. Os arquivos entregues não mudam.
+- As operações e as entradas de cache da Toolbox de exportações feitas por um Core
+  anterior não são reaproveitadas.
+
 ## 0.3.78 — tabela ou código mal lido não derruba mais o job (#1282, #1283)
 
 - Uma tabela com linhas de larguras diferentes, ou um bloco de código sem recuo, é
@@ -42,8 +51,6 @@ recusa também roda na Toolbox, em uma única requisição.
   foram removidas. As três mensagens `LOG_PDF_UA_MATH_*` continuam.
 - **Incompatível** o terceiro parâmetro de `export_docx` se chama `title`, como em
   `export_pdf_ua`, e não `filename`.
-- Um job retomado repete cada exportação com a operação que já registrou. O `id`
-  aleatório do documento ia no pedido e dava outra identidade à chamada.
 - O Core recusa um arquivo renderizado por outra composição ou outro Docstruct:
   `SUPPORTED_RENDER_VERSIONS` lista as versões aceitas.
 - Um job cancelado também interrompe a exportação DOCX ou PDF/UA antes de o
