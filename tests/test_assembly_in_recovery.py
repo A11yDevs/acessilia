@@ -27,10 +27,11 @@ from acessilia_sdk.toolbox.errors import (
     ToolboxTimeout,
 )
 from acessilia_sdk.toolbox.operation import OPERATION_ID_HEADER
-from acessilia_sdk.toolbox.recovery import is_automatic_recovery
+from acessilia_sdk.toolbox.recovery import grant_recovery, is_automatic_recovery
 from backend.config.settings import settings
 from backend.services import job_checkpoint, operation_journal
 from backend.services.job_store import load_record
+from backend.services.recovery_permission import PilotRecovery
 from tests.core_config_support import core_config
 from tests.pddl_support import build_element, build_manifest, build_obligation
 from tests.test_job_resume import (
@@ -59,11 +60,19 @@ def restarted(isolated_worker, tmp_path, monkeypatch, model_calls, canonical_pre
     async def nothing(*_args, **_kwargs):
         return None
 
+    def ended(_connection):
+        raise RuntimeError("the lineage's window ended")
+
+    async def enroll(_task, scope, *_args, resumed, **_kwargs):
+        # The delivery must never ask this permission: its window is over.
+        if scope and resumed:
+            grant_recovery(PilotRecovery(ended))
+
     monkeypatch.setattr(settings, "job_resume_on_restart", True)
     monkeypatch.setattr(worker, "core_config_from_settings", lambda _settings: config)
     monkeypatch.setattr(service, "get_model_calls", lambda: model_calls)
     monkeypatch.setattr(service, "get_cached", nothing)
-    monkeypatch.setattr(service, "enroll_job", nothing)
+    monkeypatch.setattr(service, "enroll_job", enroll)
     monkeypatch.setattr(service.agente, "execute_dry_run", False)
     # The plan ends without a remote call, so only the delivery calls the Toolbox.
     monkeypatch.setitem(
@@ -230,6 +239,46 @@ async def test_an_assembly_that_cannot_be_settled_suspends_the_resumed_job(
     # The same formulas are the same operations, whichever attempt asks.
     assert len(set(converted)) == 2 and set(before) <= set(converted)
     assert len(converted) == {1: 2, 2: 4}[call]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stopped", ["first-assembly", "conversion", "second-assembly"])
+async def test_a_pilot_job_that_crashes_in_its_assembly_finishes_under_the_same_operations(
+    stopped, restarted, respx_mock, canonical_prepare, tmp_path, monkeypatch
+):
+    class Crash(BaseException):
+        """The process ended here, after the call left."""
+
+    crashing = [True]
+
+    def convert(request):
+        if crashing[0] and stopped == "conversion":
+            raise Crash
+        return _math_answer(request)
+
+    def assemble(_answer):
+        if crashing[0] and stopped != "conversion" and len(canonical_prepare.requests) == (
+            1 if stopped == "first-assembly" else 2
+        ):
+            raise Crash
+
+    route = respx_mock.post(url__regex=rf"{BASE}/.*").mock(side_effect=convert)
+    canonical_prepare.change = assemble
+    # A process that ends clears nothing: undo what the worker's ``finally`` does here.
+    with monkeypatch.context() as ended, pytest.raises(Crash):
+        ended.setattr(job_checkpoint, "clear", lambda _task_id: None)
+        await restarted(scope="scope-1")
+    (tmp_path / "doc.pdf").write_bytes(b"%PDF-assembly-recovery")
+    left = {entry.operation_id for entry in operation_journal.list_task_entries(TASK)}
+    crashing[0] = False
+
+    outcome, status, _kept = await restarted(scope="scope-1")
+
+    assert outcome == "done", status
+    entries = operation_journal.list_task_entries(TASK)
+    assert left and left <= {entry.operation_id for entry in entries}
+    # One identity for each formula conversion, however many times it was asked.
+    assert len({item for item in _called(route) if item[0].startswith("math.")}) == 2
 
 
 @pytest.mark.asyncio
