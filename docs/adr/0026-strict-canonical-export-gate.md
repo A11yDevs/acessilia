@@ -105,8 +105,9 @@ of them failed the whole job at the TXT, after the plan had accepted it.
   Another finding becomes a warning only with the same evidence that no format loses
   text. The audit sees what was read: it cannot tell that the reading itself missed text.
 - The canonical document names the pages to check in `technical_warnings`. The result
-  e-mail says the same, from the same function (`reading_warnings`). The exported files
-  and the job's status do not carry these warnings yet
+  e-mail and the job's status (`avisos`, shown by the web page and the Telegram bot)
+  say the same, from the same function (`reading_warnings`). The exported files do not
+  carry these warnings yet
   ([#1294](https://github.com/A11yDevs/acessilia/issues/1294)).
 - The Toolbox applies the same audit. The Core that accepts Docstruct 0.6.5 (0.3.78)
   must be running before the Toolbox moves to it. Until the Toolbox moves, it still
