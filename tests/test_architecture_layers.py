@@ -330,6 +330,17 @@ def test_every_docstruct_name_left_in_the_core_has_its_reason() -> None:
         assert sorted(rows) == sorted(pinned), document.name
 
 
+def test_every_computation_left_in_the_core_says_when_it_leaves() -> None:
+    """Accepted for 0.3.0, not for good (#1305)."""
+    for document in DOCSTRUCT_INVENTORY_DOCS:
+        text = document.read_text(encoding="utf-8")
+        computations = re.findall(
+            r"^\| `(?!docstruct\.)([\w.]+)` \| .+ \| (?:computation|computação) \| .+ \|$", text, re.M
+        )
+        conditions = re.findall(r"^\| `([\w.]+)` \| [^|]+ \|$", text, re.M)
+        assert computations and sorted(conditions) == sorted(computations), document.name
+
+
 #: Every module in acessilia_core.agents, classified (ADR-0029, #768) by role
 #: and lifecycle. All agency is in the core: an agent is strategic (global
 #: goals), managerial (a domain subplan, #774) or operational (a logically

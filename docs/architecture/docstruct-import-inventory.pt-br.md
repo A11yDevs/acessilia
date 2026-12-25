@@ -263,6 +263,22 @@ A lista é um teto, não uma permissão: um uso novo falha na guarda.
 | `visual_text.is_document_artifact` | `pipeline/enrichment/pictures` | decisão | Lê a resposta de `media.inspect`: página de documento ou não. |
 | `visual_text.is_scene_artifact` | `pipeline/enrichment/pictures` | decisão | O mesmo, para uma foto. |
 
+### Quando cada computação sai
+
+O mantenedor responde por estas exceções, e a [#1305](https://github.com/A11yDevs/acessilia/issues/1305)
+as acompanha. Uma **computação** sem condição aqui reprova na guarda.
+
+| Função | Sai quando |
+|---|---|
+| `export.markers.wrap_object_markers` | A montagem ou a exportação da Toolbox recebe a escolha de marcadores do job. |
+| `fusion.repetition.collapse` | Uma operação da Toolbox corta a repetição de uma resposta aproveitada, ou o aproveitamento acaba. A capacidade existente está depreciada: decide-se antes se ela volta. |
+| `fusion.verse.split_box_rows` | Uma operação de estrutura da Toolbox separa o elemento e devolve as caixas. |
+| `text.equations.preserve_equation_number` | A extração devolve o número separado da fórmula. |
+| `text.equations.split_equation_number` | O mesmo, ou quando sair a comparação com a camada de texto. |
+| `text.implicit_products.implicit_product_variables` | `math.convert` e `math.verbalize` recebem as variáveis do documento. |
+| `text.implicit_products.mark_implicit_products` | `math.convert` e `math.verbalize` marcam os produtos por conta própria. |
+| `text.latex.latex_text_agreement` | Uma operação da Toolbox pontua uma fórmula que ela não reconheceu, ou a leitura de fórmulas por visão acaba. |
+
 ## O SDK, para informação
 
 O SDK importa dois módulos do Docstruct, um deles computacional -- o "5" dos
