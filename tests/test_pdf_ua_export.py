@@ -195,6 +195,16 @@ def warnings(monkeypatch):
     reset_request_locale(token)
 
 
+@pytest.mark.parametrize(("budget", "warned"), [(-1, False), (8, False), (9, True)])
+def test_a_budget_above_the_limit_is_capped_with_a_warning(
+    canonical_export, tmp_path, warnings, budget, warned
+):
+    _export_pdf_ua(tmp_path, FORMULAS, toolbox_pdf_ua_math_bisect_budget=budget)
+    assert warnings == (
+        ["TOOLBOX_PDF_UA_MATH_BISECT_BUDGET is 9, above the Toolbox limit; using 8"] if warned else []
+    )
+
+
 @pytest.mark.parametrize(
     ("degraded", "stopped_by", "expected"),
     [

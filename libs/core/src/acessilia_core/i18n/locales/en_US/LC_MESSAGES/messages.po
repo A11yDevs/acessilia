@@ -1843,6 +1843,14 @@ msgstr ""
 "individually isolated): {error}"
 
 #, python-brace-format
+msgid ""
+"TOOLBOX_PDF_UA_MATH_BISECT_BUDGET is {configured}, above the Toolbox "
+"limit; using {limit}"
+msgstr ""
+"TOOLBOX_PDF_UA_MATH_BISECT_BUDGET is {configured}, above the Toolbox "
+"limit; using {limit}"
+
+#, python-brace-format
 msgid "TXT exported: {output_path}"
 msgstr "TXT exported: {output_path}"
 

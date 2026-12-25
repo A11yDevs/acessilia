@@ -26,6 +26,7 @@ from acessilia_core.export.messages import (
 )
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
+    LOG_PDF_UA_MATH_BUDGET_CAPPED,
     LOG_PDF_UA_MATH_DEGRADED,
     LOG_PDF_UA_MATH_ISOLATION_EXHAUSTED,
     LOG_PDF_UA_MATH_PARTIALLY_DEGRADED,
@@ -132,6 +133,12 @@ def _export_of(format_name: str, recovery_attempts: int) -> _Export:
         return _Export(ToolboxDocxClient, {}, True)
     if format_name == "pdf_ua":
         attempts = min(max(recovery_attempts, 0), MAX_RECOVERY_ATTEMPTS)
+        if recovery_attempts > attempts:
+            logger.warning(
+                t(LOG_PDF_UA_MATH_BUDGET_CAPPED).format(
+                    configured=recovery_attempts, limit=MAX_RECOVERY_ATTEMPTS
+                )
+            )
         return _Export(ToolboxPdfUaClient, {"max_attempts": attempts}, True)
     labels = (
         {name: t(message) for name, message in _HTML_LABELS.items()}
@@ -178,7 +185,7 @@ def export_canonical(
         output_path (Path): Destination file path.
         format_name (str): "txt", "html", "docx" or "pdf_ua"; the profile is the same.
         toolbox (ToolboxConfig): The run's Toolbox configuration.
-        recovery_attempts (int): For "pdf_ua", the renders the Toolbox may spend to show as text only the formulas LaTeX refuses; 0 authorizes none, and the capability's limit bounds it.
+        recovery_attempts (int): For "pdf_ua", the renders the Toolbox may spend to show as text only the formulas LaTeX refuses; 0 authorizes none, and a value above the capability's limit counts as the limit, with a warning.
         check_cancelled (Callable[[], None] | None): Checked before the call and before the file is put in place; raising aborts the export.
         on_receipt (Callable[[str], None] | None): Receives the ``artifact_id`` of the receipt, the digest of the export's evidence.
 
@@ -191,8 +198,10 @@ def export_canonical(
     content = outbound_document(document, format_name)
     export = _export_of(format_name, recovery_attempts)
     lang = content["language"]
-    # The content's own identity, so the Toolbox cache is shared by equal
-    # documents and the request itself carries no job or plan id.
+    # The content's own identity: the request carries no job or plan id. The
+    # content includes the document's ``id``, drawn each time the document is
+    # assembled, so only a repeat with this same document is the same request
+    # to the Toolbox; equal documents of two assemblies are not.
     revision = document_digest(content)
 
     async def call(destination: Path) -> dict[str, Any]:

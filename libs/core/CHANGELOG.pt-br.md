@@ -17,7 +17,8 @@ recusa também roda na Toolbox, em uma única requisição.
   instalação com 300 no `.env` precisa trocá-lo, e qualquer proxy no caminho
   precisa esperar o mesmo tempo.
 - **Incompatível** `TOOLBOX_PDF_UA_MATH_BISECT_BUDGET` conta no máximo 8; um valor
-  maior é tratado como 8.
+  maior é tratado como 8, e cada exportação PDF/UA avisa no log
+  (`LOG_PDF_UA_MATH_BUDGET_CAPPED`).
 - **Incompatível** `acessilia_core.export.pandoc_exporter` perde
   `toolbox_export_docx`, `toolbox_export_pdf_ua` e a busca das fórmulas
   recusadas. `export_canonical` renderiza os quatro formatos.

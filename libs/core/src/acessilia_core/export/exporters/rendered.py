@@ -24,7 +24,8 @@ class RenderedExporter(Protocol):
         toolbox: ToolboxConfig,
         check_cancelled: Callable[[], None] | None = None,
         on_receipt: Callable[[str], None] | None = None,
-    ) -> Path: ...
+    ) -> Path:
+        """Write the file to ``output_path`` and return that path."""
 
 
 def rendered_exporter(format_name: str, exported_message: str) -> RenderedExporter:

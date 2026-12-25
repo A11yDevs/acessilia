@@ -16,7 +16,8 @@ LaTeX refuses also runs in the Toolbox, in a single request.
   because one request now covers every render of the PDF. A deployment that sets
   300 in `.env` has to change it, and any proxy in between has to wait as long.
 - **Breaking** `TOOLBOX_PDF_UA_MATH_BISECT_BUDGET` counts at most 8; a larger
-  value is treated as 8.
+  value is treated as 8, and each PDF/UA export says so in the log
+  (`LOG_PDF_UA_MATH_BUDGET_CAPPED`).
 - **Breaking** `acessilia_core.export.pandoc_exporter` loses
   `toolbox_export_docx`, `toolbox_export_pdf_ua` and the search for refused
   formulas. `export_canonical` renders the four formats.

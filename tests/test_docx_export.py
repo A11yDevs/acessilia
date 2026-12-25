@@ -56,6 +56,15 @@ def test_exporter_sends_the_document_in_its_language(canonical_export, tmp_path)
     assert request["authorization"]["recovery"] == {"policy": "none"}
 
 
+def test_the_pdf_ua_formula_budget_does_not_reach_the_docx(tmp_path, monkeypatch):
+    asked = []
+    monkeypatch.setattr(
+        pandoc_exporter, "export_canonical", lambda *_a, **options: asked.append(options["recovery_attempts"])
+    )
+    _export_docx(tmp_path)
+    assert asked == [0]
+
+
 def test_the_request_leaves_out_the_pictures_and_the_run_metadata(canonical_export, tmp_path):
     document = pandoc_exporter._ensure_document("# Report\n\nParagraph.\n", title="Report", toolbox=toolbox_config())
     document["metadata"] = {"pages": ["a copy of every page"]}

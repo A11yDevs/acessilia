@@ -122,7 +122,8 @@ def export_accessible_document(
         )
         if not enabled:
             raise RuntimeError(t(disabled_msgid))
-        recovery_attempts = config.toolbox_pdf_ua_math_bisect_budget
+        if format_name == PDF_UA.spec.id:
+            recovery_attempts = config.toolbox_pdf_ua_math_bisect_budget
     elif format_name not in (HTML.spec.id, TXT.spec.id):
         raise ValueError(t(MSG_UNSUPPORTED_EXPORT_FORMAT).format(format_name=format_name))
     if profile != format_name:

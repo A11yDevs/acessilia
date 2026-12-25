@@ -204,6 +204,7 @@ from acessilia_core.i18n.log_messages import (
     LOG_PDF_UA_AUDIT_SKIPPED_DISABLED,
     LOG_PDF_UA_EXPORTED,
     LOG_PDF_UA_GENERATION_FAILED,
+    LOG_PDF_UA_MATH_BUDGET_CAPPED,
     LOG_PDF_UA_MATH_DEGRADED,
     LOG_PDF_UA_MATH_ISOLATION_EXHAUSTED,
     LOG_PDF_UA_MATH_PARTIALLY_DEGRADED,
@@ -991,6 +992,7 @@ MESSAGES: tuple[str, ...] = (
     LOG_PDF_UA_MATH_DEGRADED,
     LOG_PDF_UA_MATH_PARTIALLY_DEGRADED,
     LOG_PDF_UA_MATH_ISOLATION_EXHAUSTED,
+    LOG_PDF_UA_MATH_BUDGET_CAPPED,
     LOG_TXT_EXPORTED,
     LOG_DOCX_EXPORTED,
     LOG_DOCX_GENERATION_FAILED,
@@ -2165,6 +2167,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "O isolamento de matemática do PDF/UA parou depois de mais {attempts} renderização(ões); "
             "exportado com {degraded} de {total} fórmula(s) como texto literal "
             "(algumas não foram isoladas individualmente): {error}"
+        ),
+        # The configured isolation budget is above what the Toolbox accepts.
+        LOG_PDF_UA_MATH_BUDGET_CAPPED: (
+            "TOOLBOX_PDF_UA_MATH_BISECT_BUDGET é {configured}, acima do limite da Toolbox; usando {limit}"
         ),
         # Worker skips PDF/UA because the Toolbox capability is switched off.
         LOG_PDF_UA_SKIPPED_DISABLED: "PDF/UA ignorado: TOOLBOX_PDF_UA_ENABLED está desativado",

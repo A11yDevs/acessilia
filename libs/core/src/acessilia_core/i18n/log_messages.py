@@ -675,6 +675,11 @@ LOG_PDF_UA_MATH_ISOLATION_EXHAUSTED: str = (
     "PDF/UA math isolation stopped after {attempts} more render(s); exported with {degraded} of "
     "{total} formula(s) as literal text (some were not individually isolated): {error}"
 )
+#: Warning logged when the run's budget for isolating refused PDF/UA formulas is above what the
+#: Toolbox accepts; {configured} is the budget and {limit} the value used instead.
+LOG_PDF_UA_MATH_BUDGET_CAPPED: str = (
+    "TOOLBOX_PDF_UA_MATH_BISECT_BUDGET is {configured}, above the Toolbox limit; using {limit}"
+)
 #: Info logged when the worker skips PDF/UA because TOOLBOX_PDF_UA_ENABLED is false.
 LOG_PDF_UA_SKIPPED_DISABLED: str = "PDF/UA skipped: TOOLBOX_PDF_UA_ENABLED is false"
 #: Info logged when the PDF/UA audit is skipped because TOOLBOX_PDF_VALIDATE_ENABLED is false.
