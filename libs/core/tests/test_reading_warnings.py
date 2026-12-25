@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from assembly_support import delivered
 from canonical_export_support import VERSIONS as EXPORT_VERSIONS
@@ -9,11 +11,20 @@ from canonical_prepare_support import VERSIONS as ASSEMBLY_VERSIONS
 from core_config_support import export_config, toolbox_config
 from pddl_support import build_element, build_manifest
 
+from acessilia_core.export.canonical_export import (
+    SUPPORTED_EXPORT_VERSIONS,
+    SUPPORTED_RENDER_VERSIONS,
+)
 from acessilia_core.export.pandoc_exporter import export_accessible_document
 from acessilia_core.i18n import reset_request_locale, set_request_locale
 from acessilia_core.manifest.models import Provenance
+from acessilia_core.manifest.toolbox_fusion_candidate import (
+    SUPPORTED_DOCSTRUCT_VERSIONS,
+)
+from acessilia_core.pipeline.assembly import SUPPORTED_ASSEMBLY_VERSIONS
 from acessilia_core.pipeline.delivery import ExecutedRun
 from acessilia_core.pipeline.validators import reading_warnings
+from acessilia_sdk.toolbox.text_normalization import SUPPORTED_RUNTIMES
 
 
 @pytest.fixture(autouse=True)
@@ -67,6 +78,41 @@ def test_the_document_says_what_to_check_and_where():
             "Check page 22 of the original."
         ),
     ]
+
+
+def test_the_email_repeats_the_warnings_of_the_document():
+    # The worker calls ``reading_warnings`` on the delivered document.
+    document = json.loads(json.dumps(delivered(_misread()).document))
+
+    assert reading_warnings(document) == document["technical_warnings"]
+    # A document stored before 0.3.78 has no such warning, or no list at all.
+    del document["technical_warnings"]
+    assert len(reading_warnings(document)) == 2
+
+
+def test_a_page_with_two_misread_tables_is_named_once():
+    warnings = delivered(_run(_table("t1", 3, 1, 2, 3), _table("t2", 3, 2, 3, 2))).document[
+        "technical_warnings"
+    ]
+
+    assert len(warnings) == 1
+    assert warnings[0].startswith("2 tables") and warnings[0].endswith("Check page 3 of the original.")
+
+
+def test_every_contract_accepts_the_same_newest_docstruct():
+    accepted = {
+        "assembly": [row[-1] for row in SUPPORTED_ASSEMBLY_VERSIONS],
+        "export": [row[-1] for row in SUPPORTED_EXPORT_VERSIONS],
+        "render": [row[-1] for row in SUPPORTED_RENDER_VERSIONS],
+        "fusion": SUPPORTED_DOCSTRUCT_VERSIONS,
+        "text": [row[-1] for row in SUPPORTED_RUNTIMES],
+    }
+    newest = {
+        name: max(versions, key=lambda version: tuple(map(int, version.split("."))))
+        for name, versions in accepted.items()
+    }
+
+    assert len(set(newest.values())) == 1, newest
 
 
 def test_the_warning_is_in_the_language_of_the_job():

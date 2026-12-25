@@ -95,7 +95,8 @@ The rest of this document records the F1b slice; this section is kept current.
 - **Rollback of the Core** below #1247 strands every job that retains a 0.6.4
   candidate: the older reader refuses it, even if the Toolbox went back too. Roll
   the Toolbox back first, finish or cancel the pending dual-provider jobs, and only
-  then roll the Core back. The same holds below 0.3.78 for a 0.6.5 candidate. A job that the older reader refuses must be
+  then roll the Core back. The same holds below 0.3.78 for a 0.6.5 candidate.
+  Nothing checks this before the rollback yet ([#1295](https://github.com/A11yDevs/acessilia/issues/1295)). A job that the older reader refuses must be
   processed again from its source.
 
 ## Candidate, primary result and adoption

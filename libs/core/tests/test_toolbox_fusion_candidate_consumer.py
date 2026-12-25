@@ -256,14 +256,17 @@ def test_handler_adopts_the_verified_candidate_and_records_distinct_evidence(
     assert recorded["versions"]["docstruct"] == docstruct
 
 
+@pytest.mark.parametrize(
+    ("docstruct", "accepted"), [("0.6.4", ("0.6.3",)), ("0.6.5", ("0.6.3", "0.6.4"))]
+)
 def test_a_core_without_the_producer_version_refuses_the_retained_candidate(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, docstruct, accepted
 ):
-    """A Core rolled back below 0.6.4 support fails the job; it never fuses again."""
+    """A Core rolled back below the candidate's version fails the job; it never fuses again."""
     config = _config(tmp_path)
-    source, result = _run_extractor(tmp_path, config, _provider(docstruct="0.6.4"))
+    source, result = _run_extractor(tmp_path, config, _provider(docstruct=docstruct))
     manifest = _manifest(source, result, config)
-    monkeypatch.setattr(fc, "SUPPORTED_DOCSTRUCT_VERSIONS", ("0.6.3",))
+    monkeypatch.setattr(fc, "SUPPORTED_DOCSTRUCT_VERSIONS", accepted)
 
     def forbidden(*_args, **_kwargs):
         pytest.fail("a refused retained candidate fell back to local fusion")

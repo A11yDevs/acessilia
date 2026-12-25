@@ -92,8 +92,20 @@ Bastava um deles para o job inteiro falhar no TXT, depois de o plano o ter aceit
   cabeçalho quando nenhuma linha abaixo tem célula em todas as colunas dele, também em
   tabelas que a auditoria sempre aceitou. Cada linha desse cabeçalho passa a ser uma linha
   antes das demais.
-- O documento diz em `technical_warnings` quais páginas conferir, e o e-mail de
-  resultado também.
+- O que decide é se o conteúdo pode ser entregue sem perder texto:
+
+  | O que a auditoria encontra | Resultado |
+  | --- | --- |
+  | Todo o texto mantido, mas em posição incerta (linhas de larguras diferentes) | entregue; o aviso diz que uma célula pode estar sob a coluna errada |
+  | Todo o texto mantido, mas a disposição pode ter se perdido (código sem recuo) | entregue; o aviso diz que o recuo pode faltar |
+  | Uma parte que não dá para ler ou representar (sem corpo, linha sem células, célula que não é texto) | bloqueado |
+
+  Outro achado só vira aviso com a mesma evidência de que nenhum formato perde texto. A
+  auditoria vê o que foi lido: ela não sabe dizer se a própria leitura deixou texto de fora.
+- O documento canônico diz em `technical_warnings` quais páginas conferir. O e-mail de
+  resultado diz o mesmo, a partir da mesma função (`reading_warnings`). Os arquivos
+  exportados e o status do job ainda não trazem esses avisos
+  ([#1294](https://github.com/A11yDevs/acessilia/issues/1294)).
 - A Toolbox aplica a mesma auditoria. O Core que aceita o Docstruct 0.6.5 (0.3.78)
   precisa estar no ar antes de a Toolbox passar para ele. Até a Toolbox mudar, ela
   continua recusando esses documentos.
