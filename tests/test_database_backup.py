@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 
+import httpx
 import pytest
 
 from backend import database_backup
@@ -113,13 +114,25 @@ def test_a_job_that_had_ended_keeps_its_status(tmp_path, copy, status):
 
 
 @pytest.mark.asyncio
-async def test_a_restored_cancellation_ends_and_sends_nothing(tmp_path, queue, copy):
+async def test_a_restored_cancellation_ends_and_sends_nothing(tmp_path, queue, copy, monkeypatch):
+    """The one unfinished job the mark leaves alone: its recovery makes no call at all."""
+    sent = []
+
+    async def send(_transport, request):
+        sent.append(request.url)
+        raise httpx.ConnectError("no call is expected")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", send)
+    monkeypatch.setattr(
+        httpx.HTTPTransport, "handle_request", lambda _transport, request: sent.append(request.url)
+    )
     submit(tmp_path, PILOT, "cancelling")
     assert database_backup.back_up(copy) == 0
     restore(copy)
     await worker.recover_pending_jobs()
     assert queue.qsize() == 0 and status_of(PILOT) == ("cancelled", None)
     assert len(journal.list_task_entries(PILOT)) == 1
+    assert sent == []
 
 
 def test_the_journal_of_an_ended_job_leaves_with_the_ordinary_sweep(tmp_path, copy, monkeypatch):
@@ -203,6 +216,38 @@ def test_a_failure_in_the_middle_leaves_no_file(tmp_path, copy, monkeypatch):
     monkeypatch.setattr(database_backup, "end_restored_pilot_jobs", fail)
     assert database_backup.main(["backup", str(copy)]) == 1
     assert [path.name for path in tmp_path.iterdir() if "copy.db" in path.name] == []
+
+
+def test_the_name_of_the_copy_is_flushed_to_the_disk(tmp_path, copy, monkeypatch):
+    """Without it, a power loss after the success message could lose the file's name."""
+    submit(tmp_path, PILOT)
+    flushed = []
+    monkeypatch.setattr(
+        database_backup, "fsync_directory", lambda directory: flushed.append((directory, copy.exists()))
+    )
+    database_backup.back_up(copy)
+    assert flushed == [(tmp_path, True)]
+
+
+def test_a_file_system_without_hard_links_is_an_error_and_leaves_no_file(tmp_path, copy, monkeypatch, capsys):
+    submit(tmp_path, PILOT)
+
+    def refuse(*_args):
+        raise PermissionError("hard links are not supported")
+
+    monkeypatch.setattr(database_backup.os, "link", refuse)
+    assert database_backup.main(["backup", str(copy)]) == 1
+    assert "hard links" in capsys.readouterr().err
+    assert [path.name for path in tmp_path.iterdir() if "copy.db" in path.name] == []
+
+
+def test_a_database_older_than_the_attempts_is_marked_too(tmp_path):
+    submit(tmp_path, PILOT)
+    with sqlite3.connect(settings.db_path) as connection:
+        connection.execute("DROP TABLE job_attempts")
+    connection.close()
+    assert database_backup.main(["mark-restored"]) == 0
+    assert status_of(PILOT) == ("error", "database_restored")
 
 
 @pytest.mark.parametrize("command", [["backup", "copy.db"], ["mark-restored"]])

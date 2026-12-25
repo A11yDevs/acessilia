@@ -22,6 +22,7 @@ from pathlib import Path
 
 from acessilia_core.i18n import t
 from backend.config.settings import settings
+from backend.services.job_checkpoint import fsync_directory
 from backend.services.job_store import end_restored_pilot_jobs
 from backend.services.runtime_lease import runtime_lease
 
@@ -46,7 +47,8 @@ def back_up(target: Path) -> int:
 
     The service may be running: SQLite's backup API copies one consistent state,
     with what is still in the WAL. The copy is one file, readable by its owner only,
-    and gets its name only when it is complete.
+    and gets its name only when it is complete. A file system without hard links
+    refuses that name, and no copy is left.
     """
     descriptor, name = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)  # mode 0600
     os.close(descriptor)
@@ -63,6 +65,7 @@ def back_up(target: Path) -> int:
         with partial.open("rb") as copied:
             os.fsync(copied.fileno())
         os.link(partial, target)  # unlike a rename, never replaces a file
+        fsync_directory(target.parent)
     finally:
         for suffix in ("", "-journal", "-wal", "-shm"):
             Path(f"{partial}{suffix}").unlink(missing_ok=True)

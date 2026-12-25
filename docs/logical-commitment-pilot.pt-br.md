@@ -128,7 +128,8 @@ decisões, os efeitos e o diário ficam para consulta até a limpeza periódica.
 
    Não copie `history.db` com o serviço rodando: parte dos dados ainda está no arquivo
    `-wal`. O comando grava um arquivo único e completo, legível só pelo dono, e nunca
-   substitui um existente. Os jobs do piloto não terminados já ficam encerrados na cópia;
+   substitui um existente; o sistema de arquivos do destino precisa aceitar hard links.
+   Não é uma cópia idêntica: ela já sai pronta para ser restaurada. Os jobs do piloto não terminados já ficam encerrados na cópia;
    o banco do serviço não muda. A cópia contém pedidos de jobs e hashes de token, então
    guarde-a em lugar privado. Leve-a para outra máquina: no mesmo volume, ela não protege
    contra a perda do disco.
@@ -145,7 +146,13 @@ decisões, os efeitos e o diário ficam para consulta até a limpeza periódica.
    O comando se recusa a rodar com o serviço ativo e pode ser repetido.
 4. **Inicie** o serviço.
 
-**Limite.** O serviço não percebe sozinho uma restauração. Se a cópia veio de outro lugar
+**O que é garantido.** O piloto só repete uma chamada com prova de que ela nunca foi enviada,
+ou de que pode ser repetida. Quando a prova se perde, como numa restauração, o job para. É uma
+regra cautelosa sobre o que o serviço consegue provar, não uma promessa sobre o que o
+provedor executou.
+
+**Limite.** O serviço não percebe sozinho uma restauração
+([#1291](https://github.com/A11yDevs/acessilia/issues/1291)). Se a cópia veio de outro lugar
 e o passo 3 for pulado, um job do piloto pode ser retomado com uma prova que não vale
 mais. Em homologação e produção, informe o arquivo do compose com `-f`.
 

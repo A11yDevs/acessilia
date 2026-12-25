@@ -123,7 +123,8 @@ follow [Automatic recovery](f9-automatic-recovery.md) as before.
 
    Do not copy `history.db` while the service runs: part of the data is still in the
    `-wal` file. The command writes one complete file, readable only by its owner, and
-   never replaces an existing one. The unfinished pilot jobs are already ended in the
+   never replaces an existing one; the destination's file system must support hard links.
+   It is not an exact copy: it comes ready to be restored. The unfinished pilot jobs are already ended in the
    copy; the service's own database does not change. The copy holds job requests and
    token hashes, so keep it private. Move it to another machine: in the same volume it
    does not protect against the loss of the disk.
@@ -140,7 +141,12 @@ follow [Automatic recovery](f9-automatic-recovery.md) as before.
    It refuses to run while the service runs, and it can be repeated.
 4. **Start** the service.
 
-**Limit.** The service does not notice a restoration by itself. If the copy came from
+**What is guaranteed.** The pilot repeats a call only with proof that it was never sent, or
+that it may be repeated. When the proof is lost, as in a restoration, the job stops. It is a
+cautious rule on what the service can prove, not a promise about what the provider ran.
+
+**Limit.** The service does not notice a restoration by itself
+([#1291](https://github.com/A11yDevs/acessilia/issues/1291)). If the copy came from
 elsewhere and step 3 is skipped, a pilot job may be resumed on a proof that no longer
 holds. In staging and production, pass the compose file with `-f`.
 
