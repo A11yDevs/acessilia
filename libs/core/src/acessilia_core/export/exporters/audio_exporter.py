@@ -39,7 +39,8 @@ async def export_mp3(
     Args:
         text (str): Full plain-text content to convert into spoken audio.
         output_path (Path): Destination file path for the MP3 result.
-        voice (str): TTS voice name, the run's ``ExportConfig.tts_voice``.
+        voice (str): TTS voice name, the run's ``ExportConfig.tts_voice``;
+            empty for the default voice of the provider.
         progress_callback (Callable[[int], Coroutine] | None): Optional async
             callback receiving the completion percentage (default None).
         toolbox (ToolboxConfig): The run's Toolbox configuration, which names
@@ -59,7 +60,7 @@ async def export_mp3(
             options={"voice": voice},
         ):
             result = await client.synthesize(
-                text, output_path, voice=voice, use_remote_cache=toolbox.use_remote_cache
+                text, output_path, voice=voice or None, use_remote_cache=toolbox.use_remote_cache
             )
     except (Exception, asyncio.CancelledError) as e:
         logger.error(t(LOG_AUDIO_EXPORT_ERROR).format(error=e))

@@ -88,7 +88,8 @@ async def test_export_synthesizes_on_the_toolbox_and_downloads_the_mp3(
     assert TEXT.encode() in body
     assert b"text/plain" in body
     assert b'{"voice": "pt-BR-AntonioNeural", "language": "pt-BR"}' in body
-    assert b"edge-tts" in body
+    assert b"piper-tts" in body
+    assert b"edge-tts" not in body
 
 
 @pytest.mark.respx(base_url=BASE_URL)

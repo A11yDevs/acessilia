@@ -2,6 +2,17 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.84 — o MP3 é falado pelo Piper (ADR-0045)
+
+- O provedor padrão de `audio.synthesize` é o `piper-tts`, que roda no servidor. Era o
+  `edge-tts`, que envia o texto à Microsoft e agora vem desligado na Toolbox.
+- `ExportConfig.tts_voice` pode ser vazio: a Toolbox usa então a voz padrão do provedor.
+  `TTS_VOICE` é vazia por padrão; era uma voz que só o `edge-tts` tem.
+- Uma implantação cujo `.env` define `TOOLBOX_AUDIO_PROVIDER=edge-tts` ou
+  `TTS_VOICE=pt-BR-FranciscaNeural` precisa remover as duas linhas.
+- Requer uma Toolbox cujo `piper-tts` responda MP3 (acessilia-toolbox#367). Com uma
+  anterior, o job informa que o MP3 está indisponível.
+
 ## 0.3.83 — a legenda da tabela chega ao DOCX e ao PDF/UA (#1302)
 
 - docstruct 0.6.6: a legenda em `table_ast.caption` vai para os blocos da legenda do
