@@ -8,7 +8,9 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   `ToolboxMathEnricher.normalize`, which nothing called; `bare_latex` and
   `ensure_math_delimiters` are in `docstruct.text.latex`.
 - `ToolboxMathEnricher` is no longer a Docstruct `MathEnricher`.
-- The page judge's threshold (0.5, unchanged) is the Core's own.
+- The page judge's threshold (0.5, unchanged) and the prompt of each region class are
+  the Core's own.
+- Every Docstruct use left has its reason in `docs/architecture/docstruct-import-inventory.md`.
 
 ## 0.3.81 — the Core has no document builder left (AEP-0002, task 12B-3)
 

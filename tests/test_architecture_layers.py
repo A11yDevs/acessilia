@@ -316,6 +316,20 @@ def test_the_docstruct_inventory_lists_the_allowlist() -> None:
         )
 
 
+def test_every_docstruct_name_left_in_the_core_has_its_reason() -> None:
+    """AEP-0002, task 12E: a use stays only with a reason, in both languages."""
+    pinned = {
+        f"{module.removeprefix('docstruct.')}.{name}"
+        for module, entry in _docstruct_allowlist().items()
+        for names in entry.get("files", {}).values()
+        for name in names
+    }
+    for document in DOCSTRUCT_INVENTORY_DOCS:
+        text = document.read_text(encoding="utf-8")
+        rows = re.findall(r"^\| `(?!docstruct\.)([\w.]+)` \| .+ \| .+ \| .+ \|$", text, re.M)
+        assert sorted(rows) == sorted(pinned), document.name
+
+
 #: Every module in acessilia_core.agents, classified (ADR-0029, #768) by role
 #: and lifecycle. All agency is in the core: an agent is strategic (global
 #: goals), managerial (a domain subplan, #774) or operational (a logically

@@ -347,3 +347,20 @@ def test_a_missing_candidate_prompt_falls_back_to_the_system_prompt(monkeypatch)
 
     asyncio.run(agent.describe_region(b"img", "formula_candidate", page_num=1))
     assert captured["prompt"].startswith(agent.system_prompt)
+
+
+@pytest.mark.parametrize("classification, key", [
+    ("embedded_image", "regiao_imagem"),
+    ("table", "regiao_tabela"),
+    ("formula", "regiao_formula"),
+    ("text_scanned", "regiao_texto_escaneado"),
+    ("unknown", "regiao_texto_escaneado"),
+])
+def test_each_region_class_has_its_prompt(classification, key) -> None:
+    from acessilia_core.agents import vision_agent
+
+    prompt = vision_agent._build_region_prompt(
+        "system", classification, effective_mode="medio", page_num=1, total_pages=1, custom_prompt=None,
+    )
+    expected = vision_agent.load_region_prompt(key)
+    assert expected and prompt.startswith(expected)

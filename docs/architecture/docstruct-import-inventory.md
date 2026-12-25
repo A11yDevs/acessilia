@@ -32,7 +32,7 @@ downscale plan).
   each job, task 12A-3 moved the Pandoc AST of DOCX and PDF/UA to
   `document.export.docx@2` and `document.export.pdf_ua@2`, and task 12B-3 moved
   the document of plain text to `document.canonical.prepare@1`, **26 files** import
-  **22 docstruct modules**, and **20 files** import computation. The counts below
+  **21 docstruct modules**, and **20 files** import computation. The counts below
   are the earlier ones.
 - 43 files import 50 docstruct modules.
 - **37 files** import computation (algorithm or operation), measured after
@@ -59,7 +59,7 @@ downscale plan).
 | validation | 1 | Checks of a document against a schema or rules | Transitional, pinned: schema validation stays near the interoperability layer; the document audit becomes a capability |
 | policy | 0 | Decision rules the core uses to coordinate | None left: the strategic part is in the core (ADR-0029); the algorithms' parameters stay with the Toolbox |
 | operation | 4 | Compositions: canonical assembly, export rendering | A composite Toolbox capability, backing a planned action |
-| algorithm | 15 | Structural algorithms over document content, and the types internal to them | An atomic Toolbox capability, migrated with the plan method or agent that uses it |
+| algorithm | 14 | Structural algorithms over document content, and the types internal to them | An atomic Toolbox capability, migrated with the plan method or agent that uses it |
 
 Every class but contract is pinned: each importer and each name it imports
 is listed, and the list only shrinks.
@@ -192,7 +192,6 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.geometry` | algorithm | `OrientedBox` | `manifest/detectors/types`, `pipeline/elements` (`pipeline/secondary` dropped `OrientedBox` with its box pairing, #1130) |
 | `docstruct.geometry.boxes` | algorithm | `PageBox`, `best_effort_clip` | `pipeline/enrichment/common`, `pipeline/toolbox` (`pipeline/enrichment/inline_math` dropped `holds_point` when inline math marking moved to `document.math.mark_inline@1`, #1132; `pipeline/handlers/unicode_repair` dropped `downward_edges` when its negation-overlay host-finding moved to `document.text.repair_unicode@1`, #1118) |
 | `docstruct.placeholders` | algorithm | `UNSTRUCTURED_PAGE_FLAG`, `UNSTRUCTURED_PAGE_LABEL`, `has_meaningful_text`, `is_mostly_visual`, `is_placeholder_visual`, `is_unstructured_page_placeholder` | `manifest/builder`, `pipeline/enrichment/pictures`, `pipeline/handlers/content` |
-| `docstruct.regions.classify` | algorithm | `region_prompt_key` | `agents/vision_agent` |
 | `docstruct.tables.ast` | algorithm | `raw_rows_from_table_ast` | `manifest/detectors/text`, `pipeline/handlers/content` (`pipeline/table_ast` went with AEP-0002 task 12B-3; `pipeline/enrichment/inline_math` dropped `TABLE_SECTIONS` when inline math marking moved to `document.math.mark_inline@1`, #1132; `pipeline/enrichment/tables` dropped `raw_rows_from_table_ast`, `table_ast_column_count` and `table_ast_from_rows` when the table enrichment moved to `document.table.normalize@1`, #1135; `pipeline/handlers/unicode_repair` dropped `TABLE_SECTIONS` when table-cell repair moved to `document.text.repair_unicode@1`, #1118; `pipeline/handlers/fusion` dropped `analyze_table_complexity` when `table_select` moved to `document.fusion.compare@1`, #1130; `pipeline/handlers/content` dropped `linearize_table_for_text` when the pandoc validation moved to `document.table.normalize@1`, #1135) |
 | `docstruct.tables.structured` | algorithm | `table_ast_has_structured_content` | `pipeline/elements` (`agents/output_schemas` dropped `table_ast_from_structured_rows` with `DataOutput.table_ast()` when the reading normalization moved to `document.table.normalize@1`, #1135) |
 | `docstruct.text.equations` | algorithm | `preserve_equation_number`, `split_equation_number` | `manifest/builder`, `pipeline/enrichment/formulas` (`pipeline/enrichment/formulas` keeps both: `math.recognize@2` separates the equation number in the recognition path and reports it in the recognition document, while `preserve_equation_number` keeps a source label that wins over the recognized one and the vision fallback's own comparison still splits the reading before agreeing with the text layer, #1131) |
@@ -201,6 +200,62 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.text.negation_overlay` | algorithm | `is_detached_overlay` | `pipeline/enrichment/inline_math` (target discovery: the detached slashes sent to `document.math.mark_inline@1` as overlay candidates, #1132); `pipeline/handlers/unicode_repair` dropped `compose_in_grid`/`compose_in_text`/`is_detached_overlay` when negation-overlay resolution moved to `document.text.repair_unicode@1`, #1118 |
 | `docstruct.text.math_spans` | algorithm | `block_prose`, `inline_math_sources` | `pipeline/formula_conversions` |
 | `docstruct.visual_text` | algorithm | `bound_surrounding_items`, `is_document_artifact`, `is_scene_artifact` | `agents/prompt_tools`, `pipeline/enrichment/pictures` (`pipeline/enrichment/pictures` dropped `TextOwnership`, `analyze_visual_text_ownership`, `collect_picture_context` and `deduplicate_picture_description` when the ownership, the picture context and the deduplication moved to `document.visual.context@1`, #1135) |
+
+## What stays in 0.3.0, and why
+
+AEP-0002 task 12E went through every use left. Those without a function went
+away. On 2026-12-25 the maintainer accepted that the others stay in the Core in
+0.3.0, each with its reason. The kinds are:
+
+- **decision**: a predicate the Core reads to choose what to ask, or to accept a step;
+- **request** and **answer**: preparing a call, or reading what came back;
+- **check**: the validation of the document before the export;
+- **computation**: content is computed or changed here, and no current
+  capability does it for this case. These are accepted as an exception for 0.3.0
+  and are the first to move when a capability covers them.
+
+The list is a ceiling, not a permission: a new use fails the guard.
+
+| Function | Used by | Kind | Why it stays |
+|---|---|---|---|
+| `canonical.sanitize_canonical_document` | `export/pandoc_exporter`, through `pipeline/canonical_builder` | request | Normalizes the document before the Core's check and the export request. The Toolbox applies the same rule and it is idempotent. |
+| `export.filters.strip_internal_audit_blocks` | `export/pandoc_exporter` | check | Gives the profile check the blocks the format will have. The file comes from the Toolbox, which filters again. |
+| `export.markers.wrap_object_markers` | `export/markers` | computation | Encloses the objects in the markers the job asked for, before the export request. |
+| `export.page_text.pages_text` | `pipeline/payload` | answer | Joins the text of the assembled pages for the cache entry and for the refusal of an empty document. No delivered file is read from it. |
+| `data_uri.decode_data_uri` | `pipeline/enrichment/common` | request | Decodes the image an extraction embedded, to send it to the vision model. |
+| `fusion.repetition.collapse` | `agents/vision_agent` | computation | Cuts the repetition of a model answer that was truncated, when the Core salvages it. The Toolbox has `document.text.guard_repetition@1`, but it is deprecated. |
+| `fusion.verse.split_box_rows` | `pipeline/handlers/structure` | computation | Divides the box of an element the Core splits in the manifest, in proportion to its lines. |
+| `geometry.OrientedBox` | `manifest/detectors/types`, `pipeline/elements` | request | Turns a box into page fractions, the unit the requests and the comparisons use. |
+| `geometry.boxes.PageBox` | `pipeline/toolbox` | request | The type of a box, in an annotation only. |
+| `geometry.boxes.best_effort_clip` | `pipeline/enrichment/common`, `pipeline/toolbox` | request | Says whether a box can be sent to `pdf.render` and with which origin. The Toolbox cuts. |
+| `placeholders.UNSTRUCTURED_PAGE_FLAG` | `manifest/builder` | decision | Marks a page without structure in the manifest. |
+| `placeholders.UNSTRUCTURED_PAGE_LABEL` | `manifest/builder` | decision | The label of the same mark. |
+| `placeholders.is_unstructured_page_placeholder` | `manifest/builder` | decision | Reads that mark, to plan a page inspection. |
+| `placeholders.is_mostly_visual` | `pipeline/enrichment/pictures` | decision | Chooses which elements to describe when the document has no picture. |
+| `placeholders.is_placeholder_visual` | `pipeline/enrichment/pictures` | decision | The same choice, for each element. |
+| `placeholders.has_meaningful_text` | `pipeline/handlers/content` | decision | Whether a picture is already described, so the step is accepted. |
+| `tables.ast.raw_rows_from_table_ast` | `manifest/detectors/text`, `pipeline/handlers/content` | decision | Reads a table's cells to find text to repair and to see that the table is not blank. |
+| `tables.structured.table_ast_has_structured_content` | `pipeline/elements` | decision | Whether a table still needs a reading. |
+| `text.equations.preserve_equation_number` | `manifest/builder`, `pipeline/enrichment/formulas` | computation | Moves the number of an equation from its text to its metadata; the source's label wins. |
+| `text.equations.split_equation_number` | `pipeline/enrichment/formulas` | computation | Leaves the number out of the comparison with the text layer. |
+| `text.implicit_products.implicit_product_variables` | `pipeline/formula_conversions` | computation | The letters used as variables, needed during the plan, before the assembly gives the document's. |
+| `text.implicit_products.mark_implicit_products` | `pipeline/formula_conversions` | computation | Marks the products in the LaTeX sent to `math.convert` and `math.verbalize`, and tells which conversions are stale (ADR-0036). |
+| `text.latex.bare_latex` | `pipeline/enrichment/formulas`, `pipeline/handlers/inspection`, `pipeline/obligations` | answer | Strips the delimiters of a model's formula, and shows whether a formula has any content. |
+| `text.latex.has_latex_markup` | `manifest/builder` | decision | Whether a formula already is LaTeX, or has to be recognized. |
+| `text.latex.latex_text_agreement` | `pipeline/enrichment/formulas` | computation | Scores the vision model's formula against the text layer. `math.recognize@2` scores its own candidates only. |
+| `text.math_spans.block_prose` | `pipeline/formula_conversions` | decision | The texts of a table that may hold a formula. |
+| `text.math_spans.inline_math_sources` | `pipeline/formula_conversions` | decision | Whether an element carries a formula inside a sentence. |
+| `text.negation_overlay.is_detached_overlay` | `pipeline/enrichment/inline_math` | decision | Finds the loose negation slashes to send to `document.math.mark_inline@1`. |
+| `validation.validate_against_schema` | `export/pandoc_exporter` | check | The schema check before the export (ADR-0026). |
+| `validation.audit_canonical_document` | `pipeline/validators` | check | The audit that refuses a document before any file (ADR-0026). |
+| `validation.validate_canonical_document` | `pipeline/validators` | check | The check of the document's structure. |
+| `validation.validate_export_profile` | `pipeline/validators` | check | The check of the blocks a format accepts. |
+| `validation.validate_output_text` | `pipeline/validators` | check | The check of a text output. |
+| `validation.MSG_INCONSISTENT_CODE_INDENT` | `pipeline/validators` | check | The finding behind a warning to the reader. |
+| `validation.MSG_TABLE_AST_WIDTH_INCONSISTENT` | `pipeline/validators` | check | The finding behind a warning to the reader. |
+| `visual_text.bound_surrounding_items` | `agents/prompt_tools` | request | Limits the page text that goes in a prompt. |
+| `visual_text.is_document_artifact` | `pipeline/enrichment/pictures` | decision | Reads the `media.inspect` answer: a document page, or not. |
+| `visual_text.is_scene_artifact` | `pipeline/enrichment/pictures` | decision | The same, for a photo. |
 
 ## The SDK, for information
 
@@ -240,6 +295,8 @@ The tests in `tests/test_architecture_layers.py` read the fixture:
   resolution of module aliases.
 - **In step with this page.** The module rows in the table above, in both
   languages, must be the fixture's modules.
+- **A reason for each use.** Every pinned name must have its row in "What stays in
+  0.3.0, and why", in both languages, and no row may outlive its pin.
 
 ### Dynamic access: `*`
 
