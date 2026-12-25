@@ -12,6 +12,7 @@ Estado em 25/12/2026, 03:06 UTC. Leia primeiro `README.md`, que traz o objetivo,
 2. Abrir o PR das issues 1282 e 1283 a partir da `develop` já com o 1279:
    - Aplicar com `git am -3`. O patch foi feito sobre `dbc2a7b0` e leva o Core a 0.3.77 e o Docstruct a 0.6.5. Se outro PR usar a 0.3.77 antes, suba o número em `pyproject.toml`, `__init__.py`, os dois `uv.lock`, os changelogs, a ADR-0026 e `docs/architecture/fusion-candidate-f1b.md` (documentos também em português, quando houver).
    - O que ele faz: tabela com linhas de larguras diferentes e código sem recuo deixam de derrubar o job. O documento sai com aviso, que cita as páginas, e o e-mail repete o aviso. O Core passa a aceitar Docstruct 0.6.4 e 0.6.5.
+   - Se o PR 1287 (DOCX e PDF/UA) já tiver entrado, acrescentar `("canonical-export/2.0.0", "0.6.5")` a `SUPPORTED_RENDER_VERSIONS`, em `export/canonical_export.py`, com teste. Sem isso, o Core recusa DOCX e PDF/UA da Toolbox nova.
    - Dizer no PR o limite: tabela que só tem `rows`, sem `table_ast`, continua bloqueando.
    - Marcelo escolheu "Entregar com aviso". A arquitetura aprovou o desenho. A releitura dessas tabelas fica para a 0.4.0 e está anotada na issue 1282.
 3. Pedir o ok de Marcelo para publicar `docstruct-v0.6.5`. Depois da publicação, pôr no ar o Core que aceita as duas versões. Só então abrir o PR da Toolbox com a 0.6.5.
