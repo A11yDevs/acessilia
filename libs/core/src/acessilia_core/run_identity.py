@@ -138,6 +138,7 @@ IMPLICIT_PROVIDERS: dict[str, str] = {
 #: (review of #561): changing one must not reprocess a document.
 NOT_PROCESSING_PROVIDERS: dict[str, str] = {
     "toolbox_canonical_export_provider": "the TXT and HTML exports run after the cache",
+    "toolbox_canonical_prepare_provider": "the cache holds what it assembled, and its accepted versions are a closed list",
     "toolbox_docx_provider": "the DOCX export runs after the cache",
     "toolbox_pdf_ua_provider": "the PDF/UA export runs after the cache",
     "toolbox_audio_provider": "the MP3 export runs after the cache",

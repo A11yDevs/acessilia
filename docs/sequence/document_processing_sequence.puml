@@ -44,12 +44,14 @@ note over Orchestrator, Toolbox
   the job with an explicit error: there is no local fallback.
 end note
 
-Orchestrator -> Builder: build_canonical_document()
-Builder --> Orchestrator: validated canonical document
+Orchestrator -> Builder: finished run
+Builder -> Toolbox: document.canonical.prepare@1,\nonce or twice, and the missing formulas
+Toolbox --> Builder: pages and canonical document
+Builder --> Orchestrator: accepted canonical document
 
 note over Builder, Export
   The canonical JSON Schema ships in docstruct's wheel.
-  The builder returns dictionaries; legacy dataclasses remain
+  The assembly returns dictionaries; legacy dataclasses remain
   compatibility exports, deprecated since 0.5.3 (ADR-0024).
   Builder/schema parity is tested, including child sections.
   Normalization and existing audit precede schema validation.

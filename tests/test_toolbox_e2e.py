@@ -390,12 +390,12 @@ class TestStructureClientE2E:
         from xml.etree import ElementTree
         from zipfile import ZipFile
 
+        from assembly_support import assembled_pages
         from structure_arrange_support import build_processing_manifest
 
         from acessilia_core.export.canonical_export import outbound_document
         from acessilia_core.manifest.toolbox_extractor import ToolboxExtraction
         from acessilia_core.pipeline.canonical_builder import build_canonical_document
-        from acessilia_core.pipeline.payload import _manifest_pages_to_payload
         from acessilia_sdk.toolbox.clients import ToolboxDocxClient
         from docstruct.export.html import document_to_html
         from docstruct.export.txt import document_to_txt_lines
@@ -416,7 +416,7 @@ class TestStructureClientE2E:
                 duration_ms=0, version="e2e", configuration={},
             )
             manifest = build_processing_manifest(pdf, extraction)
-            pages = _manifest_pages_to_payload(manifest)
+            pages = assembled_pages(manifest)
             # Limit this assertion to prose; code TABs are valid and tested separately.
             prose_pages = [
                 {**page, "blocks": [b for b in page["blocks"] if b["type"] != "code"]}

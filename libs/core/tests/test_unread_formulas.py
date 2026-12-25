@@ -14,7 +14,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from core_config_support import core_config
+from assembly_support import OPTIONS, delivered, delivered_payload
+from core_config_support import core_config, toolbox_config
 from pddl_support import (
     READ,
     build_element,
@@ -29,12 +30,15 @@ from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import t
 from acessilia_core.manifest.models import (
+    BoundingBox,
     ObligationAttempt,
     ProcessingManifest,
+    Provenance,
     validate_obligation_graph,
 )
-from acessilia_core.pipeline import preflight
+from acessilia_core.pipeline import canonical_builder, preflight
 from acessilia_core.pipeline.canonical_builder import build_canonical_document
+from acessilia_core.pipeline.delivery import ExecutedRun, deliver_cached
 from acessilia_core.pipeline.enrichment import formulas as formula_stage
 from acessilia_core.pipeline.formula_conversions import (
     document_variables,
@@ -47,7 +51,6 @@ from acessilia_core.pipeline.handlers import (
     formula_regions as regions_method,
 )
 from acessilia_core.pipeline.handlers.formula import FORMULA_METHOD_HANDLERS
-from acessilia_core.pipeline.payload import build_pddl_structured_payload
 from acessilia_core.pipeline.unread_formulas import (
     MSG_UNREAD_FORMULA_TEXT,
     is_unread_formula,
@@ -84,7 +87,7 @@ def _manifest(formula, *, status: str = "pending", media_type: str = PDF, langua
 
 
 def _payload(manifest: ProcessingManifest) -> dict:
-    return build_pddl_structured_payload(
+    return delivered_payload(
         file_path=Path("/tmp/doc.pdf"),
         manifest=manifest,
         plan=SimpleNamespace(plan_id="p", planner="internal", expected_total_cost=0),
@@ -176,6 +179,58 @@ def test_the_notice_comes_before_the_original_text_and_nothing_internal_leaves()
     assert f"{NOTICE}{FLAT} (3)" in payload["text"]
     assert any(warning.startswith("1 formula was not recognized") for warning in payload["technical_warnings"])
     assert manifest.model_dump() == before
+
+
+def test_the_toolbox_is_sent_a_paragraph_and_asked_for_no_conversion(monkeypatch, canonical_prepare):
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("the text layer was sent as LaTeX")
+
+    monkeypatch.setattr(canonical_builder, "latex_to_mathml", refuse)
+    monkeypatch.setattr(canonical_builder, "verbalize_latex", refuse)
+    # As a formula, "g = 7" would make g a variable of the document.
+    run = ExecutedRun(_manifest(_formula("g = 7")), {"technical_warnings": ["from the run"]})
+
+    delivery = delivered(run)
+
+    [request] = canonical_prepare.requests
+    [_, sent] = request["structure"]["elements"]
+    assert (sent["type"], sent["text"]) == ("paragraph", f"{NOTICE}g = 7")
+    assert "unread_formula" not in sent["metadata"]
+    [_, block] = delivery.document["sections"][0]["blocks"]
+    assert (block["type"], block["text"]) == ("paragraph", f"{NOTICE}g = 7")
+    assert block["metadata"]["unread_formula"] is True
+    assert delivery.document["technical_warnings"] == [
+        "from the run", "1 formula was not recognized: delivered as the original text, with a notice."
+    ]
+
+
+def test_a_cached_document_says_it_again_once():
+    first = delivered(ExecutedRun(_manifest(_formula()), {}))
+    again = deliver_cached(first.payload, OPTIONS, source_path="/tmp/report.pdf", toolbox=toolbox_config())
+
+    assert again.document["technical_warnings"] == first.document["technical_warnings"]
+    assert again.document["sections"][0]["blocks"] == first.document["sections"][0]["blocks"]
+
+
+def test_an_unread_formula_over_a_picture_stays_in_the_text():
+    """A short paragraph in a picture's area goes to its description; the notice is a sentence."""
+    manifest = _manifest(_formula())
+    picture = build_element("img", "picture", text="A chart.", reading_order=3)
+    manifest.elements.append(picture)
+    manifest.pages[0].element_ids.append("img")
+    manifest.pages[0].width = manifest.pages[0].height = 100.0
+    for element, box in ((picture, (0, 0, 90, 90)), (manifest.elements[1], (10, 10, 40, 20))):
+        left, top, right, bottom = box
+        element.provenance = [
+            Provenance(page_number=1, bbox=BoundingBox(
+                left=left, top=top, right=right, bottom=bottom, coord_origin="TOPLEFT"
+            ))
+        ]
+
+    [_, formula, image] = _payload(manifest)["pages"][0]["blocks"]
+
+    assert (formula["type"], formula["text"]) == ("paragraph", f"{NOTICE}{FLAT}")
+    assert image["alt_text"] == "A chart."
 
 
 def test_the_notice_is_in_the_documents_language():
@@ -335,12 +390,12 @@ def _run_job(monkeypatch, manifest, recognize):
     )
     orchestrator = build_orchestrator(max_replans=1)
     orchestrator.information_structural = SimpleNamespace(process=lambda *_a, **_k: deepcopy(manifest))
-    payload = asyncio.run(orchestrator.execute(
-        Path("/tmp/doc.pdf"), Path("/tmp"), structured_output=True, config=core_config(),
+    run = asyncio.run(orchestrator.execute(
+        Path("/tmp/doc.pdf"), Path("/tmp"), config=core_config(),
         model_calls=current_model_calls(),
         ports=RunPorts(region_cache=NoRegionCache(), checkpoints=None, operations=None),
     ))
-    return payload, converted
+    return delivered(run).payload, converted
 
 
 def _unavailable(*_args, **_kwargs):

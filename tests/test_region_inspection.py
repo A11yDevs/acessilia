@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import fitz
 import pytest
+from assembly_support import assembled_pages, delivered, delivered_payload
 
 from acessilia_core.agents.model_calls import ModelCallRejected, current_model_calls
 from acessilia_core.agents.output_schemas import VisionOutput
@@ -123,7 +124,7 @@ def test_real_region_inspection_updates_output_and_records_evidence(inspection, 
     assert evidence["bbox"] == [10, 20, 90, 70]
     assert evidence["result"]["kind"] == kind
     ProcessingManifest.model_validate(updated.model_dump())
-    payload = pipeline_payload.build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path(manifest.source.path), manifest=updated, plan=plan,
         planner_backend="internal", execution_report=report, comparison=None,
     )
@@ -221,7 +222,7 @@ def test_the_region_handler_records_the_logo_answer(inspection):
     assert result.success and result.validated, result.message
     updated = next(item for item in manifest.elements if item.id == "unknown")
     assert updated.metadata["vision_institutional_logo"] is True
-    pages = pipeline_payload._manifest_pages_to_payload(manifest)
+    pages = assembled_pages(manifest)
     page = next(item for item in pages if item["page_number"] == 1)
     block = next(item for item in page["blocks"] if item["id"] == "unknown")
     assert block["type"] == "image"
@@ -337,7 +338,7 @@ async def test_a_failed_picture_description_gives_way_to_a_region_inspection(
     assert "vision_failure_reason" not in described.metadata
     assert "vision_failure_detail" not in described.metadata
     assert pipeline_payload._visual_failures(updated) is None
-    payload = pipeline_payload.build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path(manifest.source.path),
         manifest=updated,
         plan=plan,
@@ -658,11 +659,11 @@ async def test_complete_orchestration_uses_region_method_and_requested_mode(insp
 
     monkeypatch.setattr(pipeline_preflight, "inspect_source_media", no_media)
     result = await orchestrator.execute(
-        Path(manifest.source.path), tmp_path, mode="baixo", structured_output=True,
+        Path(manifest.source.path), tmp_path, mode="baixo",
         config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none()
     )
-    assert result["canonical_metadata"]["pddl_execution_status"] == "completed"
-    assert "A map" in result["text"]
+    assert result.payload["canonical_metadata"]["pddl_execution_status"] == "completed"
+    assert "A map" in delivered(result).payload["text"]
     assert len(calls) == 1
     assert calls[0]["mode"] == "baixo"
 

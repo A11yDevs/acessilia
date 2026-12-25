@@ -23,6 +23,13 @@ can see are recorded here, newest first.
   `ToolboxUploadTooLarge` without a call. A Toolbox without version 2 is refused.
 - **Removed** `acessilia_sdk.toolbox.clients.pandoc_export`, with
   `PandocExportClient` and `pandoc_payload`.
+- **Added** `ToolboxCanonicalPrepareClient` for `document.canonical.prepare@1`
+  (AEP-0002, task 12B): it sends accepted elements, pages assembled before or
+  plain text, and refuses an answer of another capability, provider or contract,
+  or one whose source or digests do not match. The runtime versions stay in the
+  envelope for the caller to accept. `toolbox_canonical_prepare_provider`
+  defaults to `docstruct-canonical`, and
+  `toolbox_canonical_prepare_timeout_seconds` to 60.
 - **Added** `ToolboxCanonicalExportClient` for `document.export.canonical@1`
   (AEP-0002, task 12A-2): it sends a canonical document with the profile its
   caller authorizes, refuses

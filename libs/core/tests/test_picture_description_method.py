@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import delivered
 from core_config_support import core_config
 from pddl_support import (
     build_element,
@@ -583,10 +584,10 @@ def _run(monkeypatch, manifest, tmp_path, *, register, recognize=False):
     for method, handler in register.items():
         orchestrator.executor.registry.register(method, handler)
     orchestrator.information_structural = SimpleNamespace(process=lambda *a, **k: manifest)
-    return asyncio.run(orchestrator.execute(
-        tmp_path / "doc.pdf", tmp_path, structured_output=True,
+    return delivered(asyncio.run(orchestrator.execute(
+        tmp_path / "doc.pdf", tmp_path,
         config=CONFIG, model_calls=current_model_calls(), ports=RunPorts.none(),
-    ))
+    ))).payload
 
 
 def test_a_run_plans_the_formula_a_picture_became(monkeypatch, tmp_path) -> None:

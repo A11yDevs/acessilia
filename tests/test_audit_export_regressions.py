@@ -4,10 +4,10 @@ import re
 from pathlib import Path
 
 import pytest
+from assembly_support import delivered_payload
 
 from acessilia_core.export.pandoc_exporter import export_accessible_document
 from acessilia_core.manifest.builder import _derive_processing_needs
-from acessilia_core.pipeline import payload as pipeline_payload
 from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from docstruct.export.html import document_to_html
 from docstruct.validation import (
@@ -41,7 +41,7 @@ def test_complete_plan_repairs_invalid_heading_sequence(
     plan, _ = orchestrator._build_plan(manifest)
     updated, report = orchestrator.executor.execute(plan, manifest, dry_run=False)
     assert report.status == "completed"
-    payload = pipeline_payload.build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=tmp_path / "headings.pdf", manifest=updated, plan=plan,
         planner_backend="internal", execution_report=report, comparison=None,
     )
@@ -58,7 +58,7 @@ def test_region_png_is_embedded_in_exported_html(inspection, tmp_path):
     updated, report = orchestrator.executor.execute(plan, manifest, dry_run=False)
     assert report.status == "completed"
     assert Path(updated.elements[0].metadata["region_crop"]).is_file()
-    payload = pipeline_payload.build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path(manifest.source.path), manifest=updated, plan=plan,
         planner_backend="internal", execution_report=report, comparison=None,
     )
@@ -94,7 +94,7 @@ def test_duplicate_top_level_titles_are_repaired(types, tmp_path, structure_repa
     updated, report = orchestrator.executor.execute(plan, manifest, dry_run=False)
     assert report.status == "completed"
     assert not _derive_processing_needs(updated.elements, toolbox=toolbox_config())[1]
-    payload = pipeline_payload.build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=tmp_path / "headings.pdf", manifest=updated, plan=plan,
         planner_backend="internal", execution_report=report, comparison=None,
     )

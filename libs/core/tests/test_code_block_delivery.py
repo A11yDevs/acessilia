@@ -12,9 +12,9 @@ already normalized.
 from __future__ import annotations
 
 import pytest
+from assembly_support import element_block
 from pddl_support import build_element
 
-from acessilia_core.pipeline.elements import _element_to_block
 from docstruct.canonical import (
     MathEnricher,
     build_canonical_document,
@@ -44,7 +44,7 @@ def _code(text: str, **metadata) -> object:
 
 @pytest.mark.parametrize("text", list(SAMPLES.values()), ids=list(SAMPLES))
 def test_a_code_block_is_delivered_as_the_normalization(text: str) -> None:
-    block = _element_to_block(_code(text))
+    block = element_block(_code(text))
 
     assert block["type"] == "code"
     assert block["text"] == normalize_code_text(text)
@@ -54,7 +54,7 @@ def test_a_code_block_is_delivered_as_the_normalization(text: str) -> None:
 def test_a_callout_code_block_is_normalized_too(text: str) -> None:
     """The callout branch runs before the type's builder; code inside a
     callout is normalized all the same."""
-    block = _element_to_block(_code(text, callout_id="c-1", callout_role="content"))
+    block = element_block(_code(text, callout_id="c-1", callout_role="content"))
 
     assert block["type"] != "code"  # a callout's content block
     assert block["text"] == normalize_code_text(text)
@@ -64,19 +64,19 @@ def test_a_callout_code_block_is_normalized_too(text: str) -> None:
 def test_a_legacy_checkpoint_already_normalized_is_delivered_the_same(text: str) -> None:
     """A checkpoint saved after normalization holds its output; the payload
     delivers what a fresh run delivers, because the function is idempotent."""
-    legacy = _element_to_block(_code(normalize_code_text(text)))
+    legacy = element_block(_code(normalize_code_text(text)))
 
-    assert legacy["text"] == _element_to_block(_code(text))["text"]
+    assert legacy["text"] == element_block(_code(text))["text"]
 
 
 def test_indentation_and_tabs_survive_the_payload() -> None:
     source = "def f(x):\n\tif x:\n\t\treturn x\n"
 
-    assert _element_to_block(_code(source))["text"] == source
+    assert element_block(_code(source))["text"] == source
 
 
 def test_an_empty_code_block_stays_a_code_block() -> None:
-    block = _element_to_block(_code(""))
+    block = element_block(_code(""))
 
     assert (block["type"], block["text"]) == ("code", "")
 
@@ -98,10 +98,10 @@ def test_callout_code_survives_canonicalization_and_export(
 
     from acessilia_core.manifest.models import Provenance
 
-    element = _code(source, callout_id="c-1", callout_role="content", callout_type=kind)
+    element = _code(source, callout_id="c-1", callout_role="content", callout_type=kind, callout_title="Code example")
     element.provenance = [Provenance(page_number=1)]
-    element.source_ref = "#/code/1"
-    payload_block = _element_to_block(element, callout_titles={"c-1": "Code example"})
+    element.source_ref = "#/texts/1"
+    payload_block = element_block(element)
     payload = {"pages": [{"blocks": [payload_block]}]}
     document = build_canonical_document(
         payload, title="Examples", language="en", math_enricher=MathEnricher(),
@@ -114,7 +114,7 @@ def test_callout_code_survives_canonicalization_and_export(
     assert block["title"] == "Code example"
     assert block["id"] == "c1"
     assert block["source_location"] == {"page_number": 1}
-    assert block["metadata"]["source_ref"] == "/code/1"
+    assert block["metadata"]["source_ref"] == "/texts/1"
     assert block["metadata"]["manifest_element_id"] == "c1"
     assert block["metadata"]["callout_id"] == "c-1"
     assert "inline_math" not in block["metadata"]

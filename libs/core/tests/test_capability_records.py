@@ -13,6 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from assembly_support import delivered_payload
 from pddl_support import NOW, build_element, build_manifest
 
 from acessilia_core.capability_records import (
@@ -28,7 +29,6 @@ from acessilia_core.execution.models import ExecutionReport
 from acessilia_core.pipeline.payload import (
     MSG_PICTURES_NOT_DESCRIBED,
     MSG_TABLES_NOT_READ,
-    build_pddl_structured_payload,
 )
 from acessilia_core.pipeline.visual_failures import (
     _visual_failures,
@@ -390,7 +390,7 @@ def test_a_capability_failure_that_another_method_masked_keeps_the_run_uncached(
         retryable=True,
     )
 
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/doc.pdf"),
         manifest=manifest,
         plan=_plan(),
@@ -422,7 +422,7 @@ def test_a_deterministic_rejection_alone_leaves_the_run_cacheable() -> None:
         retryable=False,
     )
 
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/doc.pdf"),
         manifest=manifest,
         plan=_plan(),
@@ -453,7 +453,7 @@ def test_a_successful_rerun_clears_the_marker_and_the_run_is_cached_again() -> N
         target_ids=("p-1",),
     )
 
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/doc.pdf"),
         manifest=manifest,
         plan=_plan(),

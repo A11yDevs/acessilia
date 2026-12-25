@@ -113,6 +113,10 @@ from acessilia_core.i18n.log_messages import (
     LOG_API_STARTED,
     LOG_ARTIFACT_STORE_DIRECT_INPUT,
     LOG_ARTIFACT_UPLOAD_DEGRADED,
+    LOG_ASSEMBLY_ELEMENTS_ON_NO_PAGE,
+    LOG_ASSEMBLY_SOURCE_REFERENCES_LEFT_OUT,
+    LOG_ASSEMBLY_TABLE_KEYS_LEFT_OUT,
+    LOG_ASSEMBLY_UNKNOWN_KEYS,
     LOG_AUDIO_EXPORT_ERROR,
     LOG_AUDIO_EXPORT_PROGRESS,
     LOG_AUDIO_EXPORT_START,
@@ -126,6 +130,7 @@ from acessilia_core.i18n.log_messages import (
     LOG_CACHE_CLEARED,
     LOG_CACHE_DEBUG_HIT,
     LOG_CACHE_DEBUG_SET,
+    LOG_CACHE_ENTRY_NOT_DELIVERABLE,
     LOG_CACHE_HIT,
     LOG_CACHE_SAVE_FAILED,
     LOG_CANONICAL_JSON_SAVE_FAILED,
@@ -354,12 +359,14 @@ from acessilia_core.manifest.models import (
     MSG_SELF_PARENT,
     MSG_UNKNOWN_PARENT,
 )
-from acessilia_core.pipeline.elements import MSG_UNDESCRIBED_PICTURE_ALT
+from acessilia_core.pipeline.assembly_messages import (
+    MSG_LETTERHEAD_TEXT,
+    MSG_SCENE_TEXT_IN_PICTURE,
+    MSG_UNDESCRIBED_PICTURE_ALT,
+)
 from acessilia_core.pipeline.handlers import messages as handler_messages
 from acessilia_core.pipeline.payload import (
-    MSG_LETTERHEAD_TEXT,
     MSG_PICTURES_NOT_DESCRIBED,
-    MSG_SCENE_TEXT_IN_PICTURE,
     MSG_TABLES_NOT_READ,
 )
 from acessilia_core.pipeline.unread_formulas import (
@@ -962,6 +969,11 @@ MESSAGES: tuple[str, ...] = (
     LOG_PDDL_TABLE_REREAD_REJECTED,
     LOG_PROVIDER_BREAKER_OPEN,
     LOG_PDDL_ELEMENT_CROP_FAILED,
+    LOG_ASSEMBLY_ELEMENTS_ON_NO_PAGE,
+    LOG_ASSEMBLY_SOURCE_REFERENCES_LEFT_OUT,
+    LOG_ASSEMBLY_TABLE_KEYS_LEFT_OUT,
+    LOG_ASSEMBLY_UNKNOWN_KEYS,
+    LOG_CACHE_ENTRY_NOT_DELIVERABLE,
     LOG_PDDL_EMPTY_LIST_ITEMS_DROPPED,
     LOG_PDDL_PREFERRED_PLAN_MISSING,
     LOG_PDDL_PROBLEM_HASH_MISMATCH,
@@ -2110,6 +2122,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "as chamadas restantes deste job serão puladas"
         ),
         # List items with no text left out of the document; {count}, {page}, {element_ids}.
+        LOG_CACHE_ENTRY_NOT_DELIVERABLE: "Cache de processamento: a entrada não pode ser entregue e o documento é processado de novo: {fault}",
+        LOG_ASSEMBLY_UNKNOWN_KEYS: "Montagem do documento: metadados desconhecidos mantidos só no manifesto: {names}",
+        LOG_ASSEMBLY_TABLE_KEYS_LEFT_OUT: "Montagem do documento: propriedades de tabela deixadas de fora: {names}",
+        LOG_ASSEMBLY_SOURCE_REFERENCES_LEFT_OUT: "Montagem do documento: referência de origem deixada fora dos elementos {names}",
+        LOG_ASSEMBLY_ELEMENTS_ON_NO_PAGE: "Montagem do documento: elementos com texto sem página: {names}",
         LOG_PDDL_EMPTY_LIST_ITEMS_DROPPED: (
             "PDDL: {count} item(ns) de lista sem texto deixado(s) fora da página {page}: {element_ids}"
         ),

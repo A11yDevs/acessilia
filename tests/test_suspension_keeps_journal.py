@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from assembly_support import executed_run
 from fusion_candidate_support import (
     case,
     extraction_envelope,
@@ -74,7 +75,7 @@ def run(tmp_path, monkeypatch, respx_mock, model_calls):
                 data_dir=tmp_path, operations=ports.operations,
             )
             after()
-            return fused
+            return executed_run(fused=fused)
 
         monkeypatch.setattr(service.agente, "execute", execute)
         return await service._execute_pipeline(
@@ -118,7 +119,7 @@ async def test_a_first_run_that_suspends_is_recovered_from_its_journal(
         fused = await run(task)
 
     assert (submitted.call_count, read.call_count) == (1, 1)
-    assert Path(fused["fusion_reuse"]["path"]).is_file()
+    assert Path(fused.payload["fused"]["fusion_reuse"]["path"]).is_file()
     assert journal.lookup(task, SLOT).entry.operation_id == row.operation_id
 
 

@@ -1,6 +1,6 @@
 """The plain text of the PDDL payload: each page's blocks, then the pages.
 
-Characterization of ``_render_text_from_blocks`` and ``_render_text_from_pages``
+Characterization of ``blocks_text`` and ``pages_text``
 (#402, Phase 3), written on develop before the rendering moved to docstruct.
 The page header is also a marker: the service passes this text through
 ``merge_broken_paragraphs``, which must not join a line across a header.
@@ -10,8 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from acessilia_core.pipeline.payload import _render_text_from_blocks
-from docstruct.export.page_text import pages_text as _render_text_from_pages
+from docstruct.export.page_text import blocks_text, pages_text
 from docstruct.text.paragraphs import merge_broken_paragraphs
 
 
@@ -32,7 +31,7 @@ def test_each_block_kind_has_its_line() -> None:
         {"type": "paragraph", "text": 7},
     ]
 
-    assert _render_text_from_blocks(blocks).split("\n") == [
+    assert blocks_text(blocks, image_text="Imagem").split("\n") == [
         "## Title",
         "###### Deep",
         "# Shallow",
@@ -56,12 +55,12 @@ def test_a_table_without_rows_is_read_from_its_ast() -> None:
         "table_ast": {"body": [{"cells": [{"text": "h1"}, {"text": "h2"}]}]},
     }
 
-    assert _render_text_from_blocks([block]) == "h1 | h2"
+    assert blocks_text([block]) == "h1 | h2"
 
 
 def test_no_blocks_is_no_text() -> None:
-    assert _render_text_from_blocks([]) == ""
-    assert _render_text_from_blocks([{"type": "paragraph", "text": " "}]) == ""
+    assert blocks_text([]) == ""
+    assert blocks_text([{"type": "paragraph", "text": " "}]) == ""
 
 
 def test_pages_are_joined_under_their_headers_and_empty_pages_are_left_out() -> None:
@@ -72,7 +71,7 @@ def test_pages_are_joined_under_their_headers_and_empty_pages_are_left_out() -> 
         {"text": "No number"},
     ]
 
-    assert _render_text_from_pages(pages) == (
+    assert pages_text(pages) == (
         "=== Pagina 1 ===\nFirst page.\n\n"
         "=== Pagina 3 ===\nThird\n\n"
         "=== Pagina ? ===\nNo number"
@@ -81,7 +80,7 @@ def test_pages_are_joined_under_their_headers_and_empty_pages_are_left_out() -> 
 
 @pytest.mark.parametrize("page_number", [1, 12, 300])
 def test_the_service_does_not_join_a_line_across_a_page_header(page_number) -> None:
-    text = _render_text_from_pages([
+    text = pages_text([
         {"page_number": page_number - 1 or 1, "text": "a sentence without end"},
         {"page_number": page_number, "text": "continues here"},
     ])

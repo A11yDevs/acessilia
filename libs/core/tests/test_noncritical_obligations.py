@@ -10,6 +10,7 @@ reading order is not a refinement: it still fails the job.
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import delivered
 from core_config_support import core_config
 from pddl_support import (
     build_element,
@@ -121,10 +122,10 @@ async def _run(orchestrator, manifest, monkeypatch, tmp_path):
     monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", noop)
     # The tables are read inside the plan, by ``table-enrichment`` (#640, M2).
     monkeypatch.setattr(table_method, "_enrich_table_structures", _no_tables_read)
-    return await orchestrator.execute(
-        tmp_path / "doc.pdf", tmp_path, structured_output=True,
+    return delivered(await orchestrator.execute(
+        tmp_path / "doc.pdf", tmp_path,
         config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none()
-    )
+    )).payload
 
 
 def _open_ids(payload):

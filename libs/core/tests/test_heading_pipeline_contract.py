@@ -1,6 +1,7 @@
 """Heading repair and validation must agree on canonical section headings."""
 
 import pytest
+from assembly_support import delivered_payload
 from core_config_support import toolbox_config
 from pddl_support import (
     build_element as _element,
@@ -11,7 +12,6 @@ from structure_repair_support import structure_toolbox
 
 from acessilia_core.manifest.builder import _derive_processing_needs
 from acessilia_core.pipeline.canonical_builder import build_canonical_document
-from acessilia_core.pipeline.payload import build_pddl_structured_payload
 from docstruct.export.html import document_to_html
 from docstruct.validation import (
     MSG_HEADING_LEVELS_SKIPPED,
@@ -39,7 +39,7 @@ def test_heading_repairs_do_not_leave_new_gaps(levels, reverse, tmp_path, struct
     ordered = sorted(updated.elements, key=lambda element: element.reading_order)
     assert [element.hierarchy_level for element in ordered] == list(range(1, len(levels)+1))
     assert not _derive_processing_needs(updated.elements, toolbox=structure_toolbox())[1]
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=tmp_path / "headings.pdf", manifest=updated, plan=plan,
         planner_backend="internal", execution_report=report, comparison=None,
     )

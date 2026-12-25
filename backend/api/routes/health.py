@@ -18,6 +18,9 @@ from acessilia_sdk.toolbox.catalog import Requirement
 from acessilia_sdk.toolbox.clients.canonical_export import (
     CAPABILITY as CANONICAL_EXPORT,
 )
+from acessilia_sdk.toolbox.clients.canonical_prepare import (
+    CAPABILITY as CANONICAL_PREPARE,
+)
 from backend.api.limiter import limiter
 from backend.api.schemas import HealthResponse
 from backend.config.core_config import core_config_from_settings
@@ -37,13 +40,17 @@ async def ready() -> JSONResponse:
     """Readiness follows what every job needs, without inference.
 
     Ready when one Toolbox endpoint reports healthy every structural provider
-    the extraction needs and the one that exports TXT and HTML
-    (``/v1/providers/{provider}/health``, the probe the VLM health check uses
-    too), publishes the export with that provider and can store its files. An
-    older Toolbox has no such provider, so it is not ready.
+    the extraction needs, the one that assembles the document and the one that
+    exports TXT and HTML (``/v1/providers/{provider}/health``, the probe the
+    VLM health check uses too), publishes the last two capabilities with those
+    providers and can store the exported files. An older Toolbox has no such
+    provider, so it is not ready.
     """
-    export = Requirement(CANONICAL_EXPORT, settings.toolbox_canonical_export_provider)
-    providers = {settings.toolbox_provider, settings.toolbox_canonical_export_provider}
+    required = [
+        Requirement(CANONICAL_PREPARE, settings.toolbox_canonical_prepare_provider),
+        Requirement(CANONICAL_EXPORT, settings.toolbox_canonical_export_provider),
+    ]
+    providers = {settings.toolbox_provider, *(item.provider for item in required)}
     if settings.fusion_mode == "dual":
         providers.add(settings.fusion_secondary_provider)
     for endpoint in toolbox_endpoints(core_config_from_settings().toolbox):
@@ -58,7 +65,7 @@ async def ready() -> JSONResponse:
         else:
             if await endpoint_serves(
                 endpoint,
-                [export],
+                required,
                 api_key=settings.toolbox_api_key,
                 timeout_seconds=TOOLBOX_STORAGE_TIMEOUT_SECONDS,
             ):

@@ -94,7 +94,15 @@ if engine == "structure":
 else:
     import inspect
     import backend.service as core_service
+    import pytest
     from acessilia_core.config import CoreConfig
+
+    # The Toolbox assembles the document; the Core suite's stand-in answers.
+    sys.path.append(str(core / "libs/core/tests"))
+    from assembly_support import executed_run
+    from canonical_prepare_support import CanonicalPrepareRecorder
+
+    CanonicalPrepareRecorder().install(pytest.MonkeyPatch())
 
     assert inspect.signature(core_service.process).parameters["config"].default is None
 
@@ -131,9 +139,7 @@ else:
         assert isinstance(config, CoreConfig)
         assert task_id == "adapter-smoke-task"
         calls.append(("pipeline", mode))
-        return {
-            "text": "Adapter smoke page",
-        }
+        return executed_run("Adapter smoke page")
 
     core_service.state_manager = SmokeStateManager()
     core_service.registrar_conversao = no_op

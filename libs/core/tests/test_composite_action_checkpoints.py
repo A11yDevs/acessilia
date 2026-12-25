@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import delivered
 from core_config_support import core_config
 from pddl_support import (
     READ,
@@ -95,11 +96,11 @@ def _run(monkeypatch, manifest, checkpoints, *, classify=False):
         monkeypatch.setattr(regions_method, "_classify_formula_regions", nothing)
     orchestrator = build_orchestrator(max_replans=1)
     orchestrator.information_structural = SimpleNamespace(process=lambda *a, **k: deepcopy(manifest))
-    return asyncio.run(orchestrator.execute(
+    return delivered(asyncio.run(orchestrator.execute(
         Path("/tmp/doc.pdf"), Path("/tmp"),
-        structured_output=True, config=CONFIG, model_calls=current_model_calls(),
+        config=CONFIG, model_calls=current_model_calls(),
         ports=RunPorts(region_cache=NoRegionCache(), checkpoints=checkpoints, operations=None),
-    ))
+    ))).payload
 
 
 def _pictures(count: int):

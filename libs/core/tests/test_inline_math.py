@@ -180,7 +180,7 @@ def test_txt_without_speech_drops_the_delimiters():
 def test_backend_inline_speech_has_no_formula_label(monkeypatch):
     monkeypatch.setattr(canonical_builder, "toolbox_verbalize_latex", lambda latex, **_kw: " s de t ")
 
-    assert canonical_builder.verbalize_inline_latex("s(t)", toolbox=toolbox_config()) == "s de t"
+    assert canonical_builder.verbalize_latex("s(t)", toolbox=toolbox_config()) == "s de t"
 
 
 class _PerFormulaEnricher:

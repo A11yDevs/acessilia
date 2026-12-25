@@ -8,6 +8,7 @@ them and the replan takes them as roots, and a checkpoint resume keeps them.
 from __future__ import annotations
 
 import pytest
+from assembly_support import delivered
 from inline_math_support import InlineMathRecorder
 from pddl_support import build_element, build_manifest, build_obligation
 
@@ -291,11 +292,11 @@ async def test_a_restored_block_is_repaired_in_the_same_job(
     # The tables are read inside the plan, by ``table-enrichment`` (#640, M2).
     monkeypatch.setattr(table_method, "_enrich_table_structures", noop)
 
-    payload = await orchestrator.execute(
-        tmp_path / "doc.pdf", tmp_path, structured_output=True,
+    payload = delivered(await orchestrator.execute(
+        tmp_path / "doc.pdf", tmp_path,
         config=core_config(document={"legacy_unicode_repair": "repair"}),
         model_calls=current_model_calls(), ports=RunPorts.none(),
-    )
+    )).payload
 
     assert payload["canonical_metadata"]["pddl_unsatisfied_obligations"] == []
     # The restored block reached the document, with its dotless i repaired.
@@ -369,11 +370,11 @@ async def test_a_restored_math_block_is_marked_after_the_replan(
 
     orchestrator = build_orchestrator(max_replans=1)
     orchestrator.information_structural = SimpleNamespace(process=lambda *a, **k: manifest)
-    payload = await orchestrator.execute(
-        tmp_path / "doc.pdf", tmp_path, structured_output=True,
+    payload = delivered(await orchestrator.execute(
+        tmp_path / "doc.pdf", tmp_path,
         config=core_config(document={"legacy_unicode_repair": "off"}),
         model_calls=current_model_calls(), ports=RunPorts.none(),
-    )
+    )).payload
 
     assert "The relation $h\\neq0$ holds." in payload["text"]
     blocks = [block for page in payload["pages"] for block in page["blocks"]]

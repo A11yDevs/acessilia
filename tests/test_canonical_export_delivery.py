@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from assembly_support import executed_run
 from canonical_export_support import HttpToolbox, uploaded_request, use_real_transport
 
 from acessilia_core.i18n import t
@@ -199,7 +200,8 @@ def _forget_in_memory() -> None:
 async def _run(monkeypatch, tmp_path, *, recovery: bool, process=None, email=None, scope=None):
     from backend import service
 
-    async def finished(*_args, **_kwargs):
+    async def finished(*_args, on_executed, **_kwargs):
+        on_executed()
         return DOCUMENT
 
     monkeypatch.setattr(service, "process", process or finished)
@@ -240,9 +242,11 @@ async def test_a_job_delivers_every_format(toolbox, monkeypatch, tmp_path, recov
 
 @pytest.mark.asyncio
 async def test_a_resumed_job_admits_no_execution_while_processing(toolbox, monkeypatch, tmp_path):
+    from backend import service
+
     scopes = []
 
-    async def process(*_args, **_kwargs):
+    async def execute(*_args, **_kwargs):
         scopes.append(is_automatic_recovery())
         client = ToolboxCanonicalExportClient(base_url=BASE_URL, retries=0)
         try:
@@ -254,7 +258,10 @@ async def test_a_resumed_job_admits_no_execution_while_processing(toolbox, monke
         finally:
             await client.close()
 
-    outcome, _status, files = await _run(monkeypatch, tmp_path, recovery=True, process=process)
+    monkeypatch.setattr(service.agente, "execute", execute)
+    outcome, _status, files = await _run(
+        monkeypatch, tmp_path, recovery=True, process=service.process
+    )
 
     assert outcome != "done"
     assert scopes == [True]
@@ -562,12 +569,14 @@ async def test_processing_a_resumed_job_keeps_the_delivery_it_had(
     from backend import service
     from backend.config.core_config import core_config_from_settings
 
-    async def pipeline(path, *_args, **_kwargs):
-        return await service._execute_pipeline(
+    async def pipeline(path, *_args, on_executed, **_kwargs):
+        await service._execute_pipeline(
             path, None, "normal", None, False, core_config_from_settings(), "job", RunOutcome()
         )
+        on_executed()
+        return DOCUMENT
 
-    monkeypatch.setattr(service.agente, "execute", AsyncMock(return_value=DOCUMENT))
+    monkeypatch.setattr(service.agente, "execute", AsyncMock(return_value=executed_run()))
     monkeypatch.setattr(settings, "toolbox_verify_authority", verify)
     toolbox.interrupt["html"] = _crash(monkeypatch)
     await _crashed_run(monkeypatch, tmp_path)

@@ -217,8 +217,8 @@
       "classification": "verification",
       "family": "formulas",
       "sources": [
-        "libs/core/src/acessilia_core/pipeline/formula_conversions.py::invalidate_affected_conversions",
-        "libs/core/src/acessilia_core/pipeline/formula_conversions.py::project_payload_conversions",
+        "libs/core/src/acessilia_core/pipeline/formula_conversions.py::recorded_conversions",
+        "libs/core/src/acessilia_core/pipeline/formula_conversions.py::drop_conversions",
         "libs/core/src/acessilia_core/pipeline/enrichment/inline_math.py::inline_math_renewed"
       ],
       "summary": "New variable evidence drops only the conversions whose recorded variables would change the marked LaTeX (#871); verbalize-formula stays satisfied and the canonical build recomputes them as a projection of the final manifest (ADR-0036).",
@@ -278,7 +278,7 @@
       "family": "output",
       "sources": [
         "libs/core/src/acessilia_core/pipeline/canonical_builder.py::_enrich_math_blocks",
-        "libs/core/src/acessilia_core/pipeline/canonical_builder.py::_ToolboxMathEnricher"
+        "libs/core/src/acessilia_core/pipeline/canonical_builder.py::ToolboxMathEnricher"
       ],
       "summary": "Final canonical construction regenerates math representations that #871 invalidated, through capability calls outside ExecutorAgent.",
       "disposition": "Measure this separately; production pilot acceptance cannot rely on hidden post-plan semantic completion. The pilot plans conversion and verbalization as actions (#934 PR 2); the canonical build still regenerates them until the profile is wired (#1012)."

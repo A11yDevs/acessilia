@@ -166,6 +166,36 @@ def _canonical_export_is_answered():
         yield
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _the_document_assembly_is_answered():
+    """``document.canonical.prepare@1`` answers with the core suite's stand-in."""
+    from canonical_prepare_support import CanonicalPrepareRecorder
+
+    with pytest.MonkeyPatch.context() as patch:
+        CanonicalPrepareRecorder().install(patch)
+        yield
+
+
+@pytest.fixture
+def canonical_prepare(monkeypatch):
+    """The ``document.canonical.prepare@1`` stand-in, recording what the Core sent."""
+    from canonical_prepare_support import CanonicalPrepareRecorder
+
+    return CanonicalPrepareRecorder().install(monkeypatch)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _differential_run_asks_for_the_assembly():
+    """The differential run delivers through the Toolbox's assembly (12B).
+
+    ``runner.py`` keeps the run of the recorded trees, and with it the
+    references their ``harness_sha256``.
+    """
+    from tests.differential import assembled_run
+
+    assembled_run.install()
+
+
 @pytest.fixture
 def canonical_export(monkeypatch):
     """The ``document.export.canonical@1`` stand-in, recording what the Core sent."""

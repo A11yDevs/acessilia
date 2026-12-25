@@ -120,6 +120,7 @@ operations, with the decision part staying in the core:
 | PDF/UA audit | `libs/core/src/acessilia_core/toolbox/pdf_ua_audit.py` | `pdf.validate.pdf_ua` | what a failed audit does to the job |
 | Text spans | `libs/core/src/acessilia_core/toolbox/text_spans.py` | already `ToolboxPdfClient.text_spans_by_page` (#455) | which pages, the per-document cache |
 | Pandoc export | `libs/core/src/acessilia_core/export/canonical_export.py` | `document.export.pdf_ua@2`, `document.export.docx@2` | which profile, which formats, how many renders to recover refused math |
+| Assembly of the canonical document | `libs/core/src/acessilia_core/pipeline/assembly.py` | `document.canonical.prepare` | which elements, which formula conversions still hold, the sentences it may add, the accepted runtime versions |
 | Canonical export (TXT, HTML) | `libs/core/src/acessilia_core/export/canonical_export.py` | `document.export.canonical` | which format, the export gate before the call, the accepted runtime versions |
 
 **Phase 4 outcome (#470).** Two of these are SDK operations, and the core

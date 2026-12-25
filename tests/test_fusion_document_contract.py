@@ -4,9 +4,9 @@ import hashlib
 from pathlib import Path
 
 import pytest
+from assembly_support import assembled_pages, delivered_payload
 
 from acessilia_core.manifest.models import PageDescriptor, ProcessingManifest
-from acessilia_core.pipeline import payload as pipeline_payload
 from acessilia_core.pipeline.handlers import fusion as fusion_handlers
 from acessilia_core.ports import RunPorts
 from backend.config.settings import settings
@@ -40,7 +40,7 @@ def test_fusion_output_contains_recovered_text_and_valid_references(monkeypatch,
     updated, report = orchestrator.executor.execute(plan, source, dry_run=False)
     assert report.status == "completed"
     ProcessingManifest.model_validate(updated.model_dump())
-    result = pipeline_payload.build_pddl_structured_payload(
+    result = delivered_payload(
         file_path=tmp_path / "doc.pdf", manifest=updated, plan=plan,
         planner_backend="internal", execution_report=report, comparison=None,
     )
@@ -118,7 +118,7 @@ def test_recovered_pages_and_extra_blocks_reach_output(monkeypatch, tmp_path):
     ProcessingManifest.model_validate(source.model_dump())
     assert len(source.elements) == 3
     assert [element.reading_order for element in source.elements] == [1, 2, 3]
-    pages = pipeline_payload._manifest_pages_to_payload(source)
+    pages = assembled_pages(source)
     assert [page["page_number"] for page in pages] == [1, 2]
     assert "Additional recovered block" in pages[0]["text"]
     assert "Recovered page two" in pages[1]["text"]

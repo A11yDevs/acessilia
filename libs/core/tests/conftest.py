@@ -11,6 +11,7 @@ from typing import TypeVar
 
 import pytest
 from canonical_export_support import CanonicalExportRecorder, canonical_export  # noqa: F401 - a fixture
+from canonical_prepare_support import canonical_prepare  # noqa: F401 - a fixture
 from fusion_candidate_support import fusion_candidate  # noqa: F401 - a fixture (#804)
 from fusion_compare_support import fusion_compare  # noqa: F401 - a fixture (#1130)
 from reading_support import toolbox  # noqa: F401 - a fixture (#934 PR 3c-2)
@@ -70,6 +71,16 @@ def _canonical_export_is_answered():
     """
     with pytest.MonkeyPatch.context() as patch:
         CanonicalExportRecorder().install(patch)
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _the_document_assembly_is_answered():
+    """``document.canonical.prepare@1`` answers with the core suite's stand-in."""
+    from canonical_prepare_support import CanonicalPrepareRecorder
+
+    with pytest.MonkeyPatch.context() as patch:
+        CanonicalPrepareRecorder().install(patch)
         yield
 
 

@@ -84,6 +84,7 @@ PROVIDER_DEFAULTS: dict[str, str] = {
     "toolbox_pdf_validate_provider": "verapdf",
     "toolbox_docx_provider": "pandoc-docx",
     "toolbox_canonical_export_provider": "docstruct-export",
+    "toolbox_canonical_prepare_provider": "docstruct-canonical",
     "toolbox_fusion_candidate_provider": "docstruct-fusion",
     "toolbox_fusion_compare_provider": "docstruct-fusion",
     "toolbox_structure_repair_provider": "docstruct-structure",
@@ -120,6 +121,7 @@ _BINDINGS: dict[tuple[str, int], tuple[str | None, bool]] = {
     ('dataset.sync', 1): (None, True),
     ('document.adjudicate.page', 1): ('page-judgement@1', True),
     ('document.adjudicate.region', 1): ('region-transcription@1', True),
+    ('document.canonical.prepare', 1): ('canonical-prepare-result@1', True),
     ('document.export.canonical', 1): ('canonical-export-result@1', True),
     ('document.export.docx', 2): ('canonical-export-result@2', True),
     ('document.export.pdf_ua', 2): ('canonical-export-result@2', True),
@@ -285,6 +287,12 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     _selected(
         "document.export.canonical", 1, "Canonical export",
         provider_key="toolbox_canonical_export_provider",
+    ),
+    # The accepted elements assembled into pages and a canonical document (#804).
+    # It calls no other capability: the caller converts the formulas.
+    _selected(
+        "document.canonical.prepare", 1, "Canonical document assembly",
+        provider_key="toolbox_canonical_prepare_provider",
     ),
     # Spoken audio (MP3) for the audio description: the Toolbox synthesizes it
     # and stores it as an artifact (#643, acessilia-toolbox#73).
