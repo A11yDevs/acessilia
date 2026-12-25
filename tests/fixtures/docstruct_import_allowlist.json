@@ -199,6 +199,8 @@
         "validate_against_schema"
       ],
       "libs/core/src/acessilia_core/pipeline/validators.py": [
+        "MSG_INCONSISTENT_CODE_INDENT",
+        "MSG_TABLE_AST_WIDTH_INCONSISTENT",
         "audit_canonical_document",
         "validate_canonical_document",
         "validate_export_profile",

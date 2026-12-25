@@ -79,7 +79,8 @@ e da #612 (a #621 removeu os cinco wrappers finos `refine_reading_order`,
 `_pair_block`, `_letterhead_groups`, `_recover_empty_lettered_list_items` e
 `_implicit_product_variables` em favor de imports diretos do docstruct; a
 #623/#631 adicionou os adaptadores `apply_page_routes` e
-`fuse_extraction_payloads` em `pipeline/fusion.py`), 14 funções de nível de
+`fuse_extraction_payloads` em `pipeline/fusion.py`) e da
+tarefa 12B-3 da AEP-0002, 12 funções de nível de
 módulo têm o mesmo nome em `libs/core/src` e `libs/docstruct/src`. 9 são
 adaptadores que chamam o docstruct, então não há duplicação nelas:
 - `pipeline/canonical_builder.py` (`sanitize_canonical_document`) e

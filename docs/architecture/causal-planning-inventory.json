@@ -277,7 +277,6 @@
       "classification": "mixed",
       "family": "output",
       "sources": [
-        "libs/core/src/acessilia_core/pipeline/canonical_builder.py::_enrich_math_blocks",
         "libs/core/src/acessilia_core/pipeline/canonical_builder.py::ToolboxMathEnricher"
       ],
       "summary": "Final canonical construction regenerates math representations that #871 invalidated, through capability calls outside ExecutorAgent.",
