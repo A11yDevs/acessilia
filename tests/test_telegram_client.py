@@ -34,6 +34,7 @@ from frontend.telegram.messages import (
     MSG_MODE_MEDIO_ON,
     MSG_MODE_NORMAL_ON,
     MSG_MODE_OCR_ON,
+    MSG_PACKAGE_CHECK_ORIGINAL,
     MSG_PACKAGE_PDF_UA_MISSING,
     MSG_TELEGRAM_FILE_TOO_LARGE,
 )
@@ -267,6 +268,20 @@ def test_the_download_message_says_the_html_is_missing_in_the_user_locale(doc_mo
 
     assert LOG_HTML_TOO_MANY_IMAGES in text
     assert LOG_HTML_TOO_MANY_IMAGES not in plain
+
+
+def test_the_download_message_lists_what_to_check_in_the_original(doc_module_isolated):
+    status = {**_done_status(), "avisos": ["Check page 7 of the original.", "Check page 9 of the original."]}
+    token = set_request_locale("en")
+    try:
+        text = doc_module_isolated._download_message(status, None)
+        plain = doc_module_isolated._download_message(_done_status(), None)
+    finally:
+        reset_request_locale(token)
+
+    listed = f"{MSG_PACKAGE_CHECK_ORIGINAL}\n- Check page 7 of the original.\n- Check page 9 of the original."
+    assert listed in text
+    assert MSG_PACKAGE_CHECK_ORIGINAL not in plain
 
 
 def test_document_flow_sends_the_download_link_in_the_user_locale(

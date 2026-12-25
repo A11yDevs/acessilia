@@ -34,6 +34,7 @@ from frontend.telegram.messages import (
     MSG_CONTACT_SERVER_FAILED,
     MSG_DOWNLOADING_FILE,
     MSG_FILE_RECEIVED,
+    MSG_PACKAGE_CHECK_ORIGINAL,
     MSG_PACKAGE_EMAIL_CONFIGURED,
     MSG_PACKAGE_PDF_UA_MISSING,
     MSG_PHOTO_RECEIVED,
@@ -285,7 +286,7 @@ async def _finish_job(
 
 
 def _download_message(status: dict, email: str | None) -> str:
-    """The success message, including the notes on a missing PDF/UA or HTML and on the e-mail."""
+    """The success message, including what to check in the original and the notes on a missing PDF/UA or HTML and on the e-mail."""
     url = status.get("download_url")
     msg = t(MSG_ACCESSIBLE_PACKAGE_READY).format(url=url)
     pdf_ua_failed = any(
@@ -300,6 +301,8 @@ def _download_message(status: dict, email: str | None) -> str:
         for locale in SUPPORTED_LOCALES
     ):
         msg += "\n\n⚠️ " + t(LOG_HTML_TOO_MANY_IMAGES)
+    if avisos := status.get("avisos"):
+        msg += "\n\n" + "\n- ".join([t(MSG_PACKAGE_CHECK_ORIGINAL), *avisos])
     if email:
         msg += "\n\n" + t(MSG_PACKAGE_EMAIL_CONFIGURED).format(email=email)
     return msg

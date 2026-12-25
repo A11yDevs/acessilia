@@ -67,6 +67,7 @@ from frontend.web.messages import (
     WEB_JOB_STATUS,
     WEB_JOB_TITLE,
     WEB_JOB_UNAVAILABLE,
+    WEB_JOB_WARNINGS,
     WEB_LOGO_ALT,
     WEB_RATE_LIMIT_EXCEEDED,
     WEB_SUCCESS_QUEUED,
@@ -361,6 +362,7 @@ async def job_receipt(request: Request, task_id: str):
             "job_failure_email_sent": t(WEB_JOB_FAILURE_EMAIL_SENT),
             "job_failure_email_failed": t(WEB_JOB_FAILURE_EMAIL_FAILED),
             "job_status": t(WEB_JOB_STATUS), "job_errors": t(WEB_JOB_ERRORS),
+            "job_warnings": t(WEB_JOB_WARNINGS),
             "job_home": t(WEB_JOB_HOME)},
     )
 

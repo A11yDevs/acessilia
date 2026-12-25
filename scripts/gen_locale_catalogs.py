@@ -481,6 +481,7 @@ from frontend.telegram.messages import (
     MSG_OLLAMA_OFFLINE,
     MSG_OLLAMA_ONLINE,
     MSG_OLLAMA_UNEXPECTED,
+    MSG_PACKAGE_CHECK_ORIGINAL,
     MSG_PACKAGE_EMAIL_CONFIGURED,
     MSG_PACKAGE_PDF_UA_MISSING,
     MSG_PHOTO_RECEIVED,
@@ -546,6 +547,7 @@ from frontend.web.messages import (
     WEB_JOB_STATUS,
     WEB_JOB_TITLE,
     WEB_JOB_UNAVAILABLE,
+    WEB_JOB_WARNINGS,
     WEB_LOGO_ALT,
     WEB_RATE_LIMIT_EXCEEDED,
     WEB_SUCCESS_QUEUED,
@@ -592,6 +594,7 @@ MESSAGES: tuple[str, ...] = (
     WEB_JOB_UNAVAILABLE,
     WEB_JOB_STATUS,
     WEB_JOB_ERRORS,
+    WEB_JOB_WARNINGS,
     WEB_JOB_HOME,
     WEB_JOB_EMAIL_UNKNOWN,
     STAGE_CANCELLATION_REQUESTED,
@@ -669,6 +672,7 @@ MESSAGES: tuple[str, ...] = (
     MSG_WAITING_IN_QUEUE,
     MSG_DOWNLOAD_LINK_EMAILED,
     MSG_ACCESSIBLE_PACKAGE_READY,
+    MSG_PACKAGE_CHECK_ORIGINAL,
     MSG_PACKAGE_PDF_UA_MISSING,
     MSG_PACKAGE_EMAIL_CONFIGURED,
     MSG_PROCESSING_ERROR_GENERIC,
@@ -1330,6 +1334,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         WEB_JOB_UNAVAILABLE: 'O status está temporariamente indisponível. Atualize esta página para tentar novamente.',
         WEB_JOB_STATUS: 'Status',
         WEB_JOB_ERRORS: 'Avisos do processamento',
+        WEB_JOB_WARNINGS: 'Confira no documento original',
         WEB_JOB_HOME: 'Enviar outro documento',
         WEB_JOB_EMAIL_UNKNOWN: 'Não foi possível confirmar a entrega do e-mail. Você pode baixar seus arquivos aqui.',
         WEB_JOB_FAILURE_EMAIL_SENT: 'Enviamos um e-mail sobre esta falha.',
@@ -1538,6 +1543,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         MSG_ACCESSIBLE_PACKAGE_READY: (
             "✅ Pacote acessível gerado!\n\n📥 Link para download (válido por 7 dias):\n{url}"
         ),
+        MSG_PACKAGE_CHECK_ORIGINAL: "⚠️ Confira no documento original:",
         MSG_PACKAGE_PDF_UA_MISSING: (
             "⚠️ Não foi possível gerar o PDF/UA, o único PDF do pacote: "
             "o pacote segue sem PDF."

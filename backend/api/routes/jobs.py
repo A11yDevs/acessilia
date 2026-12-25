@@ -183,6 +183,7 @@ async def job_status(request: Request, task_id: str):
         progresso=job.get("progresso", 0.0),
         etapa_atual=job.get("etapa_atual", ""),
         erros=job.get("erros", []),
+        avisos=job.get("avisos", []),
         download_url=job.get("download_url"),
         criado_em=job.get("inicio"),
         fim=job.get("fim"),

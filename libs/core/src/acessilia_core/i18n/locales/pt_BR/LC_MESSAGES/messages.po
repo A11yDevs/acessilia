@@ -92,6 +92,9 @@ msgstr "Status"
 msgid "Processing notices"
 msgstr "Avisos do processamento"
 
+msgid "Check in the original document"
+msgstr "Confira no documento original"
+
 msgid "Send another document"
 msgstr "Enviar outro documento"
 
@@ -456,6 +459,9 @@ msgstr ""
 "\n"
 "📥 Link para download (válido por 7 dias):\n"
 "{url}"
+
+msgid "⚠️ Check in the original document:"
+msgstr "⚠️ Confira no documento original:"
 
 msgid ""
 "⚠️ The PDF/UA could not be generated, the package's only PDF: the package"

@@ -87,6 +87,10 @@
                     <a href="{{ download_path }}" class="btn btn-primary btn-lg">{{ job_download }}</a>
                 </div>
                 {% endif %}
+                {% if job.avisos %}
+                <h2 class="h5 mt-4">{{ job_warnings }}</h2>
+                <ul>{% for warning in job.avisos %}<li>{{ warning }}</li>{% endfor %}</ul>
+                {% endif %}
                 {% if job.erros %}
                 <h2 class="h5 mt-4">{{ job_errors }}</h2>
                 <ul>{% for error in job.erros %}<li>{{ error }}</li>{% endfor %}</ul>
