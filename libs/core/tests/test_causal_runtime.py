@@ -12,12 +12,13 @@ from types import SimpleNamespace
 import pytest
 from causal_support import SearchPlanner
 from core_config_support import default_core_config
-from pddl_support import build_element, build_manifest
+from pddl_support import build_element, build_manifest, build_orchestrator
 from test_causal_catalogue import pilot_snapshot
 from test_causal_checkpoint_store import MemoryCheckpoints
 from test_causal_stage import MATHML, _obligation, _writer
 from test_payload_elements_characterization import _element, _manifest, _plan, _report
 
+from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.execution.causal_actions import (
     CausalActionRegistry,
     CausalCallInterrupted,
@@ -27,7 +28,7 @@ from acessilia_core.execution.causal_checkpoint_store import (
     JobCausalCheckpointStore,
 )
 from acessilia_core.manifest.models import validate_delivered_manifest
-from acessilia_core.pipeline import causal_runtime, causal_stage
+from acessilia_core.pipeline import causal_runtime, causal_stage, preflight
 from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from acessilia_core.pipeline.causal_runtime import (
     discard_causal_checkpoint,
@@ -36,8 +37,10 @@ from acessilia_core.pipeline.causal_runtime import (
     require_profile,
     run_causal_formulas,
 )
+from acessilia_core.pipeline.handlers import formula as formula_handlers
 from acessilia_core.pipeline.payload import build_pddl_structured_payload
 from acessilia_core.ports import PHASE_CAUSAL, RunPorts
+from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 
 LATEX = r"a(b+c) = \frac{1}{2}"
 
@@ -55,6 +58,8 @@ def stage(monkeypatch):
     state = SimpleNamespace(snapshot=pilot_snapshot(default_core_config()), failing=False, made=[])
 
     class Cache:
+        last_error = None
+
         async def get(self):
             return state.snapshot
 
@@ -386,3 +391,34 @@ def test_a_corrupted_checkpoint_in_a_valid_envelope_falls_back_and_is_kept(tmp_p
     assert record["reason"] == "CausalCheckpointRejected" and any(reason in line for line in logged)
     assert json.dumps(checkpoints.phases[PHASE_CAUSAL], sort_keys=True) == kept  # kept for diagnosis
     assert len(stage.made) == made and len(checkpoints.saved) == saved and _unchanged(manifest, before)
+
+
+# --- the whole run ------------------------------------------------------------------------------
+
+
+def test_a_formula_only_the_stage_converts_is_delivered_without_a_false_warning(tmp_path, planner, stage, monkeypatch):
+    # The 2.4 run fails on the formula and ends; the stage then delivers it (#1284 review).
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    def refuse(*_args, **_kwargs):
+        raise MathCapabilityUnavailable("math.convert", "down")
+
+    manifest, source = _job(tmp_path)
+    monkeypatch.setattr(preflight, "inspect_source_media", nothing)
+    monkeypatch.setattr(formula_handlers, "toolbox_convert_latex", refuse)
+    monkeypatch.setattr(formula_handlers, "toolbox_verbalize_latex", refuse)
+    orchestrator = build_orchestrator(max_replans=1)
+    orchestrator.information_structural = SimpleNamespace(process=lambda *_a, **_k: manifest.model_copy(deep=True))
+    orchestrator.planning_profile, orchestrator.fast_downward = "causal@1", planner
+
+    payload = asyncio.run(orchestrator.execute(
+        source, tmp_path, structured_output=True, config=_config(tmp_path), model_calls=current_model_calls(),
+        ports=RunPorts(region_cache=RunPorts.none().region_cache, checkpoints=None, operations=None),
+    ))
+
+    metadata = payload["canonical_metadata"]
+    assert metadata["pddl_execution_status"] == "replan-required"  # what the 2.4 run did stays on record
+    assert metadata["pddl_unsatisfied_obligations"] == []
+    assert not [line for line in payload["technical_warnings"] if "not satisfied" in line]
+    assert payload["pages"][0]["blocks"][0]["metadata"]["mathml"] == MATHML

@@ -364,6 +364,10 @@ from acessilia_core.pipeline.payload import (
     MSG_SCENE_TEXT_IN_PICTURE,
     MSG_TABLES_NOT_READ,
 )
+from acessilia_core.pipeline.unread_formulas import (
+    MSG_FORMULAS_NOT_READ,
+    MSG_UNREAD_FORMULA_TEXT,
+)
 from acessilia_core.planning.messages import (
     MSG_ACTION_REJECTS_EXECUTION_PARAMETERS,
     MSG_COMPARISON_OUTCOME_KEY_MISMATCH,
@@ -841,6 +845,7 @@ MESSAGES: tuple[str, ...] = (
     # Labels the HTML export adds to the page (libs/core/src/acessilia_core/export/messages.py).
     MSG_HTML_TABLE_OF_CONTENTS,
     MSG_UNDESCRIBED_PICTURE_ALT,
+    MSG_UNREAD_FORMULA_TEXT,
     MSG_LETTERHEAD_TEXT,
     MSG_SCENE_TEXT_IN_PICTURE,
     MSG_OBJECT_MARKER_IMAGE,
@@ -1880,6 +1885,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         # Labels of the HTML export (pt-BR mirrors of the MSG_HTML_* ids above).
         MSG_HTML_TABLE_OF_CONTENTS: "Sumário",
         MSG_UNDESCRIBED_PICTURE_ALT: "Imagem sem descrição textual.",
+        MSG_UNREAD_FORMULA_TEXT: (
+            "Fórmula não reconhecida. O texto a seguir pode ter perdido frações, "
+            "expoentes e índices: {text}"
+        ),
         MSG_LETTERHEAD_TEXT: "Logotipo. {lines}.",
         MSG_SCENE_TEXT_IN_PICTURE: "Texto visível na imagem: {fragments}.",
         MSG_OBJECT_MARKER_IMAGE: "imagem",
@@ -2423,6 +2432,15 @@ PLURAL_MESSAGES: tuple[tuple[tuple[str, str], dict[str, tuple[str, str]]], ...] 
     (
         MSG_TABLES_NOT_READ,
         {"pt_BR": ("{count} tabela não pôde ser lida.", "{count} tabelas não puderam ser lidas.")},
+    ),
+    (
+        MSG_FORMULAS_NOT_READ,
+        {
+            "pt_BR": (
+                "{count} fórmula não foi reconhecida: entregue como o texto original, com aviso.",
+                "{count} fórmulas não foram reconhecidas: entregues como o texto original, com aviso.",
+            )
+        },
     ),
     (
         LOG_PDDL_VISION_RETRY_PASS_PICTURES,

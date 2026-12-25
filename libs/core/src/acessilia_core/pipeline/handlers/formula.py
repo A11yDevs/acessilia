@@ -34,6 +34,7 @@ from acessilia_core.pipeline.formula_conversions import (
     record_conversion,
 )
 from acessilia_core.pipeline.handlers import messages as step_messages
+from acessilia_core.pipeline.unread_formulas import is_unread_formula
 from acessilia_core.toolbox.toolbox_math_tools import (
     MSG_MATHML_UNAVAILABLE,
     MSG_SPEECH_UNAVAILABLE,
@@ -129,6 +130,8 @@ def _formula_method_handler(method: _FormulaMethod, name: str, doc: str) -> Form
         produced = 0
         variables = document_variables(manifest)
         for element in elements:
+            if is_unread_formula(element, manifest.source.media_type):
+                continue  # its text is not LaTeX: a conversion would change the meaning
             try:
                 produced += bool(method.produce(element, variables, toolbox=config.toolbox))
             except MathCapabilityUnavailable as exc:

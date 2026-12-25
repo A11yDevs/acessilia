@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-from pddl_support import build_element, build_manifest
+from pddl_support import READ, build_element, build_manifest
 
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.canonical_builder import build_canonical_document
@@ -164,16 +164,16 @@ def test_provenance_survives_a_checkpoint_round_trip() -> None:
 def test_the_payload_projects_the_final_variables_and_the_canonical_result() -> None:
     """Evidence a later step adds still invalidates the conversion, and the
     delivered canonical document regenerates it with the final variables."""
-    formula = build_element("f1", "formula", text="g(12+g)", reading_order=1)
+    formula = build_element("f1", "formula", text="g(12+g)", reading_order=1, metadata=dict(READ))
     _converted(formula)
     unaffected = build_element(
         "f2",
         "formula",
         text="x = 1",
         reading_order=2,
-        metadata={"mathml": "<math>kept</math>", "verbalization": "x igual a 1"},
+        metadata={**READ, "mathml": "<math>kept</math>", "verbalization": "x igual a 1"},
     )
-    evidence = build_element("f3", "formula", text="g = 7", reading_order=3)
+    evidence = build_element("f3", "formula", text="g = 7", reading_order=3, metadata=dict(READ))
     manifest = build_manifest([formula, unaffected, evidence], [])
 
     payload = _payload(manifest)
@@ -232,7 +232,7 @@ def test_scene_text_is_not_a_page_block_or_conversion_evidence() -> None:
     manifest -> payload -> canonical boundary without the enricher receiving
     marked LaTeX.
     """
-    formula = build_element("f1", "formula", text="h(12+h)", reading_order=1)
+    formula = build_element("f1", "formula", text="h(12+h)", reading_order=1, metadata=dict(READ))
     _converted(formula)
     picture = build_element(
         "pic-1", "picture", text="A photographed bench.", reading_order=2

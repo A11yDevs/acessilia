@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 import pytest
-from pddl_support import build_element, build_manifest
+from pddl_support import READ, build_element, build_manifest
 from reading_support import refuse, with_crop
 
 from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS
@@ -311,7 +311,7 @@ def test_results_this_core_produced_are_facts_while_current():
 def test_a_result_a_new_variable_changes_is_not_a_fact():
     formula = _formula(text=r"a(b+c) = \frac{1}{2}")
     _converted(formula, document_variables(build_manifest([formula], [])))
-    variable = _formula("f2", text="a = 3", reading_order=2)
+    variable = _formula("f2", text="a = 3", reading_order=2, **READ)
     assert "(has-mathml f1)" not in _facts(formula, variable)
 
 

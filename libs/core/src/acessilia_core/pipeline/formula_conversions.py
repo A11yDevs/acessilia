@@ -47,6 +47,7 @@ from acessilia_core.manifest.derived import (
 )
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.elements import _element_to_block, _text_kept_by_picture
+from acessilia_core.pipeline.unread_formulas import with_unread_as_text
 from docstruct.canonical import payload_math_variables
 from docstruct.text.implicit_products import (
     implicit_product_variables,
@@ -58,7 +59,7 @@ from docstruct.text.math_spans import block_prose, inline_math_sources
 def document_variables(manifest: ProcessingManifest) -> frozenset[str]:
     """The letters the document uses as variables, from all its formulas.
 
-    Read from every formula element and every inline span of the manifest, so
+    Read from every formula with LaTeX and every inline span of the manifest, so
     the handlers mark products consistently during the plan. The canonical
     build reads the delivered payload instead (``payload_math_variables`` in
     :func:`project_payload_conversions`), which drops content the manifest
@@ -67,7 +68,7 @@ def document_variables(manifest: ProcessingManifest) -> frozenset[str]:
     (#1012).
     """
     sources: list[str] = []
-    for element in manifest.elements:
+    for element in with_unread_as_text(manifest.elements, manifest):
         blocks = [
             _element_to_block(item)
             for item in [element, *_text_kept_by_picture(element)]

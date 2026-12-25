@@ -2,6 +2,30 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.75 — uma fórmula que ninguém leu é entregue como texto, não como fórmula (#1068)
+
+A camada de texto de um PDF guarda os caracteres de uma fórmula e perde a
+estrutura: ½at² chega como `1 2 a t 2`. Até aqui, sem leitura aceita, esse texto
+era convertido como se fosse LaTeX e gerava MathML válido e fala com outro
+sentido.
+
+- Uma fórmula só é convertida quando o LaTeX tem origem conhecida: uma leitura
+  aceita (`math.recognize` ou o modelo de visão), LaTeX do extrator (pela
+  marcação, ou porque o extrator reconheceu a fórmula, como faz o MinerU), ou
+  uma fonte sem camada de texto (DOCX, HTML). O perfil causal só aceita uma
+  leitura registrada ou a marcação, e por isso lê de novo o `x = 2` do MinerU.
+- Qualquer outra é entregue como parágrafo com o texto original, depois de um
+  aviso, no idioma do documento, de que ela não foi reconhecida e pode ter
+  perdido frações, expoentes e índices. Isso vale para leitura rejeitada,
+  provedor que falhou, região sem recorte e reconhecimento que não rodou.
+- O seu `verbalize-formula` vai para `human-review`, o job entrega mesmo assim e
+  `technical_warnings` conta essas fórmulas. O resultado não vai para o cache.
+  No perfil causal, a fórmula que a etapa dele lê depois é entregue como fórmula.
+- A conversão desse texto num checkpoint antigo não é entregue. O cache de
+  processamento do serviço muda de versão, e resultados antigos não são
+  reaproveitados.
+- Uma leitura errada que concorda com a camada de texto continua sendo aceita.
+
 ## 0.3.74 — o job não grava mais o Markdown de benchmark (AEP-0002, tarefa 12A-4)
 
 Cada conversão gravava um arquivo interno `*.drbench.md`, que nenhum usuário
