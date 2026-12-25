@@ -2,6 +2,22 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.78 — a misread table or code block no longer fails the job (#1282, #1283)
+
+- A table with rows of different widths, or a code block without indentation, is
+  delivered as it was read. The document says which pages to check in
+  `technical_warnings`, and so does the result e-mail
+  (`pipeline.validators.reading_warnings`). Both were audit blockers that failed
+  the job at the TXT export. See the amendment to ADR-0026.
+- docstruct 0.6.5: those two findings of `audit_canonical_document` move from
+  `BLOCKER` to `WARNING`, and `validate_canonical_document` no longer returns them.
+  In TXT, a table header has its own lines when no row below it has a cell under
+  every column of it; text of it was lost before.
+- The Core accepts Docstruct 0.6.5 beside 0.6.4 from the Toolbox, in the canonical
+  document, the exports, the fusion candidate and the text normalization. Deploy
+  this Core before the Toolbox that carries 0.6.5. With an older Toolbox these
+  documents are still refused at the export.
+
 ## 0.3.77 — the Toolbox renders DOCX and PDF/UA from the canonical document (AEP-0002, task 12A-3)
 
 The Core no longer builds the Pandoc AST. It sends the canonical document to

@@ -361,8 +361,11 @@ from acessilia_core.manifest.models import (
     MSG_UNKNOWN_PARENT,
 )
 from acessilia_core.pipeline.assembly_messages import (
+    MSG_CHECK_ORIGINAL_PAGES,
+    MSG_CODE_WITHOUT_INDENTATION,
     MSG_LETTERHEAD_TEXT,
     MSG_SCENE_TEXT_IN_PICTURE,
+    MSG_TABLES_WITH_UNEVEN_ROWS,
     MSG_UNDESCRIBED_PICTURE_ALT,
 )
 from acessilia_core.pipeline.handlers import messages as handler_messages
@@ -2457,6 +2460,30 @@ PLURAL_MESSAGES: tuple[tuple[tuple[str, str], dict[str, tuple[str, str]]], ...] 
                 "{count} fórmulas não foram reconhecidas: entregues como o texto original, com aviso.",
             )
         },
+    ),
+    (
+        MSG_TABLES_WITH_UNEVEN_ROWS,
+        {
+            "pt_BR": (
+                "{count} tabela foi entregue como foi lida, com linhas de larguras diferentes: "
+                "uma célula pode estar sob a coluna errada.",
+                "{count} tabelas foram entregues como foram lidas, com linhas de larguras diferentes: "
+                "uma célula pode estar sob a coluna errada.",
+            )
+        },
+    ),
+    (
+        MSG_CODE_WITHOUT_INDENTATION,
+        {
+            "pt_BR": (
+                "{count} bloco de código foi entregue sem recuo, que pode ter se perdido na leitura.",
+                "{count} blocos de código foram entregues sem recuo, que pode ter se perdido na leitura.",
+            )
+        },
+    ),
+    (
+        MSG_CHECK_ORIGINAL_PAGES,
+        {"pt_BR": ("Confira a página {pages} do original.", "Confira as páginas {pages} do original.")},
     ),
     (
         LOG_PDDL_VISION_RETRY_PASS_PICTURES,

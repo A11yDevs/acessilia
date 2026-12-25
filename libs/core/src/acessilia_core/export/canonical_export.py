@@ -45,10 +45,16 @@ from acessilia_sdk.toolbox.errors import ToolboxContractViolation
 
 #: The ``(provider, composition, docstruct)`` versions whose files the Core
 #: delivers. A closed set: a new version enters after its output is compared.
-SUPPORTED_EXPORT_VERSIONS = (("1.0.0", "canonical-export/1.1.0", "0.6.4"),)
+SUPPORTED_EXPORT_VERSIONS = (
+    ("1.0.0", "canonical-export/1.1.0", "0.6.4"),
+    ("1.0.0", "canonical-export/1.1.0", "0.6.5"),
+)
 #: The same for DOCX and PDF/UA, ``(composition, docstruct)``. Their provider is
 #: the renderer of each deployment, whose toolchain the receipt records.
-SUPPORTED_RENDER_VERSIONS = (("canonical-export/2.0.0", "0.6.4"),)
+SUPPORTED_RENDER_VERSIONS = (
+    ("canonical-export/2.0.0", "0.6.4"),
+    ("canonical-export/2.0.0", "0.6.5"),
+)
 #: The text the HTML page adds to the document, translated at each export.
 _HTML_LABELS = {
     "table_of_contents": MSG_HTML_TABLE_OF_CONTENTS,

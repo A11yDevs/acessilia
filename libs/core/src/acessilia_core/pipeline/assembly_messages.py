@@ -26,3 +26,18 @@ NO_TEXT_IN_DOCUMENT = (
 WARNING_NO_TEXT_IN_DOCUMENT = (
     "Documento sem texto extraivel; seção mínima gerada para manter exportação acessível."
 )
+
+#: Canonical English singular/plural msgids for content delivered as it was
+#: read although it looks misread, and for where to check it.
+MSG_TABLES_WITH_UNEVEN_ROWS: tuple[str, str] = (
+    "{count} table was delivered as read, with rows of different widths: a cell may be under the wrong column.",
+    "{count} tables were delivered as read, with rows of different widths: a cell may be under the wrong column.",
+)
+MSG_CODE_WITHOUT_INDENTATION: tuple[str, str] = (
+    "{count} code block was delivered without indentation, which may have been lost in reading.",
+    "{count} code blocks were delivered without indentation, which may have been lost in reading.",
+)
+MSG_CHECK_ORIGINAL_PAGES: tuple[str, str] = (
+    "Check page {pages} of the original.",
+    "Check pages {pages} of the original.",
+)

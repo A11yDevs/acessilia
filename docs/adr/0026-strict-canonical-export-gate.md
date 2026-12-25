@@ -79,3 +79,23 @@ no renderer side effects, localized bounded diagnostics and worker failure.
 Existing package isolation, builder/schema and pure-export parity gates remain.
 The optional six-document dataset is absent in this checkout; it supplies no
 claimed evidence and creates no skipped test.
+
+## Amendment (2026-12-25): content that looks misread does not block
+
+Issues [#1282](https://github.com/A11yDevs/acessilia/issues/1282) and
+[#1283](https://github.com/A11yDevs/acessilia/issues/1283). A table with rows of
+different widths and a code block without indentation were audit blockers, so one
+of them failed the whole job at the TXT, after the plan had accepted it.
+
+- From Docstruct 0.6.5 both are audit **warnings**. The table keeps the grid that
+  was read: the Core does not repair it. A table without a body, or with a cell
+  that is not text, still blocks. The order of the gate does not change.
+- Such content is delivered only because no text of it is lost. A test checks every
+  cell in the TXT, the HTML and the AST of DOCX and PDF/UA. The TXT did lose a
+  header when no row below it has a cell under every column of it, also in tables the
+  audit had always accepted. Each row of such a header is now a line before the rows.
+- The document names the pages to check in `technical_warnings`, and so does the
+  result e-mail.
+- The Toolbox applies the same audit. The Core that accepts Docstruct 0.6.5 (0.3.78)
+  must be running before the Toolbox moves to it. Until the Toolbox moves, it still
+  refuses these documents.

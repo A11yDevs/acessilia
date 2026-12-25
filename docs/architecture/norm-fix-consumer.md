@@ -35,15 +35,15 @@ removed too. The legacy fusion wrapper remains inventoried migration debt.
 processing/checkpoint identity. The availability gate requires the versioned
 capability and selected provider binding. Runtime responses must additionally
 prove one of a closed set of runtimes: provider 1.0.0 with Docstruct 0.5.8, or
-provider 1.1.1 with Docstruct 0.6.3 or 0.6.4. `docstruct` and `norm_fix` must be
+provider 1.1.1 with Docstruct 0.6.3, 0.6.4 or 0.6.5. `docstruct` and `norm_fix` must be
 equal, and the provenance records the versions received. A provider version
 repeated in `model_versions` must match it. The set holds
-the original pair, which also fixes the journal identity, the pair in use on the
-development server (1.1.1, 0.6.3) and the next one (1.1.1, 0.6.4). The pairs with
+the original pair, which also fixes the journal identity, the two published since
+(1.1.1 with 0.6.3 and with 0.6.4) and the next one (1.1.1, 0.6.5). The pairs with
 Docstruct 0.6.0 were only on the Toolbox's `develop`, from 2026-11-29 to
 2026-12-13. Their algorithm is the same; leaving them out is support policy, and a
-rollback to them is not supported. The three Docstruct
-releases ship an identical `norm_fix` module. An absent/older capability,
+rollback to them is not supported. The Docstruct
+releases of the set ship an identical `norm_fix` module. An absent/older capability,
 remote failure or incompatible runtime fails explicitly, without local repair.
 The existing SDK classification of capability HTTP 404 as an artifact error is
 tracked separately in [#949](https://github.com/A11yDevs/acessilia/issues/949);

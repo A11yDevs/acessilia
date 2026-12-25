@@ -63,10 +63,11 @@ verification never recomputes fusion.
 
 The rest of this document records the F1b slice; this section is kept current.
 
-| Core | Composition | Candidate from Docstruct 0.6.3 | Candidate from Docstruct 0.6.4 |
-| --- | --- | --- | --- |
-| Before #1247 | `fusion-candidate/1.0.1` | accepted | refused |
-| From #1247 | `fusion-candidate/1.0.1` | accepted | accepted |
+| Core | Composition | Candidate from Docstruct 0.6.3 | Candidate from Docstruct 0.6.4 | Candidate from Docstruct 0.6.5 |
+| --- | --- | --- | --- | --- |
+| Before #1247 | `fusion-candidate/1.0.1` | accepted | refused | refused |
+| From #1247 | `fusion-candidate/1.0.1` | accepted | accepted | refused |
+| From 0.3.78 | `fusion-candidate/1.0.1` | accepted | accepted | accepted |
 
 - **Recovery.** A retained candidate is verified and adopted without another
   execution, whichever accepted version produced it. Its fingerprints and
@@ -88,13 +89,13 @@ The rest of this document records the F1b slice; this section is kept current.
   suspends there.
 - **Provenance.** The versions in the answer's `provenance.model_versions` must
   match `binding.versions`. A disagreement is refused before anything is stored.
-- **Deployment.** The Core that accepts 0.6.4 must be running before the Toolbox
-  moves to 0.6.4. Merging the pull requests does not ensure that.
-- **Rollback of the Toolbox** to 0.6.3 needs nothing from the Core.
+- **Deployment.** The Core that accepts a Docstruct version must be running before
+  the Toolbox moves to it: #1247 for 0.6.4, 0.3.78 for 0.6.5. Merging the pull requests does not ensure that.
+- **Rollback of the Toolbox** to 0.6.3 or 0.6.4 needs nothing from the Core.
 - **Rollback of the Core** below #1247 strands every job that retains a 0.6.4
   candidate: the older reader refuses it, even if the Toolbox went back too. Roll
   the Toolbox back first, finish or cancel the pending dual-provider jobs, and only
-  then roll the Core back. A job that the older reader refuses must be
+  then roll the Core back. The same holds below 0.3.78 for a 0.6.5 candidate. A job that the older reader refuses must be
   processed again from its source.
 
 ## Candidate, primary result and adoption
@@ -143,7 +144,7 @@ The three MG-02 concepts stay distinct:
    distinguishable.
 2. The reader requires the published composition version
    (`fusion-candidate/1.0.1`) and one of a closed set of Docstruct versions
-   (`0.6.3`, `0.6.4`), and records the one it received. The set lets the Core
+   (`0.6.3`, `0.6.4`, `0.6.5`), and records the one it received. The set lets the Core
    and the Toolbox be deployed separately. Another revision needs a consumer
    update; silently accepting another runtime would weaken the contract.
 3. The request's `document_id`/`revision` are caller-supplied context. The

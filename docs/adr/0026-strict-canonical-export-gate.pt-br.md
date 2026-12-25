@@ -76,3 +76,24 @@ execução de renderer, diagnóstico localizado sem valores e falha do worker.
 Gates de isolamento, builder/schema e paridade continuam aplicáveis. O dataset
 opcional de seis documentos não está neste checkout: não é evidência declarada
 nem gera teste pulado.
+
+## Emenda (25/12/2026): conteúdo que parece mal lido não bloqueia
+
+Issues [#1282](https://github.com/A11yDevs/acessilia/issues/1282) e
+[#1283](https://github.com/A11yDevs/acessilia/issues/1283). Uma tabela com linhas
+de larguras diferentes e um bloco de código sem recuo eram bloqueios da auditoria.
+Bastava um deles para o job inteiro falhar no TXT, depois de o plano o ter aceitado.
+
+- A partir do Docstruct 0.6.5 os dois são **avisos** da auditoria. A tabela mantém a
+  grade que foi lida: o Core não a conserta. Uma tabela sem corpo, ou com uma célula
+  que não é texto, continua bloqueando. A ordem do gate não muda.
+- Esse conteúdo só é entregue porque nenhum texto dele se perde. Um teste confere
+  cada célula no TXT, no HTML e na AST de DOCX e PDF/UA. O TXT perdia texto do
+  cabeçalho quando nenhuma linha abaixo tem célula em todas as colunas dele, também em
+  tabelas que a auditoria sempre aceitou. Cada linha desse cabeçalho passa a ser uma linha
+  antes das demais.
+- O documento diz em `technical_warnings` quais páginas conferir, e o e-mail de
+  resultado também.
+- A Toolbox aplica a mesma auditoria. O Core que aceita o Docstruct 0.6.5 (0.3.78)
+  precisa estar no ar antes de a Toolbox passar para ele. Até a Toolbox mudar, ela
+  continua recusando esses documentos.

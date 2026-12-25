@@ -2692,6 +2692,40 @@ msgstr[1] ""
 
 #, python-brace-format
 msgid ""
+"{count} table was delivered as read, with rows of different widths: a "
+"cell may be under the wrong column."
+msgid_plural ""
+"{count} tables were delivered as read, with rows of different widths: a "
+"cell may be under the wrong column."
+msgstr[0] ""
+"{count} table was delivered as read, with rows of different widths: a "
+"cell may be under the wrong column."
+msgstr[1] ""
+"{count} tables were delivered as read, with rows of different widths: a "
+"cell may be under the wrong column."
+
+#, python-brace-format
+msgid ""
+"{count} code block was delivered without indentation, which may have been"
+" lost in reading."
+msgid_plural ""
+"{count} code blocks were delivered without indentation, which may have "
+"been lost in reading."
+msgstr[0] ""
+"{count} code block was delivered without indentation, which may have been"
+" lost in reading."
+msgstr[1] ""
+"{count} code blocks were delivered without indentation, which may have "
+"been lost in reading."
+
+#, python-brace-format
+msgid "Check page {pages} of the original."
+msgid_plural "Check pages {pages} of the original."
+msgstr[0] "Check page {pages} of the original."
+msgstr[1] "Check pages {pages} of the original."
+
+#, python-brace-format
+msgid ""
 "{count} picture without a usable description from the model; trying again"
 " in {delay}s"
 msgid_plural ""

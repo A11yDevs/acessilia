@@ -26,6 +26,7 @@ from acessilia_core.pipeline.assembly_messages import WARNING_NO_TEXT_IN_DOCUMEN
 from acessilia_core.pipeline.assembly_wire import project_pages
 from acessilia_core.pipeline.canonical_builder import ToolboxMathEnricher
 from acessilia_core.pipeline.payload import with_assembled_pages
+from acessilia_core.pipeline.validators import reading_warnings
 
 
 class EmptyDocumentError(RuntimeError):
@@ -141,6 +142,7 @@ def _document(
             *(str(item) for item in (warnings if isinstance(warnings, list) else ())),
             *([WARNING_NO_TEXT_IN_DOCUMENT] if assembled.minimal_section else ()),
             *converter.warnings(),
+            *reading_warnings(assembled.document),
         ],
         "audit": {
             "generated_by": "canonical_builder",

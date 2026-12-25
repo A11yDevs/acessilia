@@ -65,7 +65,10 @@ from acessilia_sdk.toolbox.errors import ToolboxContractViolation
 
 #: The ``(provider, composition, docstruct)`` versions whose documents the Core
 #: accepts. A closed set: a new version enters after its output is compared.
-SUPPORTED_ASSEMBLY_VERSIONS = (("1.0.0", "canonical-prepare/1.0.0", "0.6.4"),)
+SUPPORTED_ASSEMBLY_VERSIONS = (
+    ("1.0.0", "canonical-prepare/1.0.0", "0.6.4"),
+    ("1.0.0", "canonical-prepare/1.0.0", "0.6.5"),
+)
 #: The Toolbox gets a fixed document id, so equal content is one cache entry.
 _DOCUMENT_ID = "document"
 
