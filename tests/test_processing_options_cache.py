@@ -150,7 +150,7 @@ def test_a_cache_reconstruction_failure_leaves_the_origin_unknown(
     document.write_bytes(b"cached image")
 
     async def cached(*_args, **_kwargs):
-        return {"canonical_metadata": {}}
+        return {"canonical_metadata": {}, "text": "", "pages": []}
 
     async def noop(*_args, **_kwargs):
         return None
@@ -168,7 +168,7 @@ def test_a_cache_reconstruction_failure_leaves_the_origin_unknown(
     monkeypatch.setattr(service.state_manager, "errar", lambda *_args, **_kwargs: "error")
     outcome = RunOutcome()
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="canonical build failed"):
         asyncio.run(
             service.process(
                 document,

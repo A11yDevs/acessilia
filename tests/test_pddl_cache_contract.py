@@ -78,7 +78,7 @@ async def test_live_processing_rejects_incompatible_cached_execution(
     calls = []
 
     async def stale_cache(*args):
-        return {"text": "Cached content", "canonical_metadata": {"pddl_execution_status": status}}
+        return {"text": "Cached content", "pages": [], "canonical_metadata": {"pddl_execution_status": status}}
 
     async def execute(*args, **kwargs):
         calls.append(True)
@@ -138,6 +138,7 @@ async def test_cached_entry_with_failed_media_inspection_is_ignored(
     async def degraded_cache(*args):
         return {
             "text": "Cached content",
+            "pages": [],
             "canonical_metadata": {
                 "pddl_media_inspection": {"status": "failed", "error": "ToolboxError: down"}
             },
@@ -320,6 +321,7 @@ async def test_cached_degraded_entry_is_ignored(
     async def degraded_cache(*args):
         return {
             "text": "Cached content",
+            "pages": [],
             "canonical_metadata": degraded_metadata,
         }
 
