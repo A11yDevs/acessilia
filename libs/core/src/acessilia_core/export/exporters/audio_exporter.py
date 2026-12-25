@@ -57,7 +57,7 @@ async def export_mp3(
             ToolboxAudioClient.capability,
             text.encode("utf-8"),
             toolbox=toolbox,
-            options={"voice": voice},
+            options={"voice": voice} if voice else {},
         ):
             result = await client.synthesize(
                 text, output_path, voice=voice or None, use_remote_cache=toolbox.use_remote_cache

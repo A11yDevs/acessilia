@@ -77,11 +77,23 @@ async def test_export_delegates_to_the_toolbox_with_the_given_voice(fake_client,
 
 
 @pytest.mark.asyncio
-async def test_an_empty_voice_leaves_the_choice_to_the_provider(fake_client, tmp_path):
+async def test_an_empty_voice_leaves_the_choice_to_the_provider(
+    fake_client, tmp_path, monkeypatch
+):
+    recorded = []
+    real = audio_exporter.delivery_call
+
+    def record(*args, **kwargs):
+        recorded.append(kwargs["options"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(audio_exporter, "delivery_call", record)
     await audio_exporter.export_mp3(TEXT, tmp_path / "out.mp3", "", toolbox=toolbox_config())
 
     (call,) = fake_client.calls
     assert call["voice"] is None
+    # The operation records what is sent, and no voice is.
+    assert recorded == [{}]
 
 
 def test_the_voice_is_required():

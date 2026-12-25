@@ -33,15 +33,14 @@ def envelope(artifact_id: str = MP3_ID) -> dict:
     return {
         "status": "succeeded",
         "capability": "audio.synthesize@1",
-        "provider": "edge-tts",
+        "provider": "piper-tts",
         "document": {
             "artifact_id": artifact_id,
             "media_type": "audio/mpeg",
             "size_bytes": len(MP3),
-            "voice": "pt-BR-FranciscaNeural",
+            "voice": "pt_BR-faber-medium",
             "language": "pt-BR",
-            "chunk_count": 1,
-            "toolchain": {"provider": "edge-tts"},
+            "toolchain": {"provider": "piper-tts", "piper": "1.9.2"},
         },
         "artifacts": [{"artifact_id": artifact_id, "media_type": "audio/mpeg", "size": len(MP3)}],
         "provenance": {"cache_hit": False, "duration_ms": 12},
@@ -77,7 +76,7 @@ async def test_export_synthesizes_on_the_toolbox_and_downloads_the_mp3(
 
     output = tmp_path / "doc.mp3"
     result = await audio_exporter.export_mp3(
-        TEXT, output, "pt-BR-AntonioNeural",
+        TEXT, output, "pt_BR-edresson-low",
         progress_callback=report, toolbox=toolbox_config(),
     )
 
@@ -87,7 +86,7 @@ async def test_export_synthesizes_on_the_toolbox_and_downloads_the_mp3(
     body = execute.calls.last.request.content
     assert TEXT.encode() in body
     assert b"text/plain" in body
-    assert b'{"voice": "pt-BR-AntonioNeural", "language": "pt-BR"}' in body
+    assert b'{"voice": "pt_BR-edresson-low", "language": "pt-BR"}' in body
     assert b"piper-tts" in body
     assert b"edge-tts" not in body
 
@@ -108,7 +107,7 @@ async def test_export_forwards_the_remote_cache_setting(
     )
 
     await audio_exporter.export_mp3(
-        TEXT, tmp_path / "doc.mp3", "pt-BR-AntonioNeural",
+        TEXT, tmp_path / "doc.mp3", "pt_BR-edresson-low",
         toolbox=toolbox_config(use_remote_cache=use_remote_cache),
     )
 
@@ -119,7 +118,7 @@ async def test_export_forwards_the_remote_cache_setting(
 @pytest.mark.parametrize(
     "error",
     [
-        ToolboxProviderUnavailable("edge-tts offline"),
+        ToolboxProviderUnavailable("piper-tts offline"),
         ToolboxCapabilityError("audio.synthesize failed"),
         ToolboxTimeout("timed out"),
         RuntimeError("event loop is closed"),
