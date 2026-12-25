@@ -55,7 +55,8 @@ SUPPORTED_RENDER_VERSIONS = (
     ("canonical-export/2.0.0", "0.6.4"),
     ("canonical-export/2.0.0", "0.6.5"),
 )
-#: The Toolbox gets a fixed document id, so equal content is one operation.
+#: The ``id`` in the request: a technical value, not the identity of the delivered
+#: document, which keeps its own. Fixed, so equal content is one operation.
 _DOCUMENT_ID = "document"
 #: The text the HTML page adds to the document, translated at each export.
 _HTML_LABELS = {
