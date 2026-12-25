@@ -175,7 +175,10 @@ def test_a_reading_without_latex_keeps_the_reason_and_asks_no_model(toolbox, mon
     job = Job(formulas=FORMULAS[:1])
     job.enroll()
     manifest, report = job.run()
-    assert report.status == "completed" and element(manifest).text == "s(t) = s0"
+    # The formula's conversion is now a person's, so the run asks for a new plan.
+    assert report.status == "replan-required" and element(manifest).text == "s(t) = s0"
+    [conversion] = [item for item in manifest.obligations if item.kind == "verbalize-formula"]
+    assert conversion.admissible_methods == ["human-review"]
     assert element(manifest).metadata[key] == value
     assert rows("logical_decision") == []
 

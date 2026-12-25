@@ -139,7 +139,7 @@ def _cache_version(
     engine = _normalized_engine()
     service_settings = settings_snapshot if settings_snapshot is not None else settings
     return options_cache_key(
-        f"{config.models.ai_client}-{engine}-v16",
+        f"{config.models.ai_client}-{engine}-v17",
         mode=mode,
         custom_prompt=custom_prompt or "",
         thinking_mode=thinking_mode,

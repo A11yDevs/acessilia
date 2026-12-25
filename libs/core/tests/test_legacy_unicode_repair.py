@@ -804,7 +804,7 @@ class TestNegationOverlayChain:
 
         [page] = pipeline_payload._manifest_pages_to_payload(manifest)
         assert [block["id"] for block in page["blocks"]] == ["element-1", "formula-1"]
-        assert page["blocks"][1]["text"] == "h \u2260 0"
+        assert page["blocks"][1]["text"].endswith(": h \u2260 0")
 
         second = text_handlers._handle_unicode_repair_method(
             manifest, "o-unicode", config=CONFIG

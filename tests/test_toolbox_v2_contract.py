@@ -47,6 +47,8 @@ def test_toolbox_contract_retains_order_tables_and_math_through_exports(tmp_path
         "paragraph",
         "formula",
     ]
+    # The formula was read: the text layer alone is delivered as text.
+    manifest.elements[-1].metadata["formula_recognition"] = {"method": "math.recognize"}
     pages = _manifest_pages_to_payload(manifest)
     canonical = build_canonical_document(
         {"pages": pages, "text": "synthetic"}, language="en-US",

@@ -2,7 +2,7 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
-## 0.3.75 — the Toolbox renders DOCX and PDF/UA from the canonical document (AEP-0002, task 12A-3)
+## 0.3.76 — the Toolbox renders DOCX and PDF/UA from the canonical document (AEP-0002, task 12A-3)
 
 The Core no longer builds the Pandoc AST. It sends the canonical document to
 `document.export.docx@2` and `document.export.pdf_ua@2`, as it already did for
@@ -28,6 +28,29 @@ LaTeX refuses also runs in the Toolbox, in a single request.
   `SUPPORTED_RENDER_VERSIONS` lists the accepted ones.
 - A cancelled job also stops a DOCX or PDF/UA export before its file is
   published.
+
+## 0.3.75 — a formula nobody read is delivered as text, not as a formula (#1068)
+
+A PDF's text layer keeps a formula's characters and loses its structure: ½at²
+arrives as `1 2 a t 2`. Until now that text was converted as if it were LaTeX
+when no reading was accepted, giving valid MathML and speech with another
+meaning.
+
+- A formula is converted only when its LaTeX has a known origin: an accepted
+  reading (`math.recognize` or the vision model), LaTeX from the
+  extractor (by its markup, or because the extractor recognized the formula, as
+  MinerU does), or a source without a text layer (DOCX, HTML). The causal profile
+  accepts only a recorded reading or the markup, so it reads MinerU's `x = 2` again.
+- Any other formula is delivered as a paragraph with the original text, after a
+  notice in the document's language that it was not recognized and may have lost
+  fractions, exponents and subscripts. This covers a refused reading, a failed
+  provider, a region without a crop and a recognition that did not run.
+- Its `verbalize-formula` goes to `human-review`, the job still delivers, and
+  `technical_warnings` counts these formulas. The result is not cached. With the
+  causal profile, a formula its own stage reads afterwards is delivered as such.
+- A conversion of such text in an older checkpoint is not delivered. The
+  service's processing cache changes version, so older results are not reused.
+- A reading that agrees with the text layer but is wrong is still accepted.
 
 ## 0.3.74 — a job no longer writes the benchmark Markdown (AEP-0002, task 12A-4)
 

@@ -325,7 +325,7 @@ def test_the_math_handlers_call_the_toolbox_with_the_run_config(
     monkeypatch.setattr(formula_handlers, helper, call)
     monkeypatch.setattr(
         formula_handlers, "_formula_elements_for_obligation",
-        lambda *_a: [build_element("f-1", "formula", text="x")],
+        lambda *_a: [build_element("f-1", "formula", text="$x$")],
     )
 
     getattr(formula_handlers, handler)(
