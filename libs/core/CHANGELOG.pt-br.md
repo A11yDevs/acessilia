@@ -23,6 +23,8 @@ recusa também roda na Toolbox, em uma única requisição.
   recusadas. `export_canonical` renderiza os quatro formatos.
 - **Incompatível** `LOG_DOCX_TOOLBOX_EXPORTED` e `LOG_PDF_UA_TOOLBOX_EXPORTED`
   foram removidas. As três mensagens `LOG_PDF_UA_MATH_*` continuam.
+- **Incompatível** o terceiro parâmetro de `export_docx` se chama `title`, como em
+  `export_pdf_ua`, e não `filename`.
 - O Core recusa um arquivo renderizado por outra composição ou outro Docstruct:
   `SUPPORTED_RENDER_VERSIONS` lista as versões aceitas.
 - Um job cancelado também interrompe a exportação DOCX ou PDF/UA antes de o

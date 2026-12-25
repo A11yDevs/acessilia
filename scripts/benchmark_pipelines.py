@@ -172,7 +172,7 @@ def _export_outputs(
                 export_docx(
                     canonical,
                     output_path,
-                    filename=canonical.get("title", engine_name),
+                    title=canonical.get("title", engine_name),
                     export=export,
                     toolbox=toolbox,
                 )

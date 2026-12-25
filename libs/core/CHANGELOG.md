@@ -22,6 +22,8 @@ LaTeX refuses also runs in the Toolbox, in a single request.
   formulas. `export_canonical` renders the four formats.
 - **Breaking** `LOG_DOCX_TOOLBOX_EXPORTED` and `LOG_PDF_UA_TOOLBOX_EXPORTED` are
   removed. The three `LOG_PDF_UA_MATH_*` messages stay.
+- **Breaking** `export_docx` names its third parameter `title`, as `export_pdf_ua`
+  does, not `filename`.
 - The Core refuses a file that another composition or Docstruct rendered:
   `SUPPORTED_RENDER_VERSIONS` lists the accepted ones.
 - A cancelled job also stops a DOCX or PDF/UA export before its file is

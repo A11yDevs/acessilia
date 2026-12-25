@@ -46,7 +46,7 @@ def test_export_pdf_ua_calls_accessible_exporter(monkeypatch):
         return output_path
 
     monkeypatch.setattr(
-        "acessilia_core.export.exporters.pdf_exporter.export_accessible_document",
+        "acessilia_core.export.exporters.rendered.export_accessible_document",
         _fake_export_accessible_document,
     )
 
