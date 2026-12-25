@@ -16,7 +16,7 @@ from docstruct import canonical
 from docstruct.text.latex import bare_latex
 
 
-class _Enricher(ToolboxMathEnricher, canonical.MathEnricher):
+class _Enricher(ToolboxMathEnricher):
     """The Core's conversions, as Docstruct's enrichment asks for them."""
 
     handles_wire_preparation = True
