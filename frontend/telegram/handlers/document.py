@@ -1,4 +1,5 @@
 import asyncio
+import html
 import sqlite3
 import tempfile
 import time
@@ -285,6 +286,10 @@ async def _finish_job(
     )
 
 
+#: Telegram refuses a longer message (4,096 UTF-16 units; an emoji takes two).
+_MESSAGE_LIMIT = 4000
+
+
 def _download_message(status: dict, email: str | None) -> str:
     """The success message, including what to check in the original and the notes on a missing PDF/UA or HTML and on the e-mail."""
     url = status.get("download_url")
@@ -301,11 +306,12 @@ def _download_message(status: dict, email: str | None) -> str:
         for locale in SUPPORTED_LOCALES
     ):
         msg += "\n\n⚠️ " + t(LOG_HTML_TOO_MANY_IMAGES)
-    if avisos := status.get("avisos"):
-        msg += "\n\n" + "\n- ".join([t(MSG_PACKAGE_CHECK_ORIGINAL), *avisos])
     if email:
         msg += "\n\n" + t(MSG_PACKAGE_EMAIL_CONFIGURED).format(email=email)
-    return msg
+    if avisos := status.get("avisos"):
+        msg += "\n\n" + "\n- ".join([t(MSG_PACKAGE_CHECK_ORIGINAL), *(html.escape(aviso, quote=False) for aviso in avisos)])
+    # The list comes last, so a cut never takes the link.
+    return msg if len(msg) <= _MESSAGE_LIMIT else msg[:_MESSAGE_LIMIT - 1] + "…"
 
 
 def _error_message(status: dict) -> str:

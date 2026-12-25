@@ -362,6 +362,18 @@ async def test_a_job_without_email_says_in_its_status_what_to_check(
     assert (await worker.get_job_status_async("quiet"))["avisos"] == live
 
 
+@pytest.mark.asyncio
+async def test_a_job_stored_before_the_warnings_existed_has_none(isolated_runtime):
+    from backend.api.routes.jobs import job_status
+
+    job_store.save_request("old", "capability", {}, {"status": "queued"})
+    job_store.save_status("old", {"task_id": "old", "status": "done", "progresso": 1.0})
+
+    status = await job_status.__wrapped__(request=None, task_id="old")
+
+    assert (status.status, status.avisos) == ("done", [])
+
+
 def test_terminal_job_is_not_overwritten_by_delayed_cancel(isolated_runtime):
     job_store.save_request("race", "secret", {}, {"status": "processing"})
     job_store.save_status("race", {"status": "cancelled", "fim": 10})
