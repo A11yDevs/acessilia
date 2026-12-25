@@ -1,0 +1,1124 @@
+From 1306a02f34f1085d83eb9052d2338d21a4957fa4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 01:35:07 +0000
+Subject: [PATCH] fix(core): record a refused Toolbox identity as what it is
+ (#1280)
+
+A refusal before the request is sent is a failure; one that comes with the
+answer decides nothing, so no state is recorded beside the unresolved
+operation. A failed call's record names its operation.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01GxVT8sjqffFqYdbuE7xXZr
+---
+ libs/core/CHANGELOG.md                        |  13 ++
+ libs/core/CHANGELOG.pt-br.md                  |  13 ++
+ libs/core/pyproject.toml                      |   2 +-
+ libs/core/src/acessilia_core/__init__.py      |   2 +-
+ .../toolbox_docstruct_capabilities.py         |  86 ++++++---
+ .../manifest/toolbox_inline_math.py           |  22 +--
+ .../manifest/toolbox_table_normalize.py       |  36 ++--
+ .../manifest/toolbox_visual_context.py        |  37 ++--
+ .../pipeline/toolbox_fusion_compare.py        |  66 +++----
+ libs/core/src/acessilia_core/ports.py         |  70 ++++++-
+ .../tests/test_verified_authority_coverage.py |   3 +-
+ libs/core/uv.lock                             |   2 +-
+ tests/test_authority_refusal_record.py        | 178 ++++++++++++++++++
+ uv.lock                                       |   2 +-
+ 14 files changed, 409 insertions(+), 123 deletions(-)
+ create mode 100644 tests/test_authority_refusal_record.py
+
+diff --git a/libs/core/CHANGELOG.md b/libs/core/CHANGELOG.md
+index fe6edd43..8d61b427 100644
+--- a/libs/core/CHANGELOG.md
++++ b/libs/core/CHANGELOG.md
+@@ -2,6 +2,19 @@
+ 
+ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
+ 
++## 0.3.76 — a refused Toolbox identity is recorded as what it is (#1280)
++
++With `TOOLBOX_VERIFY_AUTHORITY` on, a call can end because the Toolbox's
++identity was refused. The attempt's capability record said `degraded` and
++retryable, even when the instance might hold a result.
++
++- A refusal before the request is sent is recorded as `failed` and not
++  retryable. One that comes with the answer records no state: the journal keeps
++  the operation unresolved.
++- The record of a failed call names its operation, and the reason of a failed
++  inline math call.
++- The failure and the decisions of a fusion comparison say the same state.
++
+ ## 0.3.75 — a formula nobody read is delivered as text, not as a formula (#1068)
+ 
+ A PDF's text layer keeps a formula's characters and loses its structure: ½at²
+diff --git a/libs/core/CHANGELOG.pt-br.md b/libs/core/CHANGELOG.pt-br.md
+index 4588ae44..2fb17fff 100644
+--- a/libs/core/CHANGELOG.pt-br.md
++++ b/libs/core/CHANGELOG.pt-br.md
+@@ -2,6 +2,19 @@
+ 
+ Inglês, versão normativa: [English version](CHANGELOG.md).
+ 
++## 0.3.76 — a recusa da identidade da Toolbox é registrada como é (#1280)
++
++Com `TOOLBOX_VERIFY_AUTHORITY` ligada, uma chamada pode terminar porque a
++identidade da Toolbox foi recusada. O registro da tentativa dizia `degraded` e
++repetível, mesmo quando a instância podia ter um resultado.
++
++- A recusa antes do envio é registrada como `failed` e não repetível. A que
++  chega com a resposta não registra estado: o journal mantém a operação sem
++  desfecho.
++- O registro de uma chamada que falhou diz qual foi a operação e, na marcação de
++  fórmulas no texto, o motivo.
++- A falha e as decisões de uma comparação da fusão dizem o mesmo estado.
++
+ ## 0.3.75 — uma fórmula que ninguém leu é entregue como texto, não como fórmula (#1068)
+ 
+ A camada de texto de um PDF guarda os caracteres de uma fórmula e perde a
+diff --git a/libs/core/pyproject.toml b/libs/core/pyproject.toml
+index da811d27..e3ec2d18 100644
+--- a/libs/core/pyproject.toml
++++ b/libs/core/pyproject.toml
+@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
+ 
+ [project]
+ name = "acessilia-core"
+-version = "0.3.75"
++version = "0.3.76"
+ description = "Acessilia's core: the PDDL pipeline that plans and executes a document's accessibility, with its agents, enrichment stages and exporters (ADR-0016)."
+ readme = "README.md"
+ requires-python = ">=3.11"
+diff --git a/libs/core/src/acessilia_core/__init__.py b/libs/core/src/acessilia_core/__init__.py
+index 1318c85f..468a098d 100644
+--- a/libs/core/src/acessilia_core/__init__.py
++++ b/libs/core/src/acessilia_core/__init__.py
+@@ -8,4 +8,4 @@ the process once (the logger and the locales).
+ """
+ 
+ #: Kept equal to ``project.version`` in ``libs/core/pyproject.toml``; a test checks it.
+-__version__ = "0.3.75"
++__version__ = "0.3.76"
+diff --git a/libs/core/src/acessilia_core/manifest/toolbox_docstruct_capabilities.py b/libs/core/src/acessilia_core/manifest/toolbox_docstruct_capabilities.py
+index c60d5fbc..ecb0269e 100644
+--- a/libs/core/src/acessilia_core/manifest/toolbox_docstruct_capabilities.py
++++ b/libs/core/src/acessilia_core/manifest/toolbox_docstruct_capabilities.py
+@@ -25,15 +25,21 @@ capabilities replace left the Core with this migration (spec §7 of #1135).
+ 
+ from __future__ import annotations
+ 
+-from collections.abc import AsyncIterator, Mapping
++from collections.abc import AsyncIterator, Callable, Mapping
+ from contextlib import asynccontextmanager
+ from dataclasses import dataclass
+-from typing import Any
++from typing import Any, TypeVar
+ 
+ from acessilia_core.config import ToolboxConfig
+ from acessilia_core.hashing import json_sha256
+ from acessilia_core.manifest.models import ProcessingManifest
+-from acessilia_core.ports import CallOperationSlot, RunPorts, remote_operation
++from acessilia_core.ports import (
++    CallOperationSlot,
++    RunPorts,
++    answer_of,
++    failed_call,
++    remote_operation,
++)
+ from acessilia_core.remote_call_correlation import (
+     call_request_fingerprint,
+     call_target_slot,
+@@ -51,16 +57,23 @@ from acessilia_sdk.toolbox.errors import (
+ )
+ from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
+ 
++#: The Toolbox instance that answers is not, or may not be, the one that holds
++#: the operation. Raised before the request is sent or on reading its answer.
++AUTHORITY_ERRORS: tuple[type[Exception], ...] = (
++    ToolboxAuthorityMismatch,
++    ToolboxAuthoritySubstituted,
++    ToolboxAuthorityUnconfirmed,
++)
++
+ #: Errors whose outcome the Core cannot know, plus the ones it never converts
+ #: into a method failure (spec §8.1 of #1135; ADR-0040): an authority refusal, a
+ #: cancellation, a wait timeout, a pending recovery and an answer that violates
+ #: its own published contract all propagate. A cancellation and a contract
+ #: violation are decided outcomes, so their record is written before the error
+-#: leaves; a wait timeout and a recovery keep it unwritten.
++#: leaves; a wait timeout and a recovery keep it unwritten, and an authority
++#: refusal is decided only before the request is sent (:func:`outcome_unknown`).
+ PROPAGATING_ERRORS: tuple[type[Exception], ...] = (
+-    ToolboxAuthorityMismatch,
+-    ToolboxAuthoritySubstituted,
+-    ToolboxAuthorityUnconfirmed,
++    *AUTHORITY_ERRORS,
+     ToolboxOperationCancelled,
+     ToolboxOperationWaitTimeout,
+     ToolboxProviderOutputInvalid,
+@@ -223,14 +236,25 @@ def verified_document(
+     return document
+ 
+ 
++def outcome_unknown(error: BaseException) -> bool:
++    """Whether the Toolbox may still hold a result for the call that failed.
++
++    No state is recorded then: the journal keeps the row unresolved, and a
++    decided state would contradict it (#1280).
++    """
++    return isinstance(error, UNKNOWN_OUTCOME_ERRORS) or (
++        isinstance(error, AUTHORITY_ERRORS) and failed_call(error).maybe_admitted
++    )
++
++
+ def retryable(error: BaseException) -> bool:
+     """Whether the same call, sent again by a new execution, may succeed.
+ 
+     A transient or capability-side failure may be retried; a deterministic
+-    rejection of the input, and an answer that violates its own contract, may
+-    not (spec §8.2.1 of #1135).
++    rejection of the input, an answer that violates its own contract and an
++    authority refusal may not (spec §8.2.1 of #1135).
+     """
+-    if isinstance(error, ToolboxProviderOutputInvalid):
++    if isinstance(error, (ToolboxProviderOutputInvalid, *AUTHORITY_ERRORS)):
+         return False
+     return not isinstance(error, DETERMINISTIC_ERRORS)
+ 
+@@ -243,7 +267,12 @@ def terminal_state(error: BaseException) -> str:
+     continued past is ``degraded``, unless the caller decides the method refuses
+     (then it passes ``failed`` itself).
+     """
+-    return "failed" if isinstance(error, ToolboxProviderOutputInvalid) else "degraded"
++    untrusted = isinstance(error, (ToolboxProviderOutputInvalid, *AUTHORITY_ERRORS))
++    return "failed" if untrusted else "degraded"
++
++
++#: The typed answer a caller reads from a verified document.
++ParsedT = TypeVar("ParsedT")
+ 
+ 
+ @dataclass(frozen=True)
+@@ -270,8 +299,13 @@ class CapabilitySeam:
+         toolbox: ToolboxConfig,
+         ports: RunPorts | None,
+         target_id: str,
+-    ) -> tuple[dict[str, Any], VerifiedBinding, str | None]:
+-        """One verified answer, with its binding and the journal's operation id."""
++        parse: Callable[[dict[str, Any]], ParsedT],
++    ) -> tuple[ParsedT, VerifiedBinding, str | None]:
++        """One verified answer, with its binding and the journal's operation id.
++
++        An error names its operation (:func:`acessilia_core.ports.failed_call`),
++        whether the call or the reading of its answer raised it.
++        """
+         slot, fingerprint = journal_identity(
+             capability=self.capability_id,
+             operation=request["operation"],
+@@ -281,7 +315,6 @@ class CapabilitySeam:
+             target_id=target_id,
+         )
+         operations = None if ports is None else ports.operations
+-        operation_id: str | None = None
+         with remote_operation(
+             operations,
+             slot,
+@@ -295,20 +328,22 @@ class CapabilitySeam:
+             envelope = await client.execute_document(
+                 request, use_remote_cache=toolbox.use_remote_cache
+             )
+-            operation_id = None if operations is None else identifier
+-        document = verified_document(
+-            envelope,
+-            contract=self.contract,
+-            operation=request["operation"],
+-            capability=self.label,
+-        )
+-        binding = verified_binding(
+-            document, request, composition=self.composition, capability=self.label
+-        )
+-        return document, binding, operation_id
++        operation_id = None if operations is None else identifier
++        with answer_of(operation_id):
++            document = verified_document(
++                envelope,
++                contract=self.contract,
++                operation=request["operation"],
++                capability=self.label,
++            )
++            binding = verified_binding(
++                document, request, composition=self.composition, capability=self.label
++            )
++            return parse(document), binding, operation_id
+ 
+ 
+ __all__ = [
++    "AUTHORITY_ERRORS",
+     "CapabilitySeam",
+     "DETERMINISTIC_ERRORS",
+     "PROPAGATING_ERRORS",
+@@ -321,6 +356,7 @@ __all__ = [
+     "manifest_revision",
+     "open_client",
+     "OutcomeMixin",
++    "outcome_unknown",
+     "request_digest",
+     "retryable",
+     "terminal_state",
+diff --git a/libs/core/src/acessilia_core/manifest/toolbox_inline_math.py b/libs/core/src/acessilia_core/manifest/toolbox_inline_math.py
+index f96266dd..7e4b8186 100644
+--- a/libs/core/src/acessilia_core/manifest/toolbox_inline_math.py
++++ b/libs/core/src/acessilia_core/manifest/toolbox_inline_math.py
+@@ -71,15 +71,15 @@ from acessilia_core.manifest.models import (
+ )
+ from acessilia_core.manifest.toolbox_docstruct_capabilities import (
+     PROPAGATING_ERRORS,
+-    UNKNOWN_OUTCOME_ERRORS,
+     invalid_answer,
+     journal_identity,
+     open_client,
++    outcome_unknown,
+     request_digest,
+     retryable,
+     terminal_state,
+ )
+-from acessilia_core.ports import RunPorts, remote_operation
++from acessilia_core.ports import RunPorts, answer_of, failed_call, remote_operation
+ from acessilia_sdk.toolbox.clients.inline_math import (
+     CAPABILITY as INLINE_MATH_CAPABILITY,
+     CONTRACT as INLINE_MATH_CONTRACT,
+@@ -642,7 +642,6 @@ async def mark_inline_math(
+         target_id=f"{OPERATION}:" + ",".join(targets),
+     )
+     operations = None if ports is None else ports.operations
+-    operation_id: str | None = None
+     try:
+         async with open_client(ToolboxInlineMathClient, toolbox) as client:
+             with remote_operation(
+@@ -659,14 +658,15 @@ async def mark_inline_math(
+                     file_path=None if artifact_id else source_path,
+                     use_remote_cache=toolbox.use_remote_cache,
+                 )
+-                operation_id = None if operations is None else identifier
+         # Verified inside the try: an invalid answer is a decided outcome, so
+         # its record is written before the error leaves (spec §9 of #1135).
+-        answer = verified_answer(
+-            envelope, request, span_source_digest=span_source_digest(manifest)
+-        )
++        operation_id = None if operations is None else identifier
++        with answer_of(operation_id):
++            answer = verified_answer(
++                envelope, request, span_source_digest=span_source_digest(manifest)
++            )
+     except PROPAGATING_ERRORS as error:
+-        if not isinstance(error, UNKNOWN_OUTCOME_ERRORS):
++        if not outcome_unknown(error):
+             failed = InlineMathFailure(
+                 reason=str(error),
+                 error_type=type(error).__name__,
+@@ -683,8 +683,8 @@ async def mark_inline_math(
+                 request=request,
+                 targets=targets,
+                 failure=failed,
+-                operation_id=operation_id,
+-            ).settle(manifest, applied=failed.applied, reason=None, ports=ports)
++                operation_id=failed_call(error).operation_id,
++            ).settle(manifest, applied=failed.applied, reason=failed.error_type, ports=ports)
+         raise
+     except Exception as error:  # noqa: BLE001 - classified by the caller
+         return InlineMathOutcome(
+@@ -697,7 +697,7 @@ async def mark_inline_math(
+                 input_digest=request_digest(request),
+                 retryable=retryable(error),
+             ),
+-            operation_id=operation_id,
++            operation_id=failed_call(error).operation_id,
+             error=error,
+         )
+     return InlineMathOutcome(
+diff --git a/libs/core/src/acessilia_core/manifest/toolbox_table_normalize.py b/libs/core/src/acessilia_core/manifest/toolbox_table_normalize.py
+index 1826bb28..dec73dd6 100644
+--- a/libs/core/src/acessilia_core/manifest/toolbox_table_normalize.py
++++ b/libs/core/src/acessilia_core/manifest/toolbox_table_normalize.py
+@@ -35,6 +35,7 @@ from __future__ import annotations
+ 
+ from collections.abc import Iterable, Mapping, Sequence
+ from dataclasses import dataclass
++from functools import partial
+ from typing import Any, Generic, TypeVar
+ 
+ from acessilia_core.capability_records import (
+@@ -79,16 +80,16 @@ from acessilia_core.manifest.table_normalize_wire import (
+ )
+ from acessilia_core.manifest.toolbox_docstruct_capabilities import (
+     PROPAGATING_ERRORS,
+-    UNKNOWN_OUTCOME_ERRORS,
+     CapabilitySeam,
+     OutcomeMixin,
+     VerifiedBinding,
+     open_client,
++    outcome_unknown,
+     request_digest,
+     retryable,
+     terminal_state,
+ )
+-from acessilia_core.ports import RunPorts
++from acessilia_core.ports import RunPorts, failed_call
+ from acessilia_sdk.toolbox.clients import ToolboxTableNormalizeClient
+ from acessilia_sdk.toolbox.errors import ToolboxOperationCancelled
+ 
+@@ -131,6 +132,7 @@ class TableNormalizeFailure:
+     input_digest: str = ""
+     retryable: bool = True
+     kind: str | None = None
++    operation_id: str | None = None
+ 
+     @property
+     def element_id(self) -> str:
+@@ -180,6 +182,7 @@ class TableCallOutcome(OutcomeMixin, Generic[AnswerT]):
+                 target_ids=failure.element_ids or (f"operation:{self.operation}",),
+                 applied=applied,
+                 reason=failure.error_type or failure.reason,
++                operation_id=failure.operation_id,
+             ),
+         )
+ 
+@@ -300,6 +303,7 @@ class TableAssessOutcome(OutcomeMixin):
+                 # assessed: the state is the failure, whatever the rest was.
+                 applied="failed",
+                 reason=failure.error_type or failure.reason,
++                operation_id=failure.operation_id,
+             )
+             for failure in self.rejected
+         )
+@@ -316,6 +320,7 @@ class TableAssessOutcome(OutcomeMixin):
+                 target_ids=failure.element_ids or (f"operation:{self.operation}",),
+                 applied=applied,
+                 reason=failure.error_type or failure.reason,
++                operation_id=failure.operation_id,
+             ),
+         )
+ 
+@@ -403,10 +408,13 @@ def _capability_failure(
+         # Retryability is the marker's: the method refuses either way, and a
+         # limit rejection is not worth a new execution.
+         retryable=retryable(exc),
++        operation_id=failed_call(exc).operation_id,
+     )
+ 
+ 
+-def _limits_failure(element_ids: Sequence[str], input_digest: str) -> TableNormalizeFailure:
++def _limits_failure(
++    element_ids: Sequence[str], input_digest: str, operation_id: str | None
++) -> TableNormalizeFailure:
+     """The failure of a table over the published grid limit.
+ 
+     A deterministic rejection of the input, refused as a limit and never as
+@@ -420,6 +428,7 @@ def _limits_failure(element_ids: Sequence[str], input_digest: str) -> TableNorma
+         input_digest=input_digest,
+         retryable=False,
+         kind="limits",
++        operation_id=operation_id,
+     )
+ 
+ 
+@@ -442,6 +451,7 @@ def _record_terminal(
+                 element_ids=tuple(element_ids),
+                 input_digest=request_digest(request),
+                 retryable=can_retry,
++                operation_id=failed_call(error).operation_id,
+             ),
+         ).decisions(applied=state, reason=None),
+     )
+@@ -478,17 +488,17 @@ async def _assess_one(
+     request = assess_request(batch, placeholder_text=placeholder_text)
+     element_ids = tuple(target.id for target in batch)
+     try:
+-        document, binding, operation_id = await SEAM.answer(
++        parsed, binding, operation_id = await SEAM.answer(
+             client,
+             request,
+             manifest=manifest,
+             toolbox=toolbox,
+             ports=ports,
+             target_id="assess_garble:" + ",".join(element_ids),
++            parse=partial(parse_assess, request=request),
+         )
+-        parsed = parse_assess(document, request)
+     except PROPAGATING_ERRORS as exc:
+-        if not isinstance(exc, UNKNOWN_OUTCOME_ERRORS):
++        if not outcome_unknown(exc):
+             _record_terminal("assess_garble", element_ids, request, exc, ports)
+         raise
+     except Exception as exc:  # noqa: BLE001 - classified by the helpers
+@@ -602,17 +612,17 @@ async def _call_one(
+     """One single-table operation: its verified answer or its degradation."""
+     async with open_client(ToolboxTableNormalizeClient, toolbox) as client:
+         try:
+-            document, binding, operation_id = await SEAM.answer(
++            answer, binding, operation_id = await SEAM.answer(
+                 client,
+                 request,
+                 manifest=manifest,
+                 toolbox=toolbox,
+                 ports=ports,
+                 target_id=f"{operation}:{element_id}",
++                parse=parse,
+             )
+-            answer = parse(document)
+         except PROPAGATING_ERRORS as exc:
+-            if not isinstance(exc, UNKNOWN_OUTCOME_ERRORS):
++            if not outcome_unknown(exc):
+                 _record_terminal(operation, (element_id,), request, exc, ports)
+             raise
+         except Exception as exc:  # noqa: BLE001 - classified by the helpers
+@@ -766,23 +776,23 @@ async def verify_linearizable(
+         )
+     async with open_client(ToolboxTableNormalizeClient, toolbox) as client:
+         try:
+-            document, binding, operation_id = await SEAM.answer(
++            answer, binding, operation_id = await SEAM.answer(
+                 client,
+                 request,
+                 manifest=manifest,
+                 toolbox=toolbox,
+                 ports=ports,
+                 target_id=f"normalize_structured:{element_id}",
++                parse=parse_linearizable,
+             )
+-            answer = parse_linearizable(document)
+             if answer.limits_exceeded:
+                 return TableCallOutcome(
+                     operation="normalize_structured",
+                     target_ids=(element_id,),
+-                    failure=_limits_failure((element_id,), binding.input_digest),
++                    failure=_limits_failure((element_id,), binding.input_digest, operation_id),
+                 )
+         except PROPAGATING_ERRORS as exc:
+-            if not isinstance(exc, UNKNOWN_OUTCOME_ERRORS):
++            if not outcome_unknown(exc):
+                 _record_terminal("normalize_structured", (element_id,), request, exc, ports)
+             raise
+         except Exception as exc:  # noqa: BLE001 - classified by the helpers
+diff --git a/libs/core/src/acessilia_core/manifest/toolbox_visual_context.py b/libs/core/src/acessilia_core/manifest/toolbox_visual_context.py
+index b426703c..5fd8fd5a 100644
+--- a/libs/core/src/acessilia_core/manifest/toolbox_visual_context.py
++++ b/libs/core/src/acessilia_core/manifest/toolbox_visual_context.py
+@@ -35,6 +35,7 @@ from __future__ import annotations
+ 
+ from collections.abc import Iterable, Mapping, Sequence
+ from dataclasses import dataclass
++from functools import partial
+ from typing import Any, Generic, TypeVar
+ 
+ from acessilia_core.capability_records import (
+@@ -49,11 +50,11 @@ from acessilia_core.logger import logger
+ from acessilia_core.manifest.models import MediaFacts, ProcessingManifest
+ from acessilia_core.manifest.toolbox_docstruct_capabilities import (
+     PROPAGATING_ERRORS,
+-    UNKNOWN_OUTCOME_ERRORS,
+     CapabilitySeam,
+     OutcomeMixin,
+     VerifiedBinding,
+     open_client,
++    outcome_unknown,
+     request_digest,
+     retryable,
+     terminal_state,
+@@ -72,7 +73,7 @@ from acessilia_core.manifest.visual_context_wire import (
+     parse_deduplicate,
+     parse_ownership,
+ )
+-from acessilia_core.ports import RunPorts
++from acessilia_core.ports import RunPorts, answer_of, failed_call
+ from acessilia_sdk.toolbox.clients import ToolboxVisualContextClient
+ from acessilia_sdk.toolbox.errors import ToolboxOperationCancelled
+ 
+@@ -113,6 +114,7 @@ class VisualContextFailure:
+     input_digest: str = ""
+     applied: str = "degraded"
+     retryable: bool = True
++    operation_id: str | None = None
+ 
+ 
+ #: The typed answer of an operation: the ownership or the deduplicated text.
+@@ -174,6 +176,7 @@ class VisualContextOutcome(OutcomeMixin, Generic[AnswerT]):
+                 # (``failed``) -- spec §9.
+                 applied=applied,
+                 reason=reason or failure.error_type or failure.reason,
++                operation_id=failure.operation_id,
+             ),
+         )
+ 
+@@ -293,6 +296,7 @@ def _terminal(error: BaseException) -> VisualContextFailure:
+         error_type=type(error).__name__,
+         applied="cancelled" if isinstance(error, ToolboxOperationCancelled) else terminal_state(error),
+         retryable=retryable(error),
++        operation_id=failed_call(error).operation_id,
+     )
+ 
+ 
+@@ -314,6 +318,7 @@ def _record_terminal(
+         input_digest=request_digest(request),
+         applied=failure.applied,
+         retryable=failure.retryable,
++        operation_id=failure.operation_id,
+     )
+     record_decisions(
+         None if ports is None else ports.capability_records,
+@@ -361,25 +366,21 @@ async def analyze_ownership(
+     async with open_client(ToolboxVisualContextClient, toolbox) as client:
+         for request in requests:
+             try:
+-                document, binding, operation_id = await SEAM.answer(
++                parsed, binding, operation_id = await SEAM.answer(
+                     client,
+                     request,
+                     manifest=manifest,
+                     toolbox=toolbox,
+                     ports=ports,
+-                    target_id=(
+-                        f"{operation}:"
+-                        + ",".join(
+-                            str(page)
+-                            for page in _values(request, "pages", "page_number")
+-                        )
+-                    ),
++                    target_id=f"{operation}:"
++                    + ",".join(map(str, _values(request, "pages", "page_number"))),
++                    parse=partial(parse_ownership, request=request),
+                 )
+-                parsed = parse_ownership(document, request)
+-                if executed and binding.versions != executed[0].versions:
+-                    raise _versions_disagree(executed[0].versions, binding.versions)
++                with answer_of(operation_id):
++                    if executed and binding.versions != executed[0].versions:
++                        raise _versions_disagree(executed[0].versions, binding.versions)
+             except PROPAGATING_ERRORS as exc:
+-                if not isinstance(exc, UNKNOWN_OUTCOME_ERRORS):
++                if not outcome_unknown(exc):
+                     _record_terminal(
+                         operation,
+                         executed,
+@@ -401,6 +402,7 @@ async def analyze_ownership(
+                         pages=_values(request, "pages", "page_number"),
+                         input_digest=request_digest(request),
+                         retryable=retryable(exc),
++                        operation_id=failed_call(exc).operation_id,
+                     ),
+                     target_ids=_values(request, "elements", "id"),
+                 )
+@@ -466,17 +468,17 @@ async def deduplicate_description(
+         )
+     async with open_client(ToolboxVisualContextClient, toolbox) as client:
+         try:
+-            document, binding, operation_id = await SEAM.answer(
++            parsed, binding, operation_id = await SEAM.answer(
+                 client,
+                 request,
+                 manifest=manifest,
+                 toolbox=toolbox,
+                 ports=ports,
+                 target_id=f"{operation}:{element_id}",
++                parse=parse_deduplicate,
+             )
+-            parsed = parse_deduplicate(document)
+         except PROPAGATING_ERRORS as exc:
+-            if not isinstance(exc, UNKNOWN_OUTCOME_ERRORS):
++            if not outcome_unknown(exc):
+                 _record_terminal(operation, (), request, exc, ports, (element_id,))
+             raise
+         except Exception as exc:  # noqa: BLE001 - classified below
+@@ -489,6 +491,7 @@ async def deduplicate_description(
+                     element_ids=(element_id,),
+                     input_digest=request_digest(request),
+                     retryable=retryable(exc),
++                    operation_id=failed_call(exc).operation_id,
+                 ),
+                 target_ids=(element_id,),
+             )
+diff --git a/libs/core/src/acessilia_core/pipeline/toolbox_fusion_compare.py b/libs/core/src/acessilia_core/pipeline/toolbox_fusion_compare.py
+index 311385f8..894551ab 100644
+--- a/libs/core/src/acessilia_core/pipeline/toolbox_fusion_compare.py
++++ b/libs/core/src/acessilia_core/pipeline/toolbox_fusion_compare.py
+@@ -70,7 +70,9 @@ from acessilia_core.logger import logger
+ from acessilia_core.manifest.models import ProcessingManifest
+ from acessilia_core.manifest.toolbox_docstruct_capabilities import (
+     DETERMINISTIC_ERRORS as _SHARED_DETERMINISTIC_ERRORS,
++    PROPAGATING_ERRORS,
+     manifest_revision,
++    outcome_unknown,
+     retryable as _shared_retryable,
+     terminal_state as _shared_terminal_state,
+ )
+@@ -92,7 +94,7 @@ from acessilia_core.pipeline.fusion_compare_wire import (
+     pages_digest,
+     unique_ids,
+ )
+-from acessilia_core.ports import RunPorts, remote_operation
++from acessilia_core.ports import RunPorts, answer_of, failed_call, remote_operation
+ from acessilia_core.remote_call_correlation import (
+     call_request_fingerprint,
+     call_target_slot,
+@@ -101,44 +103,13 @@ from acessilia_core.toolbox.toolbox_client import make_toolbox_client
+ from acessilia_sdk.runtime import run_sync
+ from acessilia_sdk.toolbox.clients import ToolboxFusionCompareClient
+ from acessilia_sdk.toolbox.errors import (
+-    ToolboxAuthorityMismatch,
+-    ToolboxAuthoritySubstituted,
+-    ToolboxAuthorityUnconfirmed,
+     ToolboxOperationCancelled,
+-    ToolboxOperationWaitTimeout,
+-    ToolboxProviderOutputInvalid,
+     ToolboxUploadTooLarge,
+ )
+-from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
+ 
+ #: The capability id, at the version the SDK allowlist binds.
+ CAPABILITY = "document.fusion.compare@1"
+ 
+-#: Errors whose outcome the Core cannot know: the original call may still be
+-#: running or may have answered. They propagate, the journal keeps its row
+-#: unresolved, and no durable state is written (spec §6 of #1130).
+-UNKNOWN_OUTCOME_ERRORS: tuple[type[Exception], ...] = (
+-    ToolboxOperationWaitTimeout,
+-    ToolboxRecoveryRequired,
+-)
+-
+-#: Errors the seam never converts into a method failure: an authority refusal
+-#: cannot authorize another method under another authority, a cancellation is a
+-#: terminal outcome rather than a quality gap, an answer that violates its own
+-#: published contract is a defect, and a wait timeout or a pending recovery is
+-#: an outcome the Core cannot know (ADR-0040, #1003, spec §6 of #1130). The
+-#: executor already gives each of them its own handling.
+-PROPAGATING_ERRORS: tuple[type[Exception], ...] = (
+-    ToolboxAuthorityMismatch,
+-    ToolboxAuthoritySubstituted,
+-    ToolboxAuthorityUnconfirmed,
+-    ToolboxOperationCancelled,
+-    ToolboxOperationWaitTimeout,
+-    ToolboxProviderOutputInvalid,
+-    ToolboxRecoveryRequired,
+-)
+-
+-
+ @dataclass(frozen=True)
+ class CompareContext:
+     """The request's ``context``: identity, revision and provenance."""
+@@ -209,6 +180,7 @@ class CompareFailure:
+     applied: str = "degraded"
+     #: Whether the same call, sent again, may succeed (spec 8.2.1 of #1135).
+     retryable: bool = True
++    operation_id: str | None = None
+ 
+     def to_evidence(self) -> dict[str, Any]:
+         """The telemetry of a refused call: no canonical state (#1130 AR-02)."""
+@@ -327,6 +299,7 @@ class CompareOutcome:
+             applied=failure.applied,
+             label=_label("", pages),
+             reason=failure.error_type or failure.reason,
++            operation_id=failure.operation_id,
+         )
+ 
+ 
+@@ -558,12 +531,10 @@ def _answer(
+             )
+     finally:
+         run_sync(client.close())
+-    document = verified_document(envelope, request["operation"])
+-    return (
+-        document,
+-        verified_binding(document, request),
+-        None if operations is None else operation_id,
+-    )
++    journaled_id = None if operations is None else operation_id
++    with answer_of(journaled_id):
++        document = verified_document(envelope, request["operation"])
++        return document, verified_binding(document, request), journaled_id
+ 
+ 
+ def _run_batch(
+@@ -612,7 +583,8 @@ def _run_batch(
+         raise _BatchFailure(
+             _page_numbers(request), str(request["context"]["input_digest"]), exc
+         ) from exc
+-    return list(PARSERS[operation](document, pages)), _record(request, binding, operation_id)
++    with answer_of(operation_id):
++        return list(PARSERS[operation](document, pages)), _record(request, binding, operation_id)
+ 
+ 
+ def _record(
+@@ -805,6 +777,7 @@ def _failed_outcome(
+             input_digest=failure.input_digest,
+             applied=_terminal_state(failure.error),
+             retryable=_retryable(failure.error),
++            operation_id=failed_call(failure.error).operation_id,
+         ),
+     )
+ 
+@@ -836,13 +809,16 @@ def _record_terminal(
+     """Record the atomic-unit decisions of a terminal outcome before it propagates.
+ 
+     A cancellation and an answer that violates its own contract are decided
+-    outcomes and are recorded; a wait timeout and a pending recovery are not --
++    outcomes and are recorded; a wait timeout, a pending recovery and an
++    authority refusal of a request already sent are not --
+     the journal keeps the row unresolved and the durable record writes no state,
+     so it never asserts a decision the Core could not make (spec §6).
+     """
+-    if isinstance(error, UNKNOWN_OUTCOME_ERRORS):
++    if outcome_unknown(error):
+         return
+-    cancelled = isinstance(error, ToolboxOperationCancelled)
++    applied = (
++        "cancelled" if isinstance(error, ToolboxOperationCancelled) else _terminal_state(error)
++    )
+     outcome = CompareOutcome(
+         operation=operation,
+         context=context,
+@@ -853,12 +829,14 @@ def _record_terminal(
+             pages=tuple(page.page_number for page in batch),
+             error_type=type(error).__name__,
+             input_digest=pages_digest([page.payload for page in batch]),
+-            applied="cancelled" if cancelled else _terminal_state(error),
++            applied=applied,
++            retryable=_retryable(error),
++            operation_id=failed_call(error).operation_id,
+         ),
+     )
+     record_decisions(
+         None if ports is None else ports.capability_records,
+-        outcome.decisions(applied="cancelled" if cancelled else "failed", reason=None),
++        outcome.decisions(applied=applied, reason=None),
+     )
+ 
+ 
+diff --git a/libs/core/src/acessilia_core/ports.py b/libs/core/src/acessilia_core/ports.py
+index 8eee9dd4..594bdfb6 100644
+--- a/libs/core/src/acessilia_core/ports.py
++++ b/libs/core/src/acessilia_core/ports.py
+@@ -510,6 +510,39 @@ def _finalize_remote_operation(
+         raise OperationFinalizationError(operation_id, outcome_state) from exc
+ 
+ 
++@dataclass(frozen=True)
++class FailedCall:
++    """What :func:`remote_operation` knew when a call failed.
++
++    ``operation_id`` is the journal's row, ``None`` without a journal.
++    ``maybe_admitted`` is false only when no attempt was ever sent under that
++    identity, so the Toolbox cannot hold a result for it.
++    """
++
++    operation_id: str | None = None
++    maybe_admitted: bool = True
++
++
++def failed_call(error: BaseException) -> FailedCall:
++    """The call ``error`` came from; one of unknown origin may have been admitted."""
++    found = getattr(error, "_failed_call", None)
++    return found if isinstance(found, FailedCall) else FailedCall()
++
++
++@contextmanager
++def answer_of(operation_id: str | None) -> Iterator[None]:
++    """Read the answer of a call that returned: an error here keeps its operation."""
++    try:
++        yield
++    except Exception as exc:
++        _attach_failed_call(exc, FailedCall(operation_id))
++        raise
++
++
++def _attach_failed_call(error: BaseException, call: FailedCall) -> None:
++    error._failed_call = call  # type: ignore[attr-defined]
++
++
+ def _finalize_after_failure(
+     operations: RemoteOperations,
+     operation_id: str,
+@@ -541,6 +574,27 @@ def _finalize_after_failure(
+         )
+ 
+ 
++@contextmanager
++def _unjournaled_operation(
++    task_id: str, *, authority: str | None, verify_authority: bool
++) -> Iterator[str]:
++    """A call outside a job: an identity for its headers, and no journal row."""
++    ephemeral_id = new_operation_id()
++    attempts: list[OperationAttemptInfo] = []
++    try:
++        with operation_context(
++            task_id,
++            ephemeral_id,
++            authority_id=None if verify_authority else authority,
++            verify_authority=verify_authority,
++            on_before_attempt=attempts.append,
++        ):
++            yield ephemeral_id
++    except BaseException as exc:
++        _attach_failed_call(exc, FailedCall(maybe_admitted=bool(attempts)))
++        raise
++
++
+ @contextmanager
+ def remote_operation(
+     operations: RemoteOperations | None,
+@@ -580,13 +634,9 @@ def remote_operation(
+         if fallback_task_id is None:
+             yield None
+             return
+-        ephemeral_id = new_operation_id()
+-        with operation_context(
+-            fallback_task_id,
+-            ephemeral_id,
+-            authority_id=None if verify_authority else authority,
+-            verify_authority=verify_authority,
+-        ):
++        with _unjournaled_operation(
++            fallback_task_id, authority=authority, verify_authority=verify_authority
++        ) as ephemeral_id:
+             yield ephemeral_id
+         return
+ 
+@@ -635,7 +685,11 @@ def remote_operation(
+         # The primary error always propagates unchanged (typed Toolbox errors,
+         # CancelledError, KeyboardInterrupt, ...). A failed terminal write is
+         # recorded as a note and a warning; the journal keeps no terminal
+-        # state, so the operation stays recoverable.
++        # state, so the operation stays recoverable. An authority bound before
++        # this call was bound by an earlier attempt, which was sent.
++        _attach_failed_call(
++            exc, FailedCall(operation_id, submitted or bound_authority is not None)
++        )
+         _finalize_after_failure(operations, operation_id, exc, submitted=submitted)
+         raise
+     else:
+diff --git a/libs/core/tests/test_verified_authority_coverage.py b/libs/core/tests/test_verified_authority_coverage.py
+index 710b203d..f19df32c 100644
+--- a/libs/core/tests/test_verified_authority_coverage.py
++++ b/libs/core/tests/test_verified_authority_coverage.py
+@@ -29,7 +29,8 @@ def identified_calls() -> dict[tuple[str, str], str | None]:
+             if name != "remote_operation":
+                 continue
+             passed = {item.arg: ast.unparse(item.value) for item in node.keywords}
+-            place = (path.relative_to(PACKAGE).as_posix(), ast.unparse(node.args[1]))
++            kind = passed["kind"] if "kind" in passed else ast.unparse(node.args[1])
++            place = (path.relative_to(PACKAGE).as_posix(), kind)
+             assert place not in found, f"two calls share the place {place}"
+             found[place] = passed.get("verify_authority")
+     return found
+diff --git a/libs/core/uv.lock b/libs/core/uv.lock
+index b1c28443..ad88f558 100644
+--- a/libs/core/uv.lock
++++ b/libs/core/uv.lock
+@@ -8,7 +8,7 @@ resolution-markers = [
+ 
+ [[package]]
+ name = "acessilia-core"
+-version = "0.3.75"
++version = "0.3.76"
+ source = { editable = "." }
+ dependencies = [
+     { name = "acessilia-docstruct" },
+diff --git a/tests/test_authority_refusal_record.py b/tests/test_authority_refusal_record.py
+new file mode 100644
+index 00000000..9295f12d
+--- /dev/null
++++ b/tests/test_authority_refusal_record.py
+@@ -0,0 +1,178 @@
++"""What an attempt records when the Toolbox's identity is refused (#1280).
++
++With ``TOOLBOX_VERIFY_AUTHORITY`` on, a refusal before the request is sent is a
++decided failure. One that arrives with the answer is not: the instance may hold
++a result, so the journal keeps the operation unresolved and no state is recorded
++beside it.
++"""
++
++from __future__ import annotations
++
++import asyncio
++from typing import Any
++
++import httpx
++import pytest
++
++from acessilia_core.manifest import toolbox_inline_math
++from acessilia_core.manifest.toolbox_table_normalize import verify_linearizable
++from acessilia_core.pipeline.fusion_compare_wire import element_payload, page_input
++from acessilia_core.pipeline.toolbox_fusion_compare import (
++    compare_context,
++    compare_operation,
++)
++from acessilia_core.ports import RunPorts
++from acessilia_sdk.toolbox import (
++    ToolboxAuthorityMismatch,
++    ToolboxAuthoritySubstituted,
++    ToolboxAuthorityUnconfirmed,
++    ToolboxProviderOutputInvalid,
++)
++from acessilia_sdk.toolbox.clients import ToolboxTableNormalizeClient
++from acessilia_sdk.toolbox.clients.json_document import JsonDocumentCapabilityClient
++from acessilia_sdk.toolbox.operation import AUTHORITY_ID_HEADER
++from backend.config.settings import settings
++from backend.services import operation_journal as journal
++from backend.services.operation_registry import JobOperations, OperationRegistry
++from tests.core_config_support import toolbox_config
++from tests.pddl_support import build_element, build_manifest
++
++BASE = "http://authority.test"
++JOB = "job-refused"
++STORE = {AUTHORITY_ID_HEADER: "store-a"}
++TOOLBOX = toolbox_config(
++    base_url=BASE, api_key="test-key", retries=0, use_remote_cache=False, verify_authority=True
++)
++TABLE = {
++    "caption": "People",
++    "header": [{"cells": [{"text": "Name", "header": True, "scope": "col"}]}],
++    "body": [{"cells": [{"text": "Ana"}]}],
++}
++
++
++class Records:
++    def __init__(self) -> None:
++        self.records: list[dict[str, Any]] = []
++
++    def record(self, decision: dict[str, Any]) -> None:
++        self.records.append(dict(decision))
++
++
++def _table(ports: RunPorts) -> None:
++    manifest = build_manifest([build_element("t-1", "table", metadata={"table_ast": TABLE})], [])
++    asyncio.run(verify_linearizable(manifest, element_id="t-1", table_ast=TABLE, toolbox=TOOLBOX, ports=ports))
++
++
++def _inline_math(ports: RunPorts) -> None:
++    manifest = build_manifest([build_element("p-1", "paragraph", text="x = 1")], [])
++    request = toolbox_inline_math.parameters(pages=[1], policy="fonts", elements=[], overlays=[])
++    asyncio.run(toolbox_inline_math.mark_inline_math(
++        manifest, request, source_path=None, artifact_id="sha256:" + "a" * 64, toolbox=TOOLBOX, ports=ports,
++    ))
++
++
++def _fusion(ports: RunPorts) -> None:
++    element = build_element("p-1", "paragraph", text="Text.")
++    element.page_number = 1
++    page = page_input(1, primary=[element_payload(element, page_number=1)], secondary=[])
++    compare_operation(
++        [page], operation="skeleton_order", toolbox=TOOLBOX, ports=ports, target_id="ob-1",
++        context=compare_context(
++            build_manifest([element], []), primary_provider="docling", secondary_provider="mineru"
++        ),
++        target_ids={1: ("p-1",)},
++    )
++
++
++CALLS = {
++    "document.table.normalize": _table,
++    "document.math.mark_inline": _inline_math,
++    "document.fusion.compare": _fusion,
++}
++
++
++@pytest.fixture(autouse=True)
++def isolated_journal(tmp_path, monkeypatch):
++    monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
++    journal.reset_migration_cache()
++    # The session answers this call without HTTP (``tests/conftest.py``).
++    monkeypatch.setattr(
++        ToolboxTableNormalizeClient, "execute_document", JsonDocumentCapabilityClient.execute_document
++    )
++    yield
++    journal.reset_migration_cache()
++
++
++@pytest.fixture(params=CALLS)
++def call(request, respx_mock):
++    """One call of the capability, with its mocked routes and what it recorded."""
++    return Call(request.param, respx_mock)
++
++
++class Call:
++    def __init__(self, capability: str, router) -> None:
++        self.run = CALLS[capability]
++        self.discovery = router.get(f"{BASE}/v1/operations/authority")
++        self.discovery.respond(200, headers=STORE, json={"authority_id": "store-a"})
++        self.execution = router.post(url__startswith=f"{BASE}/v1/capabilities/{capability}")
++
++    def attempt(self, error: type[Exception]) -> list[dict[str, Any]]:
++        """The records of an attempt that ends in ``error``."""
++        ports, records = RunPorts.none(), Records()
++        object.__setattr__(ports, "operations", JobOperations(JOB, OperationRegistry()))
++        object.__setattr__(ports, "capability_records", records)
++        with pytest.raises(error):
++            self.run(ports)
++        return records.records
++
++    @staticmethod
++    def row():
++        [row] = journal.list_task_entries(JOB)
++        return row
++
++
++def test_an_invalid_answer_is_a_decided_failure_that_names_its_operation(call):
++    call.execution.respond(200, headers=STORE, json={"status": "succeeded", "document": {}})
++
++    [record] = call.attempt(ToolboxProviderOutputInvalid)
++
++    assert call.row().authority == "store-a"
++    assert (record["applied"], record["operation_id"]) == ("failed", call.row().operation_id)
++
++
++def test_a_refusal_before_the_request_is_a_decided_failure(call):
++    call.discovery.respond(404)
++
++    [record] = call.attempt(ToolboxAuthorityUnconfirmed)
++
++    assert not call.execution.called
++    assert call.row().state == "reserved"
++    assert (record["applied"], record["reason"]) == ("failed", "ToolboxAuthorityUnconfirmed")
++    assert record["operation_id"] == call.row().operation_id
++
++
++@pytest.mark.parametrize(
++    "answer, error",
++    [
++        (httpx.Response(200, json={}), ToolboxAuthorityUnconfirmed),
++        (httpx.Response(200, headers={AUTHORITY_ID_HEADER: "store-b"}, json={}), ToolboxAuthoritySubstituted),
++        (httpx.Response(409, headers=STORE, json={"code": "authority_mismatch"}),
++         ToolboxAuthorityMismatch),
++    ],
++    ids=["unconfirmed", "substituted", "refused-by-the-server"],
++)
++def test_a_refusal_after_the_request_records_no_state(call, answer, error):
++    call.execution.mock(return_value=answer)
++
++    assert call.attempt(error) == []
++    assert (call.row().state, call.row().authority) == ("unresolved", "store-a")
++
++
++def test_a_refusal_on_resume_does_not_decide_the_earlier_request(call):
++    call.execution.mock(return_value=httpx.Response(200, json={}))
++    call.attempt(ToolboxAuthorityUnconfirmed)
++    call.discovery.respond(404)
++
++    assert call.attempt(ToolboxAuthorityUnconfirmed) == []
++    assert call.execution.call_count == 1
++    assert call.row().state == "unresolved"
+diff --git a/uv.lock b/uv.lock
+index 150cfe91..244166e6 100644
+--- a/uv.lock
++++ b/uv.lock
+@@ -84,7 +84,7 @@ provides-extras = ["dev"]
+ 
+ [[package]]
+ name = "acessilia-core"
+-version = "0.3.75"
++version = "0.3.76"
+ source = { editable = "libs/core" }
+ dependencies = [
+     { name = "acessilia-docstruct" },
+-- 
+2.43.0
+
