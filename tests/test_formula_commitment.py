@@ -199,7 +199,7 @@ def test_a_formula_without_a_crop_keeps_the_reason_and_the_others_go_on(toolbox,
 
 
 @pytest.mark.parametrize("boundary", [
-    "before-submission", "after-submission", "result-received", "before-commit", "after-commit",
+    "before-reservation", "before-submission", "after-submission", "result-received", "before-commit", "after-commit",
     "before-projection", "after-projection", "after-checkpoint",
 ])
 def test_a_process_that_ends_is_resumed_to_one_effect_and_one_execution(boundary):
@@ -214,17 +214,14 @@ def test_a_process_that_ends_is_resumed_to_one_effect_and_one_execution(boundary
     assert [len(rows(f"logical_{name}")) for name in ("decision", "effect", "progress", "conflict")] == [1, 1, 1, 0]
 
 
-@pytest.mark.parametrize(("boundary", "reason"), [
-    ("before-reservation", "journal_correlation_unavailable"),
-    ("intent-recorded", "operation_not_found"),
-])
-def test_a_process_that_ends_with_nothing_provable_suspends_without_a_submission(boundary, reason):
+def test_a_process_that_ends_after_the_intent_and_before_the_first_byte_suspends():
+    """The row says that it may have been sent, so it is only read."""
     toolbox = Toolbox()
     with toolbox.serve() as url:
-        end_first_attempt_at(url, boundary)
+        end_first_attempt_at(url, "intent-recorded")
         with SUSPENDED as suspended:
             Job(url).resume()
-    assert suspended.value.reason == reason
+    assert suspended.value.reason == "operation_not_found"
     assert toolbox.submissions == [] and rows("logical_decision") == []
 
 

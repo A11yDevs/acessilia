@@ -26,6 +26,11 @@ Não ligue em produção.
   terminaria como concluído sem reconhecer nenhuma fórmula. O serviço não inicia com
   a opção e a simulação ligadas, nem com um valor vazio ou desconhecido aqui, com o
   piloto ou sem ele.
+- `TOOLBOX_VERIFY_AUTHORITY=true`. O padrão é `false`, e com ele não seria possível ler o
+  resultado de uma chamada enviada antes de uma interrupção. O serviço não inicia com a
+  opção do piloto ligada e esta desligada. Não a desligue com um job em andamento: um
+  job fora do piloto, ao ser retomado, deixaria de conferir a Toolbox nas operações
+  novas (#1281).
 
 ## Quando a opção vale
 
@@ -39,12 +44,13 @@ Ela é lida uma vez, na criação do job. Depois, o registro do job guarda o mod
   LaTeX sem compromisso.
 - Ele também precisa de `PDDL_EXECUTE_DRY_RUN=false` até terminar. Se for retomado em
   simulação, ele é suspenso antes de o pipeline começar (`commitment_dry_run`): nenhuma
-  operação nova na Toolbox e nenhum efeito novo.
+  operação nova na Toolbox e nenhum efeito novo. O
+  mesmo vale para `TOOLBOX_VERIFY_AUTHORITY=true` (`commitment_verify_authority`).
 - Corrigir a configuração não traz de volta um job suspenso. Ele mantém o arquivo
   enviado, os checkpoints e o diário pelo prazo normal, e termina com o status
   `error`. Uma nova execução é uma
   [nova submissão](f9-automatic-recovery.md#recovery-and-a-new-execution). Antes de
-  reiniciar, confira as duas opções se houver um job do piloto em andamento.
+  reiniciar, confira as três opções se houver um job do piloto em andamento.
 - O motivo de uma suspensão fica no log do serviço e no registro do job, no campo
   `recovery_required`. A API de jobs não o mostra. A suspensão também grava o status
   do job e a tentativa interrompida.
@@ -61,6 +67,10 @@ Ela é lida uma vez, na criação do job. Depois, o registro do job guarda o mod
 - Mudar o provedor ou o limiar de concordância antes da retomada não cria um
   segundo efeito.
 - A leitura de uma fórmula que mudou nesse intervalo é recusada.
+- Um job interrompido depois do primeiro checkpoint segue sozinho até a entrega, com os
+  limites da seção seguinte. Ele faz só as
+  chamadas que prova nunca ter enviado e as que podem ser repetidas. Nada que já foi
+  enviado é enviado de novo com outra identidade.
 - Um job cancelado antes da última conferência da transação não grava decisão, efeito
   nem progresso, mesmo que a operação já tenha terminado. Um pedido que chega depois
   dessa conferência perdeu a corrida: aquele efeito fica gravado. Nos dois casos, nada
@@ -86,10 +96,20 @@ Ela é lida uma vez, na criação do job. Depois, o registro do job guarda o mod
 - Uma recusa definitiva (por exemplo, um conflito ou a janela expirada) faz o job
   falhar. Nada é entregue pelo caminho comum.
 - Não é execução exatamente única no provedor. Um job cujo envio não pode ser
-  provado é suspenso (`recovery_required`) em vez de enviar de novo.
+  provado é suspenso (`recovery_required`) em vez de enviar de novo. É o que acontece
+  quando o processo termina durante uma chamada e a Toolbox já não tem o resultado,
+  informa que ela falhou ou não a conhece.
+- Um job que ainda estava na fila quando o serviço parou é suspenso, como qualquer
+  outro.
+- A prova não vale para um job do piloto criado por uma versão que ainda não guardava o
+  journal de operações até o fim da janela: ele pode ter perdido as linhas quando o
+  pipeline terminou. Atualize para esta versão sem nenhum job do piloto em andamento.
 - A janela de recuperação é de sete dias a partir da criação da linhagem do job.
   Depois dela, a retomada recebe `expired` e nada é aplicado.
-- Não cobre a restauração de um backup do banco.
+- Não cobre a restauração de um backup do banco. Num banco restaurado, a falta de uma
+  linha do diário deixa de significar que a chamada nunca foi enviada, e o serviço não
+  percebe a restauração. Depois dela, não deixe um job do piloto que não terminou ser
+  retomado; envie o documento de novo.
 
 ## O tempo que o job declara
 
@@ -113,8 +133,8 @@ janela. Por isso, pode recusar um job que foi aceito quando começou.
 
 - O job não lê nem grava o cache do documento inteiro, porque um acerto de cache
   não prova uma decisão.
-- O journal de operações de um job que não terminou é mantido até o fim dos seus
-  sete dias.
+- O journal de operações do job é mantido até o fim dos seus sete dias, mesmo que o job
+  termine ou seja cancelado.
 - A limpeza periódica remove o conteúdo das linhagens expiradas. Ela só apaga o
   ponteiro de um job quando a linhagem foi recolhida e não há registro do job nem
   checkpoint. Não libera capacidade na Toolbox.

@@ -26,6 +26,10 @@ Do not turn it on in production.
   the job would end as done with no formula recognized. The service does not start
   with the option and a dry run, nor with an empty or unknown value here, with or
   without the pilot.
+- `TOOLBOX_VERIFY_AUTHORITY=true`. The default is `false`, and then the result of a call
+  sent before an interruption could not be read. The service does not start with the
+  option and without it. Do not turn it off while any job is in progress: a resumed
+  job outside the pilot would stop verifying the Toolbox in its new operations (#1281).
 
 ## When the option counts
 
@@ -40,11 +44,12 @@ It is read once, when the job is created. The job's record then keeps its mode.
 - It also needs `PDDL_EXECUTE_DRY_RUN=false` until it ends. Resumed under a dry run,
   it suspends before the pipeline starts (`commitment_dry_run`): no new Toolbox
   operation and no new effect.
+  The same goes for `TOOLBOX_VERIFY_AUTHORITY=true` (`commitment_verify_authority`).
 - Correcting the configuration does not bring a suspended job back. It keeps the
   upload, the checkpoints and the journal for their usual time, and ends in the
   `error` status. A new execution is a
   [new submission](f9-automatic-recovery.md#recovery-and-a-new-execution). Before a
-  restart, check both options if a pilot job is in progress.
+  restart, check the three options if a pilot job is in progress.
 - The reason of a suspension is in the service log and in the job's record, in the
   `recovery_required` field. The jobs API does not show it. The suspension also
   records the job's status and the interrupted attempt.
@@ -60,6 +65,10 @@ It is read once, when the job is created. The job's record then keeps its mode.
 - Changing the provider or the agreement threshold before a resumption does not
   create a second effect.
 - A reading of a formula that changed in the meantime is refused.
+- A job interrupted after its first checkpoint goes on by itself to the delivery, within
+  the limits of the next section. It makes only the calls
+  it can prove were never sent, and those that may be repeated. Nothing already
+  sent is sent again under another identity.
 - A job cancelled before the last check of the transaction writes no decision, effect
   or progress, even if the operation had already finished. A request that arrives
   after that check lost the race: that one effect stays recorded. Nothing is
@@ -84,10 +93,19 @@ It is read once, when the job is created. The job's record then keeps its mode.
 - A definite refusal (for example, a conflict or an expired window) fails the job.
   Nothing is delivered by the ordinary path.
 - It is not exactly-once execution at the provider. A job whose submission cannot
-  be proven suspends (`recovery_required`) instead of submitting again.
+  be proven suspends (`recovery_required`) instead of submitting again. This is so
+  when the process ends during a call and the Toolbox no longer has its result, says it
+  failed or does not know it.
+- A job that was still in the queue when the service stopped suspends, as any other job.
+- The proof does not hold for a pilot job created by a version that did not yet keep the
+  operation journal until the window ends: it may have lost its rows when its pipeline
+  finished. Upgrade to this version with no pilot job in progress.
 - The recovery window is seven days from the creation of the job's lineage. After
   it, the resumption reads `expired` and applies nothing.
-- It does not cover restoring a backup of the database.
+- It does not cover restoring a backup of the database. In a restored database, a
+  missing journal row no longer means that a call was never sent, and the service does
+  not notice the restoration. After one, do not let a pilot job that had not finished
+  be resumed; submit its document again.
 
 ## The time a job declares
 
@@ -111,8 +129,8 @@ left in the window. It may therefore refuse a job that was accepted when it star
 
 - The job neither reads nor writes the whole-document cache, because a cache hit
   proves no decision.
-- The operation journal of a job that did not finish is kept until its seven days
-  end.
+- The operation journal of the job is kept until its seven days end, even when the job
+  finishes or is cancelled.
 - The periodic cleanup removes the content of expired lineages. It drops a job's
   pointer only when the lineage was collected and neither the job's record nor a
   checkpoint exists. It frees no capacity at the Toolbox.

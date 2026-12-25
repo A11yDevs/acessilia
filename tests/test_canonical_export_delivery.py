@@ -29,12 +29,14 @@ from acessilia_sdk.toolbox.clients.docx import DOCX_MEDIA_TYPE
 from acessilia_sdk.toolbox.operation import AUTHORITY_ID_HEADER, OPERATION_ID_HEADER
 from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
+    automatic_recovery,
     is_automatic_recovery,
 )
 from backend.agents.state_manager import TaskCancelledError
 from backend.api import worker
 from backend.config.settings import settings
 from backend.services import job_store, operation_journal
+from backend.services.identified_recognition import JobIdentifiedRecognitions
 from backend.services.operation_registry import operation_registry
 from tests.test_pending_fixes import isolated_runtime as runtime_fixture
 from tests.test_performance_telemetry import Sink, sink as telemetry_sink
@@ -628,6 +630,64 @@ async def test_a_job_of_the_version_that_wrote_the_benchmark_markdown_finishes(
     assert exports[:2] == [0.85, 0.90]
     assert sorted(toolbox.executions) == sorted(CALLS)
     assert _journal() == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retained", [True, False], ids=["retained", "forgotten"])
+@pytest.mark.parametrize("name", ["html", "document.export.docx"])
+async def test_a_pilot_job_recovers_from_a_crash_while_exporting(
+    toolbox, monkeypatch, tmp_path, name, retained
+):
+    """The delivery has one rule, in the pilot too: the same operation is asked again.
+
+    Reading only, without sending again, holds for the processing. Applied here it
+    would suspend a pilot job whose result the Toolbox no longer keeps (ADR-0020).
+    """
+    from acessilia_core.ports import RunOutcome
+    from backend import service
+    from backend.config.core_config import core_config_from_settings
+    from backend.services import recovery_permission
+
+    permissions = []
+
+    async def execute(*_args, **_kwargs):
+        permissions.append(recovery_permission.pilot_recovery())
+        return executed_run()
+
+    async def pipeline(path, *_args, commitment_scope, resumed, recovery, on_executed, **_kwargs):
+        with automatic_recovery(recovery):
+            await service._execute_pipeline(
+                path, None, "normal", None, False, core_config_from_settings(), "job", RunOutcome(),
+                commitment_scope=commitment_scope, resumed=resumed,
+            )
+        on_executed()
+        return DOCUMENT
+
+    monkeypatch.setattr(service, "agente", SimpleNamespace(
+        execute=execute, planning_profile="obligations@2.4", execute_dry_run=False))
+    monkeypatch.setattr(settings, "toolbox_verify_authority", True)
+    monkeypatch.setattr(JobIdentifiedRecognitions, "confirm_supported", AsyncMock())
+    toolbox.interrupt[name] = _crash(monkeypatch)
+    set_state = operation_journal.set_state
+    with pytest.raises(Crash):
+        await _run(monkeypatch, tmp_path, recovery=False, process=pipeline, scope="scope-1")
+    monkeypatch.setattr(operation_journal, "set_state", set_state)
+    _forget_in_memory()
+    before = set(_journal())
+    if not retained:
+        toolbox.executed.clear()
+
+    outcome, _status, files = await _run(
+        monkeypatch, tmp_path, recovery=True, process=pipeline, scope="scope-1"
+    )
+
+    assert (outcome, files) == ("done", ALL_FILES)
+    assert permissions[0] is None and permissions[1] is not None
+    # One identity for each call, in both runs, and no row is forgotten.
+    assert len(set(toolbox.ids(name))) == 1
+    assert toolbox.executions.count(name) == (1 if retained else 2)
+    assert before <= set(_journal())
+    assert {operation_id for _, operation_id in toolbox.calls} == set(_journal())
 
 
 @pytest.mark.asyncio

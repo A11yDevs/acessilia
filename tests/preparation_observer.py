@@ -28,7 +28,12 @@ import tests.differential.runner as runner
 from acessilia_core.pipeline import orchestrator as pipeline
 from acessilia_core.planning.preparation import allowed_before_the_first_plan
 from acessilia_sdk.toolbox.operation import AUTHORITY_ID_HEADER, OPERATION_ID_HEADER
-from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired, automatic_recovery
+from acessilia_sdk.toolbox.recovery import (
+    RecoveryPermission,
+    ToolboxRecoveryRequired,
+    automatic_recovery,
+    grant_recovery,
+)
 
 #: The two ways of asking for a capability: a call and a durable submission.
 _CAPABILITY_CALL = re.compile(r"/v1/capabilities/(?P<capability>[^/]+):(?:execute|submit)")
@@ -202,6 +207,8 @@ class Job:
     dies_at: str | None = None
     #: Whether the run is an automatic recovery, which admits no new work.
     recovering: bool = False
+    #: What that recovery may submit all the same, as a job of the pilot (#1068).
+    permission: RecoveryPermission | None = None
     #: What the Toolbox keeps between the runs.
     toolbox: dict[str, Any] = field(default_factory=dict)
 
@@ -216,6 +223,11 @@ class Job:
         elif read := re.fullmatch(r"/v1/operations/([^/]+)/result", path):
             retained = results.get(read[1])
             response = httpx.Response(200 if retained else 404, json=retained or {})
+        elif read := re.fullmatch(r"/v1/operations/([^/]+)", path):
+            response = httpx.Response(200 if read[1] in results else 404, json={
+                "operation_id": read[1], "authority_id": self.AUTHORITY,
+                "state": "finished", "terminal": True,
+            })
         else:
             response = serve(request)
             call = _CAPABILITY_CALL.fullmatch(path)
@@ -271,6 +283,8 @@ def preparation_of(
             patch.setitem(runner.ENVIRONMENT, "TOOLBOX_VERIFY_AUTHORITY", "true")
             patch.setattr(runner, "_ports", lambda *_: service_run_ports(job.job_id))
         with _watching_docstruct(seen), automatic_recovery(bool(job and job.recovering)):
+            if job and job.recovering and job.permission:
+                grant_recovery(job.permission)
             try:
                 runner.run_case(case, toolbox_store=job.toolbox if job else None)
             except FirstPlan:

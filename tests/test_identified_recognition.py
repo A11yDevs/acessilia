@@ -34,7 +34,11 @@ from acessilia_sdk.toolbox import (
     ToolboxOperationCancelled,
     ToolboxProviderOutputInvalid,
 )
-from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired, automatic_recovery
+from acessilia_sdk.toolbox.recovery import (
+    ToolboxRecoveryRequired,
+    automatic_recovery,
+    grant_recovery,
+)
 from backend.config.settings import settings
 from backend.services import (
     identified_recognition as adapter,
@@ -42,6 +46,7 @@ from backend.services import (
     operation_journal as journal,
 )
 from backend.services.identified_recognition import JobIdentifiedRecognitions
+from backend.services.recovery_permission import PilotRecovery
 from backend.services.run_ports import service_run_ports
 from tests.core_config_support import toolbox_config
 from tests.identified_toolbox_support import IMAGES, URL, Toolbox, no_time, recognition
@@ -112,6 +117,39 @@ def restarted():
     journal.reset_migration_cache()
     with automatic_recovery():
         yield port()
+
+
+def test_a_prepared_call_whose_command_was_lost_is_not_prepared_again(toolbox):
+    """Its row says it was prepared: not even the pilot's permission renders it again."""
+    prepare(port())
+    for kept in settings.data_dir.glob("jobs/**/call-input-*"):
+        kept.unlink()
+    with restarted() as recovering, pytest.raises(ToolboxRecoveryRequired) as suspended:
+        grant_recovery(PilotRecovery(lambda _connection: None))
+        prepare(recovering, no_render)
+    assert suspended.value.reason == "recognition_not_prepared" and toolbox.submissions == []
+
+
+def test_a_recovery_without_a_proven_window_writes_no_command(toolbox):
+    def ended(_connection):
+        raise RuntimeError("the lineage's window ended")
+
+    with restarted() as recovering, pytest.raises(ToolboxRecoveryRequired) as suspended:
+        grant_recovery(PilotRecovery(ended))
+        recovering.prepare([command()])
+    assert suspended.value.reason == "recovery_window_unproven"
+    assert not list(settings.data_dir.glob("jobs/**/call-input-*"))
+
+
+def test_a_store_that_fails_during_the_reservation_proves_no_window(toolbox, monkeypatch):
+    def unavailable(*_args, **_kwargs):
+        raise journal.OperationJournalUnavailableError("locked")
+
+    monkeypatch.setattr(journal, "reserve", unavailable)
+    with restarted() as recovering, pytest.raises(ToolboxRecoveryRequired) as suspended:
+        grant_recovery(PilotRecovery(lambda _connection: None))
+        recovering.prepare([command()])
+    assert suspended.value.reason == "recovery_window_unproven" and toolbox.submissions == []
 
 
 def test_every_formula_is_recognized_once_under_its_journaled_identity(toolbox):

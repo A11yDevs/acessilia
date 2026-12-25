@@ -38,6 +38,9 @@ During automatic recovery:
 - Content-addressed, unidentified artifact staging remains available for the
   existing verified extraction path. Other REST submissions are refused.
 
+A job of the commitment pilot may go further, with a proof: see
+[A pilot job goes on to the delivery](#a-pilot-job-goes-on-to-the-delivery).
+
 ### The one submission a recovery may make
 
 Identified formula recognition (`backend/services/identified_recognition.py`,
@@ -54,7 +57,8 @@ The submission intent is committed before the first byte leaves, so the first
 row is positive proof that nothing was sent. It is the only exception to the
 rules above within the processing; absence still never authorizes admission. The crop and its
 original binding are retained with the job's checkpoints before any identity is
-reserved, and a recovery that finds neither suspends without rendering again.
+reserved, and a recovery that finds neither suspends without rendering again,
+unless the proof below covers the call.
 A formula that has no crop has no call: the preparation retains the reason with
 the same integrity checks, and the recovery goes on without reading it.
 
@@ -66,7 +70,7 @@ and then suspends. Any other uncertain answer (a lost response, another 503) is 
 sent again: the run reads the operation under the same identity and at the same
 authority, with what is left of the wait. A `404` suspends, because the command may
 still be admitted. A recovery
-never repeats: its row already says `submitted`.
+never repeats what an earlier run sent: its row already says `submitted`.
 
 The local wait of a formula is `TOOLBOX_TIMEOUT_SECONDS` for all its calls
 together: storing the crop, `:submit`, `status` and `result`. Each call gets only
@@ -95,6 +99,51 @@ publishes whether `:submit` is enabled.
 Only a job of the [logical commitment pilot](logical-commitment-pilot.md), off by
 default, uses this adapter.
 
+### A pilot job goes on to the delivery
+
+For most jobs a missing journal row says nothing: the call may never have been sent, or
+its row may have expired. A job of the pilot can tell. While its lineage is within
+its seven days, no row of the job is deleted, and every identified call writes its row
+before anything is sent. The lineage and the journal are in the same `history.db`
+and are read in the same transaction. So a missing row is a call that was never
+sent, and the job may make it. The table covers the document's processing; the
+delivery follows [its own rule](#the-delivery-is-outside-the-recovery), the same as in
+any other job:
+
+| Call of a recovered pilot job | Allowed |
+| --- | --- |
+| Identified, already sent | Reads only. An operation still running is polled within `TOOLBOX_TIMEOUT_SECONDS` |
+| Identified, `reserved` and never sent | One submission, same identity |
+| Identified, no row, window proven | A new reservation and one submission |
+| No identity, `idempotent` in its published contract (for example, a formula's conversion) | Executed again, as any job does after a network failure |
+| No identity, not `idempotent` | Nothing: the run suspends |
+| `math.recognize` without an identity | Never |
+| Lineage missing, window ended or store unreadable | Nothing: the run suspends |
+
+"One submission" is one command. The run that makes it follows the client's
+ordinary rules: it repeats the command, under the same identity, only when the
+answer proves that nothing was admitted.
+
+The permission is one object that the service puts in the recovery
+(`backend/services/recovery_permission.py`), after `enroll_job` finds the lineage
+that was there before the interruption. The SDK infers nothing: the client, the
+transport and the journal ask that object, and without it they refuse as
+described above. The window is checked again in the transaction that reserves a call and in
+the one that records its submission. The detections of heading gaps, layout and legacy
+Unicode, skipped in other recoveries, run with it, so that the delivered files are the same.
+
+Limits:
+
+- A call that was sent and whose result cannot be read (`404`, `410`, a failure, another
+  authority, or still running when the wait ends) suspends the job. It never gets a
+  new identity, even when it is `idempotent`. This includes a process that ends
+  between recording the submission and sending its first byte.
+- A formula whose row exists but whose retained command was lost is not prepared again
+  (`recognition_not_prepared`).
+- A pilot job that was only in the queue has no lineage yet, so it suspends like any
+  other queued job.
+- Other jobs do not change.
+
 Suspension is persisted as the existing local `error` status with an explicit
 `recovery_required` reason, and the attempt is marked `interrupted`. This is
 not a remote failure, cancellation or proof of physical drain. It stops the
@@ -120,7 +169,9 @@ The rules above cover the document's processing. The delivery that follows (the
 exports, the PDF/UA audit and the audio) starts again from the finished document
 and may repeat its idempotent calls, each under the identity and at the
 authority its journal row records. What cannot be settled there suspends the job
-in TXT and HTML and leaves an optional format out with a warning. The reasons
+in TXT and HTML and leaves an optional format out with a warning. This holds for
+a pilot job too: the permission above ends with the processing, and a delivery
+call already sent is asked again under the same identity. The reasons
 and the limits are in
 [ADR-0020](adr/0020-job-resumption-and-operation-journal.md#delivery-of-a-resumed-job).
 
@@ -133,7 +184,7 @@ a missing row cannot prove that a prior identity was never expired. New legacy
 submissions keep the existing default-off behavior; automatic recovery does
 not infer permission for a fresh execution from a missing record.
 
-Non-terminal retained operations suspend rather than poll or acquire work.
+Outside the pilot, non-terminal retained operations suspend rather than poll or acquire work.
 Only the first configured endpoint is read; routing to another endpoint that
 might host the same authority remains outside this change. Reference-only
 results remain limited by the Toolbox's current result endpoint. No automatic
@@ -158,7 +209,8 @@ correlation, preservation across repeated recovery, explicit new submission,
 UUID-allocation refusal and context propagation into executor threads.
 `libs/sdk/tests/test_automatic_recovery.py` covers read errors without retries
 or independent-endpoint fallback, direct transport bypass and concurrent scope
-isolation. Existing journal, worker/checkpoint, cancellation, SDK and architecture
+isolation. `tests/test_recovery_permission.py` covers the pilot's table, its proof and
+its limits. Existing journal, worker/checkpoint, cancellation, SDK and architecture
 checks remain applicable; complexity ceilings only decrease.
 
 ### Planned operations and exception propagation

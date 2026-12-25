@@ -17,12 +17,14 @@ from __future__ import annotations
 import hashlib
 import secrets
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from acessilia_core.blocking import run_blocking
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.logger import logger
 from acessilia_core.planning.commitment import (
+    CommitmentProfileError,
     CommitmentStoreUnavailable,
     InheritedLineage,
     JobCommitments,
@@ -30,12 +32,17 @@ from acessilia_core.planning.commitment import (
     NewSubmission,
 )
 from acessilia_core.planning.profiles import OBLIGATIONS_PROFILE
-from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
+from acessilia_sdk.toolbox.recovery import (
+    ToolboxRecoveryRequired,
+    grant_recovery,
+    is_automatic_recovery,
+)
 from backend.agents.state_manager import state_manager
 from backend.config.settings import settings
 from backend.services import job_checkpoint, job_store
 from backend.services.identified_recognition import JobIdentifiedRecognitions
 from backend.services.logical_commitment import SqliteLogicalCommitments
+from backend.services.recovery_permission import PilotRecovery
 
 
 @dataclass(frozen=True)
@@ -75,7 +82,13 @@ async def enroll_job(
     has stages that write a formula's LaTeX without a commitment, so the job
     suspends before any of them. It suspends under ``dry_run`` for the same
     reason: the plan would only be simulated, and the job would end as done with
-    no formula recognized.
+    no formula recognized. And it suspends without ``TOOLBOX_VERIFY_AUTHORITY``:
+    after an interruption, only a call bound to a verified authority can have its
+    result read.
+
+    In an automatic recovery, a job whose enrollment was there before gets the
+    permission of ``recovery_permission``. One that was never enrolled gets none:
+    its new lineage proves nothing about what was sent before it.
     """
     if scope is None:
         return None
@@ -90,6 +103,12 @@ async def enroll_job(
             "Job {}: a pilot job needs PDDL_EXECUTE_DRY_RUN=false; suspending", task_id
         )
         raise ToolboxRecoveryRequired("commitment_dry_run")
+    if not toolbox.verify_authority:
+        logger.warning(
+            "Job {}: a pilot job needs TOOLBOX_VERIFY_AUTHORITY=true; suspending", task_id
+        )
+        raise ToolboxRecoveryRequired("commitment_verify_authority")
+
     def cancelled() -> bool:
         return state_manager.foi_cancelada(task_id)
 
@@ -103,10 +122,21 @@ async def enroll_job(
         origin = NewSubmission(document_sha256=digest, access_scope=scope)
     store = SqliteLogicalCommitments(cancelled=cancelled)
     try:
+        was_enrolled = is_automatic_recovery() and await run_blocking(_is_enrolled, store, task_id)
         await run_blocking(store.enroll, task_id, origin)
     except CommitmentStoreUnavailable as exc:
         raise ToolboxRecoveryRequired("commitment_store_unavailable") from exc
+    if was_enrolled:
+        grant_recovery(PilotRecovery(partial(store.confirm_window, task_id=task_id)))
     return PilotPorts(JobCommitments(task_id, store), recognitions)
+
+
+def _is_enrolled(store: SqliteLogicalCommitments, task_id: str) -> bool:
+    try:
+        store.lineage(task_id)
+    except CommitmentProfileError:
+        return False
+    return True
 
 
 def collect_commitments() -> None:

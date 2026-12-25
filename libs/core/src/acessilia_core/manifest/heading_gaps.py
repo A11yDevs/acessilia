@@ -28,7 +28,7 @@ from acessilia_core.manifest.toolbox_structure_repair import (
     call_operation,
     detect_heading_gaps,
 )
-from acessilia_sdk.toolbox.recovery import is_automatic_recovery
+from acessilia_sdk.toolbox.recovery import may_submit
 
 #: The element types the heading sequence carries; a title is level 1.
 HEADING_TYPES = frozenset({"title", "heading"})
@@ -75,8 +75,8 @@ def _detected(
     """The capability's gaps, or none when it cannot be asked or declines."""
     if toolbox is None:
         return ()
-    if is_automatic_recovery():
-        # A resumed run rebuilding from a retained extraction must not submit a
+    if not may_submit("document.structure.repair"):
+        # A recovery without a permission to repeat calls must not submit a
         # new operation; the layout detection's recovery marker already keeps
         # the payload out of the cache (#1142).
         logger.debug("Heading-gap detection skipped during automatic recovery")

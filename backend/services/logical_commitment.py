@@ -333,6 +333,21 @@ class SqliteLogicalCommitments:
             raise CommitmentStoreUnavailable(f"job {task_id} points at a missing lineage")
         return state
 
+    def confirm_window(self, connection: sqlite3.Connection, task_id: str) -> None:
+        """Raise unless ``task_id``'s lineage is within its window, read on the
+        caller's own transaction on ``history.db``. It writes nothing."""
+        schema.refuse_incompatible(connection)
+        row = None
+        if schema.has_schema(connection):
+            row = connection.execute(
+                "SELECT lineage_id FROM logical_job WHERE task_id = ?", (task_id,)
+            ).fetchone()
+        state = None if row is None else self._state(connection, row[0], self._clock())
+        if state is None:
+            raise CommitmentProfileError(f"job {task_id} is not enrolled in {PILOT_PROFILE!r}")
+        if state.expired:
+            raise CommitmentExpired(f"lineage {state.lineage_id} is past its recovery window")
+
     # --- lookup and commitment ----------------------------------------------
 
     def find(self, lineage_id: str, by: LookupKey, value: str) -> CommitmentLookup:

@@ -29,14 +29,19 @@ import httpx
 import pytest
 
 from acessilia_core.pipeline import orchestrator as pipeline
+from acessilia_core.planning.commitment import NewSubmission
 from acessilia_core.planning.preparation import (
     PREPARATION_CAPABILITIES,
     allowed_before_the_first_plan,
 )
 from acessilia_sdk.toolbox import capabilities as sdk_capabilities
 from acessilia_sdk.toolbox.clients import ToolboxDurableClient
+from acessilia_sdk.toolbox.errors import ToolboxContractViolation
 from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
+from acessilia_sdk.toolbox.transport import execute_capability
 from backend.services import operation_journal as journal
+from backend.services.logical_commitment import SqliteLogicalCommitments
+from backend.services.recovery_permission import PilotRecovery
 from tests.differential.fake_toolbox import Interrupted
 from tests.differential.runner import CASES
 from tests.preparation_observer import OFFLOADED, Job, Preparation, preparation_of
@@ -459,6 +464,62 @@ def test_a_recovery_of_the_preparation_executes_nothing(job, capability, reaches
     assert isinstance(recovered.stopped, ToolboxRecoveryRequired) is not reaches_plan
     assert recovered.executed == []
     _assert_inside_the_list(recovered)
+
+
+#: The detections of ``text-and-picture``, which carry no identity.
+DETECTIONS = [REPAIR] * 4
+
+
+@pytest.fixture
+def pilot(job) -> Job:
+    """The same job, enrolled in the commitment pilot before its recovery."""
+    store = SqliteLogicalCommitments()
+    store.enroll(
+        job.job_id, NewSubmission(document_sha256="0" * 64, access_scope="0123456789abcdef")
+    )
+    job.permission = PilotRecovery(lambda connection: store.confirm_window(connection, job.job_id))
+    return job
+
+
+@pytest.mark.parametrize(
+    ("dies_at", "asked"),
+    [
+        (EXTRACT, [ARRANGE, *DETECTIONS, VISUAL]),
+        (ARRANGE, [*DETECTIONS, VISUAL]),
+        (VISUAL, []),
+    ],
+)
+def test_a_recovery_of_a_pilot_job_executes_only_the_closed_list(pilot, dies_at, asked):
+    """It reads the answer the run died without and asks for what nobody sent (#1068)."""
+    pilot.dies_at = dies_at
+    interrupted = _run("text-and-picture", job=pilot)
+    assert isinstance(interrupted.stopped, Interrupted)
+    pilot.dies_at, pilot.recovering = None, True
+
+    recovered = _run("text-and-picture", job=pilot)
+
+    assert recovered.reached_plan
+    assert _executed(recovered) == asked
+    _assert_inside_the_list(recovered)
+
+
+def test_the_guard_refuses_a_forbidden_call_of_a_pilot_recovery(monkeypatch, pilot):
+    """The permission says what may be sent again, not what belongs before the plan."""
+    pilot.dies_at = VISUAL
+    _run("text-and-picture", job=pilot)
+    pilot.dies_at, pilot.recovering = None, True
+
+    async def step() -> None:
+        async with httpx.AsyncClient(base_url="http://toolbox.differential.test") as client:
+            with pytest.raises(ToolboxContractViolation):  # the fake reads the body it got
+                await execute_capability(
+                    client, "document.table.normalize", provider="docstruct-tables",
+                    artifact_id="sha256:x",
+                )
+
+    seen = _preparation_with(monkeypatch, step, job=pilot)
+
+    assert seen.violations() == ["capability outside the closed list: document.table.normalize"]
 
 
 @pytest.mark.parametrize(
