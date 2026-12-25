@@ -7,6 +7,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import executed_run
 
 from acessilia_core.agents.model_calls import (
     ModelCallClosed,
@@ -350,7 +351,7 @@ def test_process_gives_the_run_its_runner_the_job_config_and_its_ports(monkeypat
 
     async def execute(*_args, config, model_calls, ports, **_kwargs):
         received.update(config=config, model_calls=model_calls, ports=ports)
-        return "Accessible content"
+        return executed_run()
 
     async def noop(*_args, **_kwargs):
         return None

@@ -628,6 +628,8 @@ Definidas em `backend/config/settings.py` e documentadas em `.env.example`:
 | `TOOLBOX_DOCX_PROVIDER` | `pandoc-docx` | Provider da capacidade `document.export.docx` |
 | `TOOLBOX_DOCX_ENABLED` | `true` | Renderiza o DOCX na Toolbox (Pandoc fixado) ou pula a etapa. Não há fallback local: com `false`, o worker pula o formato sem erro; uma falha da Toolbox é reportada como erro de exportação opcional |
 | `TOOLBOX_DOCX_TIMEOUT_SECONDS` | `300` | Tempo máximo de espera pela renderização na Toolbox antes de reportar erro de exportação opcional |
+| `TOOLBOX_CANONICAL_PREPARE_PROVIDER` | `docstruct-canonical` | Provider de `document.canonical.prepare@1`, que monta as páginas e o documento canônico. Todo job a chama e não há fallback local: uma falha falha o job, e o `/ready` exige esse provider |
+| `TOOLBOX_CANONICAL_PREPARE_TIMEOUT_SECONDS` | `60` | Prazo de cada chamada de montagem; um documento usa uma ou duas |
 | `TOOLBOX_CANONICAL_EXPORT_PROVIDER` | `docstruct-export` | Provider de `document.export.canonical@1`, que renderiza TXT e HTML. Os dois são sempre exportados e não há fallback local: uma falha falha o job, exceto um HTML grande demais para a requisição, que fica de fora com um aviso, e o `/ready` exige este provider e o armazenamento de artefatos do endpoint |
 | `TOOLBOX_CANONICAL_EXPORT_TIMEOUT_SECONDS` | `120` | Tempo máximo de espera pela exportação TXT ou HTML antes de o job falhar. Uma requisição pode ocupar até 96 MiB: a do HTML leva as imagens embutidas e a do TXT não. Um documento acima disso é entregue sem o HTML |
 | `FUSION_MODE` | `single` | `single` (um provider) ou `dual` (dois providers + fusão) |

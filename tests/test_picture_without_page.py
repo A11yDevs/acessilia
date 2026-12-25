@@ -18,6 +18,7 @@ import io
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import delivered, element_block
 from PIL import Image
 
 from acessilia_core.agents.model_calls import current_model_calls
@@ -25,10 +26,7 @@ from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.i18n import t
 from acessilia_core.manifest.models import Obligation
 from acessilia_core.pipeline import preflight as pipeline_preflight
-from acessilia_core.pipeline.elements import (
-    MSG_UNDESCRIBED_PICTURE_ALT,
-    _element_to_block,
-)
+from acessilia_core.pipeline.assembly_messages import MSG_UNDESCRIBED_PICTURE_ALT
 from acessilia_core.pipeline.enrichment import common as enrichment_common
 from acessilia_core.pipeline.enrichment.common import _extract_picture_bytes
 from acessilia_core.pipeline.enrichment.pictures import _enrich_picture_descriptions
@@ -256,7 +254,7 @@ async def test_a_pageless_picture_without_an_image_is_not_sent_to_the_model(
     assert calls == []
     # Not a crop failure: there is no page to crop, so a retry would not help.
     assert picture.metadata["vision_failure_reason"] == "image_unavailable"
-    assert _element_to_block(picture)["alt_text"] == t(MSG_UNDESCRIBED_PICTURE_ALT)
+    assert element_block(picture)["alt_text"] == t(MSG_UNDESCRIBED_PICTURE_ALT)
     result = _handle_vision_description_method(manifest, "o-1")
     assert not result.success
     assert "pic-1 (image_unavailable)" in result.message
@@ -340,10 +338,10 @@ async def _run(manifest, monkeypatch, tmp_path):
     monkeypatch.setattr(pipeline_preflight, "inspect_source_media", noop)
     monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", noop)
     monkeypatch.setattr(_table_method, "_enrich_table_structures", noop)
-    return await orchestrator.execute(
-        tmp_path / "qa_word.docx", tmp_path, structured_output=True,
+    return delivered(await orchestrator.execute(
+        tmp_path / "qa_word.docx", tmp_path,
         config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none()
-    )
+    )).payload
 
 
 @pytest.mark.asyncio

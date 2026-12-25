@@ -15,6 +15,13 @@ can see are recorded here, newest first.
   the next major version. `formula_document` and `judge_document` leave
   `acessilia_sdk.cli`. The atomic clients do not change, and the README's
   "Deprecated commands" maps each removed name to its calls.
+- **Added** `ToolboxCanonicalPrepareClient` for `document.canonical.prepare@1`
+  (AEP-0002, task 12B): it sends accepted elements, pages assembled before or
+  plain text, and refuses an answer of another capability, provider or contract,
+  or one whose source or digests do not match. The runtime versions stay in the
+  envelope for the caller to accept. `toolbox_canonical_prepare_provider`
+  defaults to `docstruct-canonical`, and
+  `toolbox_canonical_prepare_timeout_seconds` to 60.
 - **Added** `ToolboxCanonicalExportClient` for `document.export.canonical@1`
   (AEP-0002, task 12A-2): it sends a canonical document with the profile its
   caller authorizes, refuses

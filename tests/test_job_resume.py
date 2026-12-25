@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import delivered
 
 from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.execution.executor import (
@@ -283,7 +284,7 @@ async def test_the_pipeline_skips_phases_recorded_before_the_restart(
     orchestrator.information_structural = SimpleNamespace(process=extract)
 
     with pytest.raises(RuntimeError, match="died during enrichment"):
-        await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, structured_output=True, config=core_config(), model_calls=current_model_calls(), ports=service_run_ports("resume-task"))
+        await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, config=core_config(), model_calls=current_model_calls(), ports=service_run_ports("resume-task"))
 
     assert job_checkpoint.load("resume-task", PHASE_MEDIA) is not None
     assert job_checkpoint.load("resume-task", PHASE_MANIFEST) is not None
@@ -291,7 +292,7 @@ async def test_the_pipeline_skips_phases_recorded_before_the_restart(
 
     crash["armed"] = False
     result = await orchestrator.execute(
-        tmp_path / "doc.pdf", tmp_path, structured_output=True,
+        tmp_path / "doc.pdf", tmp_path,
         config=core_config(), model_calls=current_model_calls(), ports=service_run_ports("resume-task")
     )
 
@@ -299,7 +300,7 @@ async def test_the_pipeline_skips_phases_recorded_before_the_restart(
     # plan (#640, M1–M4b), and the pass after execution of #599 is gone: the
     # crashed run stopped at the preparation, and the resume ran it again.
     assert counts == {"inspect": 1, "extract": 1, "enrich": 2}
-    assert result["text"]
+    assert delivered(result).payload["text"]
     assert job_checkpoint.load("resume-task", PHASE_PLAN) is not None
 
 
@@ -326,7 +327,7 @@ async def test_outside_a_job_the_pipeline_writes_no_checkpoint(monkeypatch, tmp_
     )
     orchestrator.information_structural = SimpleNamespace(process=lambda *_a, **_k: manifest)
 
-    await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, structured_output=True, config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none())
+    await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none())
 
     assert counts == {"inspect": 1}
     assert not (data_dir / "jobs").exists()
@@ -724,20 +725,20 @@ async def test_an_interrupted_plan_continues_from_the_next_step(
     monkeypatch.setattr(job_checkpoint, "save", crash_after_the_first_obligation)
     with pytest.raises(Crash):
         await orchestrator.execute(
-            tmp_path / "doc.pdf", tmp_path, structured_output=True,
+            tmp_path / "doc.pdf", tmp_path,
             config=core_config(), model_calls=current_model_calls(), ports=service_run_ports("plan-resume")
         )
     assert len(handler_calls) == 1
 
     monkeypatch.setattr(job_checkpoint, "save", real_save)
     result = await orchestrator.execute(
-        tmp_path / "doc.pdf", tmp_path, structured_output=True,
+        tmp_path / "doc.pdf", tmp_path,
         config=core_config(), model_calls=current_model_calls(), ports=service_run_ports("plan-resume")
     )
 
     assert len(handler_calls) == 2
     assert len(set(handler_calls)) == 2
-    assert result["canonical_metadata"]["pddl_execution_status"] == "completed"
+    assert result.payload["canonical_metadata"]["pddl_execution_status"] == "completed"
 
 
 @pytest.mark.asyncio

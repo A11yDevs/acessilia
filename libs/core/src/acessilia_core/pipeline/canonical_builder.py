@@ -9,13 +9,16 @@ as it does for formulas whose LaTeX the Toolbox rejected.
 """
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from typing import Any
 from uuid import uuid4
 
 from acessilia_core.config import ToolboxConfig
+from acessilia_core.export.delivery_operations import delivery_operation
 from acessilia_core.formula_tools import label_spoken_formula
 from acessilia_core.i18n import t
 from acessilia_core.logger import logger
+from acessilia_core.toolbox.toolbox_client import toolbox_endpoints
 from acessilia_core.toolbox.toolbox_math_tools import (
     MSG_MATHML_REJECTED,
     MSG_MATHML_UNAVAILABLE,
@@ -25,6 +28,8 @@ from acessilia_core.toolbox.toolbox_math_tools import (
     toolbox_convert_latex,
     toolbox_verbalize_latex,
 )
+from acessilia_sdk.toolbox.capabilities import provider_default
+from acessilia_sdk.toolbox.config import MATH_TRANSFORM_PROVIDER_KEY
 from docstruct.canonical import (
     MathEnricher,
     build_canonical_document as _lib_build,
@@ -39,16 +44,11 @@ def latex_to_mathml(latex: str, toolbox: ToolboxConfig) -> str:
 
 
 def verbalize_latex(latex: str, toolbox: ToolboxConfig) -> str:
-    """Labelled pt-BR speech of a formula via ``math.verbalize`` ('' if rejected)."""
-    return label_spoken_formula(toolbox_verbalize_latex(latex, toolbox=toolbox))
-
-
-def verbalize_inline_latex(latex: str, toolbox: ToolboxConfig) -> str:
-    """pt-BR speech of a formula inside a sentence, without the formula label."""
+    """pt-BR speech of a formula via ``math.verbalize`` ('' if rejected), without the label."""
     return toolbox_verbalize_latex(latex, toolbox=toolbox).strip()
 
 
-class _ToolboxMathEnricher(MathEnricher):
+class ToolboxMathEnricher(MathEnricher):
     """Backend enricher: MathML and speech from the Toolbox capabilities.
 
     Opts into ``handles_wire_preparation = True`` (#1128): ``math.convert@2``
@@ -63,6 +63,10 @@ class _ToolboxMathEnricher(MathEnricher):
     Formulas the Toolbox answered with nothing (rejected LaTeX) are counted in
     ``rejected`` so the degradation is reported too, not only logged.
 
+    Each call is an operation of the job being delivered, so a resumed delivery
+    names it again and a cancellation reaches it. The identity is given here:
+    the plan's own steps use the same conversion functions.
+
     ``MathCapabilityUnavailable`` is the only failure the conversion functions
     are expected to raise: the SDK maps every transport and HTTP error to a
     ``ToolboxError``, so anything else is a bug and deliberately fails the build.
@@ -74,6 +78,9 @@ class _ToolboxMathEnricher(MathEnricher):
         self.toolbox = toolbox
         self.unavailable: dict[str, str] = {}
         self.rejected: dict[str, int] = {}
+        #: One call per formula, however often the document repeats it, on its
+        #: own or inside a sentence.
+        self._answers: dict[tuple[str, str], str] = {}
 
     def normalize(self, latex: str) -> str:
         return normalize_latex(latex)
@@ -84,16 +91,20 @@ class _ToolboxMathEnricher(MathEnricher):
         return self._call("math.convert", latex_to_mathml, latex)
 
     def verbalize(self, latex: str) -> str:
-        return self._call("math.verbalize", verbalize_latex, latex)
+        return label_spoken_formula(self.verbalize_inline(latex))
 
     def verbalize_inline(self, latex: str) -> str:
-        return self._call("math.verbalize", verbalize_inline_latex, latex)
+        return self._call("math.verbalize", verbalize_latex, latex)
 
     def _call(self, capability: str, function: Any, latex: str) -> str:
         if not latex or capability in self.unavailable:
             return ""
         try:
-            result = function(latex, self.toolbox)
+            result = self._answers.get((capability, latex))
+            if result is None:
+                with self._operation(capability, latex):
+                    result = function(latex, self.toolbox)
+                self._answers[capability, latex] = result
         except MathCapabilityUnavailable as exc:
             logger.warning(
                 "{} unavailable; formulas keep their LaTeX ({})", exc.capability, exc
@@ -103,6 +114,16 @@ class _ToolboxMathEnricher(MathEnricher):
         if not result:
             self.rejected[capability] = self.rejected.get(capability, 0) + 1
         return result
+
+    def _operation(self, capability: str, latex: str) -> AbstractContextManager[None]:
+        return delivery_operation(
+            capability,
+            latex.encode("utf-8"),
+            toolbox=self.toolbox,
+            provider=self.toolbox.providers.get(MATH_TRANSFORM_PROVIDER_KEY)
+            or provider_default(MATH_TRANSFORM_PROVIDER_KEY),
+            authority=toolbox_endpoints(self.toolbox)[0].authority_id,
+        )
 
     def warnings(self) -> list[str]:
         unavailable = {
@@ -142,13 +163,13 @@ def build_canonical_document(
     if "math_enricher" not in kwargs:
         if toolbox is None:
             raise TypeError("building a canonical document needs the run's ToolboxConfig")
-        kwargs["math_enricher"] = _ToolboxMathEnricher(toolbox)
+        kwargs["math_enricher"] = ToolboxMathEnricher(toolbox)
     enricher = kwargs["math_enricher"]
     kwargs.setdefault("id_factory", _backend_id_factory)
     document = _lib_build(*args, **kwargs)
     document["source"].pop("path", None)
     # A caller-supplied enricher owns its warnings; only ours reports them here.
-    if isinstance(enricher, _ToolboxMathEnricher):
+    if isinstance(enricher, ToolboxMathEnricher):
         if warnings := enricher.warnings():
             document.setdefault("technical_warnings", []).extend(warnings)
     return document
@@ -167,4 +188,4 @@ def _enrich_math_blocks(sections: list[dict[str, Any]], toolbox: ToolboxConfig) 
     """
     from docstruct.canonical import _enrich_math_blocks as _lib_enrich
 
-    _lib_enrich(sections, _ToolboxMathEnricher(toolbox))
+    _lib_enrich(sections, ToolboxMathEnricher(toolbox))

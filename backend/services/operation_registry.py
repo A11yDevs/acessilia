@@ -33,6 +33,13 @@ from acessilia_core.remote_call_correlation import (
     CallOperationLookup,
     CallOperationRecord,
 )
+from acessilia_sdk.toolbox.errors import (
+    ToolboxAuthorityMismatch,
+    ToolboxAuthoritySubstituted,
+    ToolboxAuthorityUnconfirmed,
+    ToolboxProviderUnavailable,
+    ToolboxTimeout,
+)
 from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
     is_automatic_recovery,
@@ -306,6 +313,18 @@ class OperationRegistry:
 operation_registry = OperationRegistry()
 
 
+#: What leaves the earlier attempt of a resumed job's delivery call unsettled:
+#: its identity could not be read, or the Toolbox that has it did not answer.
+UNSETTLED_DELIVERY_ERRORS = (
+    operation_journal.OperationJournalError,
+    ToolboxAuthorityMismatch,
+    ToolboxAuthoritySubstituted,
+    ToolboxAuthorityUnconfirmed,
+    ToolboxProviderUnavailable,
+    ToolboxTimeout,
+)
+
+
 class JobOperations:
     """The core's ``RemoteOperations`` port for one job, on this process's
     registry (ADR-0016, step 4; #639)."""
@@ -391,5 +410,6 @@ __all__ = [
     "OperationRegistry",
     "OperationSlotActiveError",
     "RemoteOperationCancelled",
+    "UNSETTLED_DELIVERY_ERRORS",
     "operation_registry",
 ]

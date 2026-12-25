@@ -1732,6 +1732,30 @@ msgid "Failed to extract the image clip for element {element_id}"
 msgstr "Failed to extract the image clip for element {element_id}"
 
 #, python-brace-format
+msgid "Document assembly: elements with text listed on no page: {names}"
+msgstr "Document assembly: elements with text listed on no page: {names}"
+
+#, python-brace-format
+msgid "Document assembly: source reference left out of elements {names}"
+msgstr "Document assembly: source reference left out of elements {names}"
+
+#, python-brace-format
+msgid "Document assembly: table properties left out: {names}"
+msgstr "Document assembly: table properties left out: {names}"
+
+#, python-brace-format
+msgid "Document assembly: unknown metadata kept in the manifest only: {names}"
+msgstr "Document assembly: unknown metadata kept in the manifest only: {names}"
+
+#, python-brace-format
+msgid ""
+"Processing cache: the entry cannot be delivered and the document is "
+"processed again: {fault}"
+msgstr ""
+"Processing cache: the entry cannot be delivered and the document is "
+"processed again: {fault}"
+
+#, python-brace-format
 msgid ""
 "PDDL: {count} list item(s) without text left out of page {page}: "
 "{element_ids}"

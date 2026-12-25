@@ -219,9 +219,8 @@ def test_payload_records_the_status_and_skips_the_cache_on_failure(
         obligations=[],
     )
     plan = SimpleNamespace(plan_id="p-1", planner="internal", expected_total_cost=0)
-    monkeypatch.setattr(pipeline_payload, "_manifest_pages_to_payload", lambda _manifest: [])
 
-    payload = pipeline_payload.build_pddl_structured_payload(
+    payload = pipeline_payload.build_run_payload(
         file_path=IMAGE, manifest=manifest, plan=plan,
         planner_backend="internal",
         execution_report=SimpleNamespace(status="completed", execution_id="test"),

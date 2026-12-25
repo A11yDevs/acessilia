@@ -272,6 +272,8 @@ def test_a_cached_payload_with_a_capability_failure_is_not_reused(
     clean = {
         "cacheable": True,
         "canonical_metadata": {"pddl_execution_status": "completed"},
+        "text": "",
+        "pages": [],
     }
 
     assert _usable_cache(payload, service_settings) is None

@@ -1,6 +1,7 @@
 """Characterization and parity tests for core adoption of docstruct 0.5.7 primitives (#612)."""
 from __future__ import annotations
 
+from assembly_support import element_block
 from core_config_support import core_config
 from pddl_support import build_manifest, build_obligation
 from structure_repair_support import structure_toolbox
@@ -8,15 +9,20 @@ from structure_repair_support import structure_toolbox
 from acessilia_core.agents.output_schemas import DataCell, DataOutput, DataRow
 from acessilia_core.manifest.builder import _derive_processing_needs
 from acessilia_core.manifest.models import ManifestElement
-from acessilia_core.pipeline.elements import (
-    _table_ast_from_metadata,
-    _table_element_has_structured_content,
-)
+from acessilia_core.pipeline.elements import _table_element_has_structured_content
 from acessilia_core.pipeline.handlers import order as order_handler
 from acessilia_core.pipeline.handlers.text import (
     _handle_deterministic_heading_repair_method,
 )
 from docstruct.tables.structured import table_ast_from_structured_rows
+
+
+def _delivered_table_ast(metadata: dict) -> dict:
+    table = ManifestElement(
+        id="tbl-1", type="table", raw_label="table", reading_order=1, hierarchy_level=0,
+        page_number=1, metadata=metadata,
+    )
+    return element_block(table)["table_ast"]
 
 
 def test_the_legitimacy_rule_left_the_core() -> None:
@@ -26,8 +32,8 @@ def test_the_legitimacy_rule_left_the_core() -> None:
     assert not hasattr(rescue, "is_legitimate_text")
 
 
-def test_table_ast_from_metadata_delegates_strict_normalization_and_drops_bool_spans() -> None:
-    normalized = _table_ast_from_metadata(
+def test_the_delivered_table_ast_is_normalized_and_drops_bool_spans() -> None:
+    normalized = _delivered_table_ast(
         {
             "table_ast": {
                 "caption": "  Results  ",
@@ -48,7 +54,6 @@ def test_table_ast_from_metadata_delegates_strict_normalization_and_drops_bool_s
         "caption": "Results",
         "header": [{"cells": [{"text": "A", "header": True, "scope": "col"}]}],
         "body": [{"cells": [{"text": "10", "colspan": 2}]}],
-        "metadata": {"source": "docling"},
     }
 
 

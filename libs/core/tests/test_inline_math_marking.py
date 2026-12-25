@@ -11,6 +11,7 @@ import asyncio
 from pathlib import Path
 
 import pytest
+from assembly_support import delivered
 from core_config_support import document_config, toolbox_config
 from inline_math_support import InlineMathRecorder
 from pddl_support import build_element, build_manifest, build_orchestrator
@@ -389,16 +390,15 @@ def test_the_pipeline_marks_a_block_the_plan_restored(monkeypatch, tmp_path, rec
 
     monkeypatch.setattr(orchestrator, "_run_plan", run_plan)
 
-    payload = asyncio.run(
+    payload = delivered(asyncio.run(
         orchestrator.execute(
             tmp_path / "amostra.pdf",
             tmp_path,
-            structured_output=True,
             config=core_config(),
             model_calls=current_model_calls(),
             ports=RunPorts.none(),
         )
-    )
+    )).payload
 
     restored = next(
         block for page in payload["pages"] for block in page["blocks"] if block["id"] == "p2"

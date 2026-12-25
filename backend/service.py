@@ -1,3 +1,4 @@
+import asyncio
 import datetime
 import json
 import time
@@ -9,6 +10,7 @@ from acessilia_core.cache_keys import options_cache_key
 from acessilia_core.config import CoreConfig
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
+    LOG_CACHE_ENTRY_NOT_DELIVERABLE,
     LOG_CANONICAL_JSON_SAVE_FAILED,
     LOG_ORCHESTRATOR_EMPTY_AGENT_RESPONSE,
     LOG_PIPELINE_ERROR,
@@ -23,8 +25,16 @@ from acessilia_core.i18n.stage_messages import (
     STAGE_PROCESSING_WITH_AI,
 )
 from acessilia_core.logger import logger
-from acessilia_core.pipeline.canonical_builder import build_canonical_document
+from acessilia_core.pipeline.assembly import DocumentOptions
 from acessilia_core.pipeline.checkpointing import CheckpointContractError
+from acessilia_core.pipeline.delivery import (
+    Delivery,
+    EmptyDocumentError,
+    ExecutedRun,
+    cached_pages_fault,
+    deliver_cached,
+    deliver_run,
+)
 from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
 from acessilia_core.pipeline.payload import (
     records_extraction_degradation,
@@ -34,6 +44,7 @@ from acessilia_core.ports import RunOutcome
 from acessilia_core.telemetry import Span, file_bytes
 from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
+    automatic_recovery,
     is_automatic_recovery,
 )
 from backend.agents.state_manager import TaskCancelledError, state_manager
@@ -46,7 +57,10 @@ from backend.services.commitment_pilot import enroll_job
 from backend.services.history_service import finalizar_conversao, registrar_conversao
 from backend.services.model_call_metrics import record_payload_metadata
 from backend.services.model_calls import get_model_calls
-from backend.services.operation_registry import operation_registry
+from backend.services.operation_registry import (
+    UNSETTLED_DELIVERY_ERRORS,
+    operation_registry,
+)
 from backend.services.run_ports import service_run_ports
 from docstruct.profiles import verbosity_for_mode
 from docstruct.text.paragraphs import merge_broken_paragraphs
@@ -70,29 +84,6 @@ def _resolve_processing_configuration(
     if config is None:
         config = core_config_from_settings(service_settings)
     return config, service_settings
-
-
-def _prepare_processed_result(
-    result: str | dict[str, Any],
-) -> tuple[str | dict[str, Any], str, dict[str, Any] | None, list[str] | None]:
-    canonical_metadata = None
-    technical_warnings = None
-    if isinstance(result, dict):
-        raw_text = result["text"]
-        canonical_metadata = record_payload_metadata(result.get("canonical_metadata"))
-        warnings = result.get("technical_warnings")
-        if isinstance(warnings, list):
-            technical_warnings = [str(item) for item in warnings]
-    else:
-        raw_text = result
-
-    raw_text = merge_broken_paragraphs(raw_text)
-    processed_result: str | dict[str, Any]
-    if isinstance(result, dict):
-        processed_result = {**result, "text": raw_text}
-    else:
-        processed_result = raw_text
-    return processed_result, raw_text, canonical_metadata, technical_warnings
 
 
 def _build_orchestrator():
@@ -163,17 +154,6 @@ def _salvar_json_canonico(canonical_document: dict, source_name: str) -> None:
         logger.warning(t(LOG_CANONICAL_JSON_SAVE_FAILED).format(error=e))
 
 
-def _canonical_details(payload: Any) -> tuple[dict[str, Any] | None, list[str] | None]:
-    if not isinstance(payload, dict):
-        return None, None
-    metadata = payload.get("canonical_metadata")
-    warnings = payload.get("technical_warnings")
-    return (
-        metadata if isinstance(metadata, dict) else None,
-        [str(item) for item in warnings] if isinstance(warnings, list) else None,
-    )
-
-
 def _cache_entry_is_refused(
     cached: dict[str, Any], metadata: dict[str, Any], service_settings: Settings
 ) -> bool:
@@ -204,14 +184,21 @@ def _usable_cache(cached: Any, service_settings: Settings) -> dict[str, Any] | N
 
     A run degraded by a Toolbox or model failure is marked ``cacheable: false``
     and never written; the ``cacheable`` check also keeps that invariant
-    explicit for entries written before the flag existed.
+    explicit for entries written before the flag existed. An entry whose pages
+    cannot be sent to the assembly counts as absent, and the document is
+    processed again.
     """
     if not isinstance(cached, dict):
         return None
     metadata = cached.get("canonical_metadata")
     if not isinstance(metadata, dict):
         metadata = {}
-    return None if _cache_entry_is_refused(cached, metadata, service_settings) else cached
+    if _cache_entry_is_refused(cached, metadata, service_settings):
+        return None
+    if fault := cached_pages_fault(cached):
+        logger.warning(t(LOG_CACHE_ENTRY_NOT_DELIVERABLE).format(fault=fault))
+        return None
+    return cached
 
 
 async def _lookup_cache(
@@ -233,50 +220,54 @@ async def _lookup_cache(
     return cached
 
 
-def _canonical_document(
-    payload: Any,
+async def _assembled(
+    deliver: Callable[..., Delivery],
+    source: Any,
     *,
     task_id: str,
-    page_count: int | None,
     config: CoreConfig,
     mode: str,
     shown_name: str,
     file_path: Path,
-    metadata: dict[str, Any] | None,
-    warnings: list[str] | None,
-) -> dict[str, Any]:
-    """Build the canonical document as the ``canonical`` stage (#370)."""
-    with Span("canonical", task_id=task_id, page_count=page_count):
-        return build_canonical_document(
-            payload,
-            toolbox=config.toolbox,
-            title=Path(shown_name).stem,
-            language="pt-BR",
-            verbosity=verbosity_for_mode(mode),
-            source_name=shown_name,
-            source_path=str(file_path),
-            audience=["reader"],
-            metadata=metadata,
-            technical_warnings=warnings,
-        )
+    recovery: bool,
+) -> Delivery:
+    """Assemble the canonical document as the ``canonical`` stage (#370).
 
-
-def _payload_parts(
-    resultado: str | dict[str, Any],
-) -> tuple[str, dict[str, Any] | None, list[str] | None]:
-    """The pipeline payload's text (paragraphs merged), metadata and warnings."""
-    if not isinstance(resultado, dict):
-        return merge_broken_paragraphs(resultado), None, None
-    warnings = resultado.get("technical_warnings")
-    return (
-        merge_broken_paragraphs(resultado["text"]),
-        record_payload_metadata(resultado.get("canonical_metadata")),
-        [str(item) for item in warnings] if isinstance(warnings, list) else None,
-    )
+    The Toolbox assembles it, so it runs off the event loop: another job must
+    not wait for the answer. A cancellation wins over the error it may cause.
+    In a resumed job, as in the exports, a failure that says nothing of the
+    attempt before suspends the job, which keeps its document and its journal.
+    """
+    with Span("canonical", task_id=task_id) as stage:
+        try:
+            delivery = await asyncio.to_thread(
+                deliver,
+                source,
+                DocumentOptions(
+                    title=Path(shown_name).stem,
+                    language="pt-BR",
+                    verbosity=verbosity_for_mode(mode),
+                    source_name=shown_name,
+                ),
+                source_path=str(file_path),
+                toolbox=config.toolbox,
+                check_cancelled=lambda: state_manager.verificar_cancelamento(task_id),
+            )
+        except Exception as error:
+            if isinstance(error, TaskCancelledError) or state_manager.foi_cancelada(task_id):
+                stage.finish(outcome="cancelled")
+            state_manager.verificar_cancelamento(task_id)
+            if isinstance(error, EmptyDocumentError):
+                raise RuntimeError(t(LOG_ORCHESTRATOR_EMPTY_AGENT_RESPONSE)) from error
+            if recovery and isinstance(error, UNSETTLED_DELIVERY_ERRORS):
+                raise ToolboxRecoveryRequired("delivery_unsettled") from error
+            raise
+        stage.annotate(page_count=delivery.payload.get("page_count"))
+    return delivery
 
 
 async def _store_processed_result(
-    processed_result: str | dict[str, Any],
+    processed_result: dict[str, Any],
     file_path: Path,
     cache_variant: str,
     *,
@@ -289,7 +280,7 @@ async def _store_processed_result(
     if commitment_scope is not None:
         return
     with Span("cache_store", task_id=task_id):
-        if not isinstance(processed_result, dict) or processed_result.get("cacheable", True):
+        if processed_result.get("cacheable", True):
             await set_cache(file_path, processed_result, cache_variant)
         else:
             # An entry refused above would otherwise be read and refused again
@@ -310,21 +301,21 @@ async def _serve_cached(
     status_callback: Callable[[str], Coroutine] | None,
     service_settings: Settings,
     inicio: float,
+    recovery: bool,
 ) -> dict[str, Any]:
     """Rebuild and return a cached canonical document for this submission."""
     logger.info("Cache hit para {}", file_path.name)
-    cached_metadata, cached_warnings = _canonical_details(cached)
-    canonical_document = _canonical_document(
+    delivery = await _assembled(
+        deliver_cached,
         cached,
         task_id=task_id,
-        page_count=cached.get("page_count"),
         config=config,
         mode=mode,
         shown_name=shown_name,
         file_path=file_path,
-        metadata=cached_metadata,
-        warnings=cached_warnings,
+        recovery=recovery,
     )
+    canonical_document = delivery.document
     if not external_task_id:
         state_manager.finalizar(
             task_id,
@@ -378,7 +369,7 @@ async def _execute_pipeline(
     custom_prompt: str | None, thinking_mode: bool, config: CoreConfig,
     task_id: str, run_outcome: RunOutcome, attempt_id: str | None = None,
     commitment_scope: str | None = None, resumed: bool = False,
-) -> str | dict[str, Any]:
+) -> ExecutedRun:
     with Span(
         "pipeline",
         task_id=task_id,
@@ -400,7 +391,6 @@ async def _execute_pipeline(
                 file_path.parent,
                 status_callback,
                 mode=mode,
-                structured_output=True,
                 custom_prompt=custom_prompt,
                 thinking_mode=thinking_mode,
                 config=config,
@@ -436,11 +426,7 @@ async def _execute_pipeline(
                 operation_registry.release_task(task_id)
             else:
                 cleanup_task_operations(task_id)
-        pipeline.annotate(
-            page_count=resultado.get("page_count")
-            if isinstance(resultado, dict)
-            else None
-        )
+        pipeline.annotate(page_count=len(resultado.manifest.pages))
         return resultado
 
 
@@ -459,6 +445,8 @@ async def process(
     outcome: RunOutcome | None = None,
     attempt_id: str | None = None,
     commitment_scope: str | None = None,
+    recovery: bool = False,
+    on_executed: Callable[[], None] = lambda: None,
 ) -> dict[str, Any]:
     """Process one document and return its canonical document.
 
@@ -491,6 +479,11 @@ async def process(
     it reaches the ``CapabilityRecords`` port, so a record is never attached to
     the job's pointer, which a failed attempt-start leaves stale (#1130 AR-01).
     ``commitment_scope`` marks a job of the commitment pilot (ADR-0041).
+
+    ``recovery`` runs the pipeline as an automatic recovery, which admits no
+    new Toolbox execution. It ends with the plan: the assembly of the document
+    starts from the finished run and is a phase of the delivery (ADR-0020).
+    ``on_executed`` is called between the two, its operations settled.
     """
     config, service_settings = _resolve_processing_configuration(config, settings_snapshot)
     run_outcome = outcome if outcome is not None else RunOutcome()
@@ -525,6 +518,7 @@ async def process(
         )
         cached = await _lookup_cache(file_path, cache_variant, task_id=task_id, service_settings=service_settings, commitment_scope=commitment_scope)
         if cached is not None:
+            on_executed()
             canonical_document = await _serve_cached(
                 cached,
                 file_path=file_path,
@@ -535,7 +529,7 @@ async def process(
                 task_id=task_id,
                 status_callback=status_callback,
                 service_settings=service_settings,
-                inicio=inicio,
+                inicio=inicio, recovery=recovery,
             )
             # A cache hit neither reuses checkpoints nor retires obligations.
             run_outcome.mark_cached()
@@ -553,32 +547,24 @@ async def process(
             state_manager.atualizar(task_id, etapa=t(STAGE_PROCESSING_WITH_AI), progresso=0.3)
         state_manager.verificar_cancelamento(task_id)
 
-        resultado = await _execute_pipeline(
-            file_path, status_callback, mode, custom_prompt, thinking_mode,
-            config, task_id, run_outcome, attempt_id, commitment_scope, resumed)
-
-        processed_result, raw_text, canonical_metadata, technical_warnings = (
-            _prepare_processed_result(resultado)
-        )
-
+        with automatic_recovery(recovery):
+            resultado = await _execute_pipeline(
+                file_path, status_callback, mode, custom_prompt, thinking_mode,
+                config, task_id, run_outcome, attempt_id, commitment_scope, resumed)
+        on_executed()
+        record_payload_metadata(resultado.payload.get("canonical_metadata"))
         state_manager.verificar_cancelamento(task_id)
-        if not raw_text.strip():
-            raise RuntimeError(t(LOG_ORCHESTRATOR_EMPTY_AGENT_RESPONSE))
-
-        page_count: int | None = (
-            resultado.get("page_count") if isinstance(resultado, dict) else None
-        )
-        canonical_document = _canonical_document(
-            processed_result,
+        delivery = await _assembled(
+            deliver_run,
+            resultado,
             task_id=task_id,
-            page_count=page_count,
             config=config,
             mode=mode,
             shown_name=shown_name,
-            file_path=file_path,
-            metadata=canonical_metadata,
-            warnings=technical_warnings,
+            file_path=file_path, recovery=recovery,
         )
+        canonical_document = delivery.document
+        processed_result = {**delivery.payload, "text": merge_broken_paragraphs(delivery.payload["text"])}
         if run_outcome.result_origin == "unknown":
             run_outcome.result_origin = (
                 "resumed" if resumed and run_outcome.reused_phases else "produced"
@@ -604,7 +590,7 @@ async def process(
 
         if status_callback:
             await status_callback(t(STAGE_PROCESSING_FINISHED))
-        job.finish(cache_hit=False, page_count=page_count)
+        job.finish(cache_hit=False, page_count=delivery.payload["page_count"])
         return canonical_document
 
     except ToolboxRecoveryRequired:

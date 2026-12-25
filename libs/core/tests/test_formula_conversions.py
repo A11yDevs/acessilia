@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+from assembly_support import assembled_pages, delivered_payload
 from pddl_support import READ, build_element, build_manifest
 
 from acessilia_core.manifest.models import ProcessingManifest
@@ -18,10 +19,8 @@ from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from acessilia_core.pipeline.formula_conversions import (
     carries_inline_math,
     document_variables,
-    invalidate_affected_conversions,
     record_conversion,
 )
-from acessilia_core.pipeline.payload import build_pddl_structured_payload
 from docstruct.canonical import payload_math_variables
 from docstruct.text.implicit_products import INVISIBLE_TIMES
 
@@ -43,7 +42,7 @@ class _RecordingEnricher:
 
 
 def _payload(manifest: ProcessingManifest) -> dict:
-    return build_pddl_structured_payload(
+    return delivered_payload(
         file_path=Path("/tmp/doc.pdf"),
         manifest=manifest,
         plan=SimpleNamespace(plan_id="p", planner="internal", expected_total_cost=0),
@@ -54,7 +53,7 @@ def _payload(manifest: ProcessingManifest) -> dict:
 
 
 def _manifest(*, formula: str, evidence: str = "") -> ProcessingManifest:
-    elements = [build_element("f1", "formula", text=formula, reading_order=1)]
+    elements = [build_element("f1", "formula", text=formula, reading_order=1, metadata=dict(READ))]
     if evidence:
         elements.append(
             build_element("p1", "paragraph", text=evidence, reading_order=2)
@@ -76,7 +75,7 @@ def test_a_new_variable_drops_only_the_conversion_it_changes() -> None:
     formula = manifest.elements[0]
     _converted(formula)
 
-    invalidate_affected_conversions(manifest)
+    assembled_pages(manifest)
 
     assert document_variables(manifest) == frozenset({"h"})
     assert "mathml" not in formula.metadata
@@ -89,7 +88,7 @@ def test_a_formula_no_new_variable_affects_keeps_its_conversion() -> None:
     formula = manifest.elements[0]
     _converted(formula)
 
-    invalidate_affected_conversions(manifest)
+    assembled_pages(manifest)
 
     assert formula.metadata["mathml"] == "<math/>"
     assert formula.metadata["verbalization"] == "fala antiga"
@@ -101,7 +100,7 @@ def test_a_conversion_without_provenance_is_preserved() -> None:
     formula = manifest.elements[0]
     formula.metadata.update({"mathml": "<math/>", "verbalization": "do extrator"})
 
-    invalidate_affected_conversions(manifest)
+    assembled_pages(manifest)
 
     assert formula.metadata["mathml"] == "<math/>"
     assert formula.metadata["verbalization"] == "do extrator"
@@ -113,7 +112,7 @@ def test_an_externally_corrected_result_is_preserved_per_key() -> None:
     _converted(formula)
     formula.metadata["verbalization"] = "revisado por uma pessoa"
 
-    invalidate_affected_conversions(manifest)
+    assembled_pages(manifest)
 
     assert "mathml" not in formula.metadata
     assert formula.metadata["verbalization"] == "revisado por uma pessoa"
@@ -127,7 +126,7 @@ def test_a_legacy_normalized_latex_is_left_alone() -> None:
     _converted(formula)
     formula.metadata["latex_normalized"] = "h(12+h)"
 
-    invalidate_affected_conversions(manifest)
+    assembled_pages(manifest)
 
     assert formula.metadata["latex_normalized"] == "h(12+h)"
 
@@ -141,7 +140,7 @@ def test_each_key_keeps_the_variables_it_used() -> None:
     record_conversion(formula, "mathml", "<math/>", frozenset())
     record_conversion(formula, "verbalization", "fala antiga", frozenset({"h"}))
 
-    invalidate_affected_conversions(manifest)
+    assembled_pages(manifest)
 
     assert "mathml" not in formula.metadata
     assert formula.metadata["verbalization"] == "fala antiga"
@@ -153,7 +152,7 @@ def test_provenance_survives_a_checkpoint_round_trip() -> None:
     _converted(manifest.elements[0])
     restored = ProcessingManifest.model_validate(manifest.model_dump(mode="json"))
 
-    invalidate_affected_conversions(restored)
+    assembled_pages(restored)
 
     formula = restored.elements[0]
     assert "mathml" not in formula.metadata
@@ -305,7 +304,7 @@ def test_a_legacy_checkpoint_without_provenance_is_preserved() -> None:
     formula.metadata.update({"mathml": "<math/>", "verbalization": "legado"})
     restored = ProcessingManifest.model_validate(manifest.model_dump(mode="json"))
 
-    invalidate_affected_conversions(restored)
+    assembled_pages(restored)
 
     formula = restored.elements[0]
     assert formula.metadata["mathml"] == "<math/>"
@@ -318,7 +317,7 @@ def test_external_provenance_is_removed_without_context_change() -> None:
     _converted(formula)
     formula.metadata["verbalization"] = "revisado por uma pessoa"
 
-    invalidate_affected_conversions(manifest)
+    assembled_pages(manifest)
 
     assert formula.metadata["verbalization"] == "revisado por uma pessoa"
     assert "mathml" in formula.metadata
@@ -361,7 +360,7 @@ def test_selective_invalidation_works_on_delimited_and_named_operator_formulas()
     _converted(unaffected)
     manifest = build_manifest([affected, unaffected, evidence], [])
 
-    assert invalidate_affected_conversions(manifest) is True
+    assembled_pages(manifest)
     assert "mathml" not in affected.metadata
     assert "verbalization" not in affected.metadata
     assert unaffected.metadata["mathml"] == "<math/>"

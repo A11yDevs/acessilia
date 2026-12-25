@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
+from assembly_support import executed_run
 
 from tests.core_config_support import core_config
 
@@ -45,21 +46,12 @@ def test_cached_payload_rebuilds_current_submission_metadata(monkeypatch, tmp_pa
 
         async def execute(self, file_path, *_args, **_kwargs):
             self.calls += 1
-            return {
-                "text": "Accessible content",
-                "pages": [
-                    {
-                        "page_number": 1,
-                        "text": "Accessible content",
-                        "blocks": [],
-                    }
-                ],
-                "page_count": 1,
-                "mode": "normal",
-                "source_path": str(file_path),
-                "canonical_metadata": {"preserved": True},
-                "technical_warnings": ["warning"],
-            }
+            return executed_run(
+                mode="normal",
+                source_path=str(file_path),
+                canonical_metadata={"preserved": True},
+                technical_warnings=["warning"],
+            )
 
     agent = Agent()
     monkeypatch.setattr(service, "agente", agent)
@@ -114,19 +106,7 @@ def test_a_resumed_run_records_the_resumed_origin_and_phases(monkeypatch, tmp_pa
     class Agent:
         async def execute(self, file_path, *_args, **kwargs):
             kwargs["ports"].outcome.mark_reused("manifest")
-            return {
-                "text": "Accessible content",
-                "pages": [
-                    {
-                        "page_number": 1,
-                        "text": "Accessible content",
-                        "blocks": [],
-                    }
-                ],
-                "page_count": 1,
-                "mode": "normal",
-                "source_path": str(file_path),
-            }
+            return executed_run(mode="normal", source_path=str(file_path))
 
     async def no_cache(*_args, **_kwargs):
         return None
@@ -170,7 +150,7 @@ def test_a_cache_reconstruction_failure_leaves_the_origin_unknown(
     document.write_bytes(b"cached image")
 
     async def cached(*_args, **_kwargs):
-        return {"canonical_metadata": {}}
+        return {"canonical_metadata": {}, "text": "", "pages": []}
 
     async def noop(*_args, **_kwargs):
         return None
@@ -181,14 +161,14 @@ def test_a_cache_reconstruction_failure_leaves_the_origin_unknown(
     monkeypatch.setattr(service, "get_cached", cached)
     monkeypatch.setattr(service, "registrar_conversao", noop)
     monkeypatch.setattr(service, "finalizar_conversao", noop)
-    monkeypatch.setattr(service, "build_canonical_document", broken)
+    monkeypatch.setattr(service, "deliver_cached", broken)
     monkeypatch.setattr(service.state_manager, "criar_tarefa", lambda *_args, **_kwargs: "task")
     monkeypatch.setattr(service.state_manager, "atualizar", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(service.state_manager, "verificar_cancelamento", lambda *_args: None)
     monkeypatch.setattr(service.state_manager, "errar", lambda *_args, **_kwargs: "error")
     outcome = RunOutcome()
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="canonical build failed"):
         asyncio.run(
             service.process(
                 document,

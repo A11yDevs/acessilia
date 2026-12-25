@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 import respx
+from assembly_support import executed_run
 
 from acessilia_core.ports import PHASE_MANIFEST
 from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
@@ -228,7 +229,7 @@ async def process(monkeypatch, source, *, scope, resumed=False, failure=None, pr
         journal.reserve(TASK, "primary")
         if failure is not None:
             raise failure
-        return {"text": "Content", "canonical_metadata": {}}
+        return executed_run("Content", canonical_metadata={})
 
     async def get_cached(*_args):
         seen.cache.append("read")

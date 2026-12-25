@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import delivered, executed_run
 
 from tests.core_config_support import core_config, toolbox_config
 from tests.test_pending_fixes import isolated_runtime as runtime_fixture
@@ -15,12 +16,12 @@ STORED = "862b52bffbef42d096e8dc1f8e0142c9.pdf"
 UPLOADED = "51-pages.pdf"
 
 
+TEXT = "Conteudo simples, sem titulo."
+
+
 def _untitled_payload() -> dict:
-    """An agent result whose blocks have no heading, so no title can be inferred."""
-    return {
-        "text": "Conteudo simples, sem titulo.",
-        "pages": [{"blocks": [{"type": "paragraph", "text": "Conteudo simples, sem titulo."}]}],
-    }
+    """A cached result whose blocks have no heading, so no title can be inferred."""
+    return delivered(executed_run(TEXT)).payload
 
 
 def _patch_pipeline(monkeypatch, *, cached=None):
@@ -30,7 +31,7 @@ def _patch_pipeline(monkeypatch, *, cached=None):
         return cached
 
     async def execute(*args, **kwargs):
-        return _untitled_payload()
+        return executed_run(TEXT)
 
     async def ignore(*args, **kwargs):
         return None
@@ -126,8 +127,7 @@ async def test_the_worker_passes_the_uploaded_name_to_the_pipeline(
         seen.update(kwargs)
         if manager.obter(task_id) is None:
             manager.criar_tarefa(stored, task_id=task_id)
-        from acessilia_core.pipeline.canonical_builder import build_canonical_document
-        return build_canonical_document(_untitled_payload(), title="51-pages", toolbox=toolbox_config())
+        return delivered(executed_run(TEXT)).document
 
     monkeypatch.setattr("backend.service.process", fake_process)
 
@@ -185,14 +185,15 @@ async def test_the_canonical_build_takes_the_job_toolbox_config(
     source = tmp_path / STORED
     source.write_bytes(b"%PDF")
     _patch_pipeline(monkeypatch, cached=_untitled_payload() if from_cache else None)
-    build = service.build_canonical_document
+    name = "deliver_cached" if from_cache else "deliver_run"
+    deliver = getattr(service, name)
     toolboxes = []
 
-    def recording_build(*args, toolbox, **kwargs):
+    def recording(*args, toolbox, **kwargs):
         toolboxes.append(toolbox)
-        return build(*args, toolbox=toolbox, **kwargs)
+        return deliver(*args, toolbox=toolbox, **kwargs)
 
-    monkeypatch.setattr(service, "build_canonical_document", recording_build)
+    monkeypatch.setattr(service, name, recording)
     job_config = core_config(toolbox={"retries": 7})
 
     await service.process(

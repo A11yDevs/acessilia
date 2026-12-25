@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import ClassVar
 
 import pytest
+from assembly_support import assembled_pages
 from core_config_support import model_config, toolbox_config, vision_config
 from pddl_support import build_element, build_manifest, build_obligation
 from test_page_number_furniture import HEIGHT, WIDTH, _placed
@@ -19,7 +20,6 @@ from acessilia_core.manifest.models import (
     Provenance,
 )
 from acessilia_core.pipeline.enrichment import pictures as picture_stage
-from acessilia_core.pipeline.payload import _manifest_pages_to_payload
 from docstruct.visual_text import (
     MAX_CONTEXT_ITEM_CHARS,
     MAX_CONTEXT_TOTAL_CHARS,
@@ -131,7 +131,7 @@ async def test_case_398_scene_ocr_fragments_including_list_items_are_suppressed_
             "owner_id": "element-injected-picture-000007",
         }
 
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     assert [b["type"] for b in page["blocks"]] == ["image"]
     assert page["blocks"][0]["alt_text"] == photo_description
     assert page["text"] == photo_description
@@ -216,7 +216,7 @@ async def test_case_398_real_ocr_and_description_emit_only_the_image() -> None:
 
     await _enrich_photo(manifest)
 
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     assert [b["type"] for b in page["blocks"]] == ["image"]
     assert page["blocks"][0]["alt_text"] == ISSUE_398_DESCRIPTION
     _assert_no_scene_text_block(manifest, page)
@@ -229,7 +229,7 @@ async def test_case_398_real_ocr_is_carried_once_by_the_image_when_vision_fails(
 
     await _enrich_photo(manifest)
 
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     assert [b["type"] for b in page["blocks"]] == ["image"]
     alt = page["blocks"][0]["alt_text"]
     assert alt.startswith("Image without a text description. Text visible in the image: ")
@@ -267,7 +267,7 @@ async def test_case_398_generic_description_carries_unmentioned_scene_text_in_al
 
     await _enrich_photo(manifest)
 
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     assert _block_texts(page) == [
         "A colorful art installation photographed at night. "
         "Text visible in the image: FAVELA VIVE; PAZ NO MUNDO."
@@ -285,7 +285,7 @@ async def test_case_398_scene_text_follows_the_document_language() -> None:
 
     await _enrich_photo(manifest)
 
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     assert _block_texts(page) == [
         "Instalacao artistica colorida fotografada a noite. "
         "Texto vis\u00edvel na imagem: FAVELA VIVE; PAZ NO MUNDO."
@@ -299,7 +299,7 @@ async def test_case_398_scene_ocr_is_preserved_once_without_duplication_when_vis
 
     await _enrich_photo(manifest)
 
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     assert _block_texts(page) == [
         "Image without a text description. Text visible in the image: MINHA GENTE; PAZ NO MUNDO."
     ]
@@ -328,7 +328,7 @@ async def test_scene_text_owned_by_a_picture_is_never_a_document_block(
 
     await _enrich_photo(manifest)
 
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     assert [b["type"] for b in page["blocks"]] == ["image"]
     _assert_no_scene_text_block(manifest, page)
 
@@ -354,7 +354,7 @@ async def test_photographed_document_page_keeps_its_short_lines_as_document_text
         for el in manifest.elements
         if el.type != "picture"
     )
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     assert _block_texts(page)[:3] == ["NAME", "ADDRESS", "DATE OF BIRTH"]
 
 
@@ -375,7 +375,7 @@ def test_slide_with_uppercase_title_and_picture_preserves_the_title() -> None:
         )
     ]
 
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     assert [b["type"] for b in page["blocks"]] == ["heading", "image"]
     assert _block_texts(page) == ["RESULTS", "Bar chart of accuracy per model."]
 
@@ -405,7 +405,7 @@ async def test_one_page_text_document_with_uppercase_headings_makes_no_vlm_call(
 
     assert RecordingVision.calls == []
     assert [el.type for el in manifest.elements] == ["heading", "heading"]
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     assert [b["text"] for b in page["blocks"]] == ["INTRODUCTION", "METHODS"]
 
 
@@ -431,7 +431,7 @@ def test_one_page_form_with_picture_and_uppercase_labels_preserves_labels_in_pay
         )
     ]
 
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     assert [b["type"] for b in page["blocks"]] == ["image", "paragraph", "paragraph"]
     assert [b.get("text") or b.get("alt_text") for b in page["blocks"]] == [
         "Applicant portrait and badge.",
@@ -548,7 +548,7 @@ def test_contained_scene_text_is_not_used_to_deduplicate_its_own_picture_descrip
         )
     ]
 
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     assert [b["type"] for b in page["blocks"]] == ["image"]
     assert "ENTRADA PRINCIPAL" in page["blocks"][0]["alt_text"]
 
@@ -601,7 +601,7 @@ def test_case_325_non_logo_picture_beside_page_header_keeps_its_description(
     manifest = build_manifest([line_1, picture, line_2, body], [])
     manifest.pages[0].width, manifest.pages[0].height = WIDTH, HEIGHT
 
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     blocks = page["blocks"]
 
     assert [b["type"] for b in blocks] == ["paragraph", "image", "paragraph", "paragraph"]
@@ -660,7 +660,7 @@ async def test_case_325_vision_logo_answer_confirms_the_merge_with_one_call() ->
     )
 
     assert len(RecordingVision.calls) == 1
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     blocks = page["blocks"]
 
     assert [b["type"] for b in blocks] == ["paragraph", "paragraph"]
@@ -716,7 +716,7 @@ async def test_case_325_vision_non_logo_answer_keeps_a_logo_sounding_description
     )
 
     assert len(RecordingVision.calls) == 1
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     blocks = page["blocks"]
 
     assert [b["type"] for b in blocks] == ["paragraph", "image", "paragraph", "paragraph"]
@@ -777,7 +777,7 @@ async def test_case_325_a_later_answer_without_a_classification_clears_the_old_o
     )
 
     assert picture.metadata["vision_institutional_logo"] is True
-    [first_page] = _manifest_pages_to_payload(manifest)
+    [first_page] = assembled_pages(manifest)
     first_blocks = first_page["blocks"]
     assert [b["type"] for b in first_blocks] == ["paragraph", "paragraph"]
     assert first_blocks[0]["metadata"]["letterhead_members"] == [
@@ -802,7 +802,7 @@ async def test_case_325_a_later_answer_without_a_classification_clears_the_old_o
 
     assert len(RecordingVision.calls) == 2
     assert "vision_institutional_logo" not in picture.metadata
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     blocks = page["blocks"]
 
     assert [b["type"] for b in blocks] == ["paragraph", "image", "paragraph", "paragraph"]
@@ -894,7 +894,7 @@ def test_scanned_document_ocr_paragraphs_are_preserved_in_payload() -> None:
         )
     ]
 
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     assert [b["type"] for b in page["blocks"]] == ["heading", "paragraph", "image"]
     assert page["blocks"][0]["text"] == "Chapter 1: Introduction to Differential Calculus"
     assert (
@@ -947,7 +947,7 @@ def test_scene_text_of_a_letterhead_logo_stays_in_the_flow() -> None:
     manifest.language = "en"
     manifest.pages[0].width, manifest.pages[0].height = WIDTH, HEIGHT
 
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     texts = _block_texts(page)
 
     assert texts[0].startswith("Logo. ")
@@ -994,7 +994,7 @@ def test_labels_inside_a_document_page_image_stay_in_the_flow(nature: str) -> No
     manifest.language = "en"
     manifest.pages[0].width, manifest.pages[0].height = WIDTH, HEIGHT
 
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
 
     assert _block_texts(page) == [
         "Scanned registration form.",
@@ -1025,7 +1025,7 @@ def test_an_injected_picture_keeps_its_document_nature_in_the_payload(
     manifest.language = "en"
     manifest.pages[0].width, manifest.pages[0].height = WIDTH, HEIGHT
 
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
 
     assert _block_texts(page) == [
         "Scanned registration form.",
@@ -1088,7 +1088,7 @@ async def test_enrichment_records_the_document_nature_so_the_payload_keeps_form_
     assert all(
         "visual_text_ownership" not in el.metadata for el in manifest.elements[1:]
     )
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     assert _block_texts(page)[1:4] == ["NOME COMPLETO", "DATE OF BIRTH", "CPF"]
 
 
@@ -1114,7 +1114,8 @@ async def test_a_second_annotation_pass_clears_decisions_that_no_longer_hold() -
         "paragraph",
         text="This photograph documents a community art installation in Rio de Janeiro.",
     )
-    prose.reading_order = 0
+    for order, element in enumerate(manifest.elements, 2):
+        element.reading_order = order
     manifest.elements.insert(0, prose)
     manifest.pages[0].element_ids.insert(0, prose.id)
     picture.text = "A colorful art installation photographed at night."
@@ -1128,6 +1129,6 @@ async def test_a_second_annotation_pass_clears_decisions_that_no_longer_hold() -
 
     assert all("visual_text_ownership" not in el.metadata for el in manifest.elements)
     assert "scene_text" not in picture.metadata
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     assert "FAVELA VIVE" in _block_texts(page)
     assert "PAZ NO MUNDO" in _block_texts(page)

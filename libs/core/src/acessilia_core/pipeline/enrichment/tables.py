@@ -56,10 +56,8 @@ from acessilia_core.manifest.toolbox_table_normalize import (
     compare_reread,
     normalize_reading,
 )
-from acessilia_core.pipeline.elements import (
-    _TABLE_PLACEHOLDER_TEXT,
-    _table_element_has_structured_content,
-)
+from acessilia_core.pipeline.assembly_messages import TABLE_DETECTED
+from acessilia_core.pipeline.elements import _table_element_has_structured_content
 from acessilia_core.pipeline.enrichment.common import (
     _extract_picture_bytes,
     _retry_failed,
@@ -252,7 +250,7 @@ async def assess_table_garble(
     return await assess_tables(
         manifest,
         tables,
-        placeholder_text=_TABLE_PLACEHOLDER_TEXT,
+        placeholder_text=TABLE_DETECTED,
         toolbox=toolbox,
         ports=ports,
     )

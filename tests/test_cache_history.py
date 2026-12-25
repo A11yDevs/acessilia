@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from assembly_support import executed_run
 
 from tests.core_config_support import core_config
 
@@ -30,12 +31,6 @@ async def test_cached_submission_is_recorded_in_history(tmp_path, monkeypatch, r
     second = tmp_path / "second.png"
     first.write_bytes(b"same content")
     second.write_bytes(b"same content")
-    cached_payload = {
-        "text": "Accessible content",
-        "pages": [],
-        "page_count": 1,
-        "mode": "normal",
-    }
     cache: dict[tuple[bytes, str], object] = {}
 
     async def get_from_memory(path: Path, extra: str):
@@ -49,7 +44,7 @@ async def test_cached_submission_is_recorded_in_history(tmp_path, monkeypatch, r
 
         async def execute(self, *_args, **_kwargs):
             self.calls += 1
-            return cached_payload
+            return executed_run(mode="normal")
 
     agent = Agent()
     state_manager._tasks.clear()

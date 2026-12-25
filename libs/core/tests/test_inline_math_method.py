@@ -17,7 +17,7 @@ import httpx
 import pytest
 from core_config_support import core_config, document_config
 from inline_math_support import InlineMathRecorder
-from pddl_support import build_element, build_manifest, build_obligation
+from pddl_support import READ, build_element, build_manifest, build_obligation
 from test_inline_math_marking import (
     DISPLAY_LINE,
     PARAGRAPH_LINE,
@@ -354,14 +354,14 @@ def test_marking_leaves_the_conversion_to_the_payload_projection(recorder) -> No
     """ADR-0036: the handler never drops a conversion. The payload projection
     compares the delivered context with each result's provenance and drops
     only the one the final variables change."""
-    from acessilia_core.pipeline.payload import build_pddl_structured_payload
+    from assembly_support import delivered_payload
 
     manifest = _manifest()
     paragraph = _by_id(manifest, "p1")
     paragraph.text = "seja $h \\neq 0$"
     formula = _by_id(manifest, "f1")
     formula.text = "h(12+h)"
-    formula.metadata.update({"mathml": "<math/>", "verbalization": "h doze"})
+    formula.metadata.update({**READ, "mathml": "<math/>", "verbalization": "h doze"})
     record_conversion(formula, "mathml", "<math/>", frozenset())
     record_conversion(formula, "verbalization", "h doze", frozenset())
     marking = reconcile_document_step(manifest, INLINE_MATH)
@@ -374,7 +374,7 @@ def test_marking_leaves_the_conversion_to_the_payload_projection(recorder) -> No
     assert formula.metadata["mathml"] == "<math/>"
     assert formula.metadata["verbalization"] == "h doze"
 
-    build_pddl_structured_payload(
+    delivered_payload(
         file_path=Path("/tmp/doc.pdf"),
         manifest=manifest,
         plan=SimpleNamespace(plan_id="p", planner="internal", expected_total_cost=0),

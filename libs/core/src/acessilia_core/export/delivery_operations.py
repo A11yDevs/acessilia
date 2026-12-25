@@ -1,6 +1,7 @@
 """The identity of the Toolbox calls that deliver a document (ADR-0019, ADR-0020).
 
-Each export, the PDF/UA audit and the audio is one operation of the job's
+The assembly of the document, each formula converted for it, each export, the
+PDF/UA audit and the audio is one operation of the job's
 journal, in a slot derived from what is asked. A resumed job that asks the same
 again names the operation it had admitted, so the Toolbox joins or replays it
 while it retains it, and one that never left the Core is simply new. The same
@@ -47,17 +48,39 @@ def delivery_call(
     call: the Toolbox refuses an operation id that comes back with another
     request, so a different one takes another slot.
     """
+    with delivery_operation(
+        capability,
+        content,
+        toolbox=toolbox,
+        provider=getattr(client, "provider", None),
+        authority=getattr(client, "authority_id", None),
+        options=options,
+    ):
+        yield
+
+
+@contextmanager
+def delivery_operation(
+    capability: str,
+    content: bytes,
+    *,
+    toolbox: ToolboxConfig,
+    provider: str | None,
+    authority: str | None,
+    options: Mapping[str, Any] | None = None,
+) -> Iterator[None]:
+    """:func:`delivery_call` around a function that makes its own client."""
     fingerprint = operation_fingerprint(
         capability,
         input_digest=hashlib.sha256(content).hexdigest(),
         options=dict(options or {}),
-        provider=getattr(client, "provider", None),
+        provider=provider,
         use_remote_cache=toolbox.use_remote_cache,
     )
     with remote_operation(
         DELIVERY_OPERATIONS.get(),
         call_target_slot(capability, fingerprint),
-        authority=getattr(client, "authority_id", None),
+        authority=authority,
         capability=capability,
         request_fingerprint=fingerprint,
         verify_authority=toolbox.verify_authority,
@@ -65,4 +88,4 @@ def delivery_call(
         yield
 
 
-__all__ = ["DELIVERY_OPERATIONS", "delivery_call"]
+__all__ = ["DELIVERY_OPERATIONS", "delivery_call", "delivery_operation"]

@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import element_block
 from core_config_support import default_core_config
 from pddl_support import build_manifest
 from reading_support import (
@@ -32,7 +33,6 @@ from acessilia_core.execution.causal_actions import (
     formula_action_registry,
 )
 from acessilia_core.manifest.derived import content_revision
-from acessilia_core.pipeline.elements import _build_block_metadata
 from acessilia_core.pipeline.enrichment import formula_readers
 from acessilia_core.pipeline.enrichment.formula_evidence import forget_failures
 from acessilia_core.pipeline.enrichment.formula_readers import (
@@ -207,7 +207,7 @@ def test_a_provider_that_failed_on_the_crop_is_neither_a_refusal_nor_an_outage(t
     assert element.metadata["formula_recognition_failure"] == "recognizer_failed"
     assert _facts(manifest) == {"has-crop"}
     # The record stays in the run: the canonical document never carries it.
-    assert "formula_reading_failed" not in _build_block_metadata(element)
+    assert "formula_reading_failed" not in element_block(element)["metadata"]
 
 
 @pytest.mark.parametrize("change", [

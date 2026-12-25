@@ -287,5 +287,12 @@
       "was": "Escalated to human review: no automated method satisfied describe-image (obligation-describe-image-pic2)",
       "reason": "core 0.3.70 (#804): an attempt's message may quote an exception, so it stays in the manifest; the open obligation still tells its kind, status, last method and recovery"
     }
+  ],
+  "text-normalization": [
+    {
+      "kind": "removed",
+      "path": "*/blocks/*/metadata/keep",
+      "reason": "12B: the Toolbox assembles the document, and the core sends and keeps only the metadata it knows; 'keep' is a label this harness writes and no provider does"
+    }
   ]
 }
