@@ -481,7 +481,8 @@ class TestBuildPddlStructuredPayloadCharacterization:
             comparison=None,
         )
         assert replan_payload["cacheable"] is False
-        assert len(replan_payload["technical_warnings"]) == 1
+        # Nothing is open, so there is no obligation to name (#1284 review).
+        assert replan_payload["technical_warnings"] == []
 
         degraded_fusion_payload = delivered_payload(
             file_path=Path("/tmp/doc.pdf"),

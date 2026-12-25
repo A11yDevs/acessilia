@@ -30,6 +30,7 @@ from acessilia_core.manifest.derived import (
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import FORMULA_READING_REFUSED
 from acessilia_core.pipeline.enrichment.formula_evidence import CROP_REF
+from acessilia_core.pipeline.unread_formulas import UNREAD_FORMULA
 
 #: The metadata the composition reads and returns as received.
 SENT_KEYS = frozenset({
@@ -66,7 +67,8 @@ RETAINED_KEYS = REDUCED_KEYS | frozenset({
     "slide_title", "slide_visual", "split_from", "src", "table_ast_replaced",
     "table_column_count", "table_has_header", "table_linearization_hint",
     "table_read_failure", "table_review", "table_row_count", "table_source",
-    "table_source_reason", "tailjoin_sources", "tailjoined", "unicode_repair", "verse",
+    "table_source_reason", "tailjoin_sources", "tailjoined", "unicode_repair",
+    UNREAD_FORMULA, "verse",
     "verse_blocks", "verse_chunk", "verse_kind", "verse_lines", "verse_nums",
     "vision_confidence", "vision_language", "vision_warnings",
 })

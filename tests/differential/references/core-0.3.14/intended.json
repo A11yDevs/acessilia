@@ -207,5 +207,120 @@
       "path": "*/blocks/*/metadata/keep",
       "reason": "12B: the Toolbox assembles the document, and the core sends and keeps only the metadata it knows; 'keep' is a label this harness writes and no provider does"
     }
+  ],
+  "inline-math": [
+    {
+      "kind": "removed",
+      "path": "/metadata/pages/0/blocks/2/metadata/formula_classification",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "removed",
+      "path": "/metadata/pages/0/blocks/2/metadata/mathml",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "added",
+      "path": "/metadata/pages/0/blocks/2/metadata/unread_formula",
+      "expected": true,
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "changed",
+      "path": "/metadata/pages/0/blocks/2/text",
+      "expected": "Fórmula não reconhecida. O texto a seguir pode ter perdido frações, expoentes e índices: h(12 + h)",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "changed",
+      "path": "/metadata/pages/0/blocks/2/type",
+      "expected": "paragraph",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "changed",
+      "path": "/metadata/pages/0/text",
+      "expected": "This document describes the experiment in enough detail for the text to be long, so that the document is not taken as mostly visual. This document describes the experiment in enough detail for the text to be long, so that the document is not taken as mostly visual.\ninicial ´ e $s_0\\in\\mathbb{R}$, $h\\neq0$\nFórmula não reconhecida. O texto a seguir pode ter perdido frações, expoentes e índices: h(12 + h)\nThis document describes the experiment in enough detail for the text to be long, so that the document is not taken as mostly visual. This document describes the experiment in enough detail for the text to be long, so that the document is not taken as mostly visual.",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "changed",
+      "path": "/metadata/pddl_execution_status",
+      "expected": "failed",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "changed",
+      "path": "/metadata/pddl_manifest_revision",
+      "expected": 3,
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "added",
+      "path": "/metadata/pddl_unsatisfied_obligations/0",
+      "expected": {
+        "escalated": true,
+        "id": "obligation-verbalize-formula-f1",
+        "kind": "verbalize-formula",
+        "last_method": "human-review",
+        "recovery": "retry",
+        "status": "failed",
+        "target_ids": [
+          "f1"
+        ]
+      },
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "changed",
+      "path": "/metadata/pddl_unsatisfied_summary",
+      "expected": "Selected obligations not satisfied: verbalize-formula (page 1)",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "removed",
+      "path": "/sections/0/blocks/2/alt_text",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "removed",
+      "path": "/sections/0/blocks/2/metadata/formula_classification",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "removed",
+      "path": "/sections/0/blocks/2/metadata/mathml",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "added",
+      "path": "/sections/0/blocks/2/metadata/unread_formula",
+      "expected": true,
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "changed",
+      "path": "/sections/0/blocks/2/text",
+      "expected": "Fórmula não reconhecida. O texto a seguir pode ter perdido frações, expoentes e índices: h(12 + h)",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "changed",
+      "path": "/sections/0/blocks/2/type",
+      "expected": "paragraph",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "added",
+      "path": "/technical_warnings/0",
+      "expected": "Selected obligations not satisfied: verbalize-formula (page 1)",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    },
+    {
+      "kind": "added",
+      "path": "/technical_warnings/1",
+      "expected": "1 formula was not recognized: delivered as the original text, with a notice.",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+    }
   ]
 }

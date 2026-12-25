@@ -21,6 +21,10 @@ from acessilia_core.pipeline.obligations import (
     _unsatisfied_obligations,
     _unsatisfied_summary,
 )
+from acessilia_core.pipeline.unread_formulas import (
+    MSG_FORMULAS_NOT_READ,
+    UNREAD_FORMULA,
+)
 from acessilia_core.pipeline.visual_failures import (
     _visual_failures,
     records_visual_failures,
@@ -109,9 +113,10 @@ def _collect_technical_warnings(
         technical_warnings.append(
             "Executor nao foi executado; somente manifesto e plano foram gerados."
         )
-    elif execution_report.status in {"failed", "replan-required"} or facts.unsatisfied_obligations:
-        # A replan that leaves an exhausted refinement out can still report
-        # `completed`; the open obligation must reach the document anyway. The
+    elif facts.unsatisfied_obligations:
+        # Whatever the run's status: a replan that leaves an exhausted
+        # refinement out can still report `completed`, and a run that failed on
+        # a formula has nothing open once the causal stage delivers it. The
         # ids are in `pddl_unsatisfied_obligations`, so the warning stays short.
         technical_warnings.append(_unsatisfied_summary(manifest))
 
@@ -295,12 +300,21 @@ def build_run_payload(
 def with_assembled_pages(
     run_payload: dict[str, Any], pages: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """The whole payload, as the processing cache keeps it: ``pages``, their text and the run's facts."""
+    """The whole payload, as the processing cache keeps it: ``pages``, their text and the run's facts.
+
+    The pages tell how many formulas went out as text, so that warning is added here.
+    """
+    warnings = list(run_payload.get("technical_warnings") or ())
+    if unread := sum(
+        bool(block["metadata"].get(UNREAD_FORMULA)) for page in pages for block in page["blocks"]
+    ):
+        warnings.append(n(*MSG_FORMULAS_NOT_READ, unread).format(count=unread))
     return {
         "text": pages_text(pages),
         "pages": pages,
         "page_count": len(pages),
         **run_payload,
+        "technical_warnings": warnings,
     }
 
 

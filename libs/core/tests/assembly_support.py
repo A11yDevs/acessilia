@@ -7,7 +7,6 @@ which ``conftest.py`` answers with ``canonical_prepare_support.py``.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from types import SimpleNamespace
 from typing import Any
 
 from core_config_support import toolbox_config
@@ -17,8 +16,7 @@ from acessilia_core.config import ToolboxConfig
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.assembly import DocumentOptions, assemble_manifest
 from acessilia_core.pipeline.delivery import Delivery, ExecutedRun, deliver_run
-from acessilia_core.pipeline.payload import build_run_payload
-from docstruct.export.page_text import pages_text
+from acessilia_core.pipeline.payload import build_run_payload, with_assembled_pages
 
 OPTIONS = DocumentOptions(
     title="Report", language="pt-BR", verbosity="detailed", source_name="report.pdf"
@@ -43,9 +41,10 @@ def assembled_pages(manifest: ProcessingManifest) -> list[dict[str, Any]]:
 
 def element_blocks(elements: Iterable[ManifestElement]) -> list[dict[str, Any]]:
     """The blocks of ``elements`` alone on one page, in order."""
-    manifest: Any = SimpleNamespace(
-        elements=list(elements), pages=[], language="pt-BR"
-    )
+    manifest = build_manifest(list(elements), [])
+    manifest.pages = []
+    # An HTML page: a formula of it is LaTeX, not the characters of a text layer.
+    manifest.source.media_type = "text/html"
     return [block for page in assembled_pages(manifest) for block in page["blocks"]]
 
 
@@ -72,8 +71,7 @@ def delivered(run: ExecutedRun, *, toolbox: ToolboxConfig | None = None) -> Deli
 def delivered_payload(**facts: Any) -> dict[str, Any]:
     """The whole payload of a run: what the cache keeps, pages included."""
     payload = build_run_payload(**facts)
-    pages = assembled_pages(facts["manifest"])
-    return {"pages": pages, "page_count": len(pages), "text": pages_text(pages), **payload}
+    return with_assembled_pages(payload, assembled_pages(facts["manifest"]))
 
 
 __all__ = [

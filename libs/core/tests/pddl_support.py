@@ -102,6 +102,11 @@ def build_element(
     )
 
 
+#: The record of an accepted reading: the formula's text is LaTeX whatever its
+#: markup (``unread_formulas.formula_latex_is_known``).
+READ = {"formula_recognition": {"method": "math.recognize", "confidence": 0.9}}
+
+
 def build_obligation(
     kind: str, targets: list[str], methods: list[str]
 ) -> Obligation:

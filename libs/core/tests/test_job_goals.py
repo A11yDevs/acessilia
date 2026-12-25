@@ -22,6 +22,7 @@ from acessilia_core.manifest.schema import validate_manifest
 from acessilia_core.pipeline.obligations import (
     _reopen,
     _unsatisfied_obligations,
+    open_formula_obligations,
     replan_roots,
 )
 from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
@@ -127,6 +128,40 @@ def test_a_completed_partial_plan_does_not_allow_an_open_critical_goal_to_be_del
     assert report.status == "completed"
     with pytest.raises(RuntimeError, match="review-structure"):
         PddlAccessibilityOrchestrator._check_unsatisfied(after, report)
+
+
+def _closed_since(kind):
+    """A run that ended on a goal of ``kind``, which something closed afterwards."""
+    manifest = _job()
+    manifest.obligations[0].kind = kind
+    executor = _executor([])
+
+    def give_up(_manifest, _obligation_id):
+        raise RuntimeError("left to a person")
+
+    executor.registry.register("human-review", give_up)
+    _, plan = PlannerAgent().plan(manifest, selected_roots=["o-run"])
+    after, report = executor.execute(plan, manifest)
+    left_open = open_formula_obligations(after)
+    for obligation in after.obligations:
+        obligation.status = "satisfied"
+    return after, report, left_open
+
+
+def test_a_formula_the_causal_stage_closed_does_not_fail_the_job():
+    after, report, left_open = _closed_since("verbalize-formula")
+    assert report.status == "failed" and left_open == {"o-run"}
+    PddlAccessibilityOrchestrator._check_unsatisfied(after, report, left_open=left_open)
+    # Nothing was open when the run ended: what failed is elsewhere.
+    with pytest.raises(RuntimeError):
+        PddlAccessibilityOrchestrator._check_unsatisfied(after, report)
+
+
+def test_a_failure_of_another_step_is_not_hidden_by_a_closed_formula():
+    after, report, left_open = _closed_since("repair-heading-hierarchy")
+    assert left_open == frozenset()  # only a formula is the causal stage's to close
+    with pytest.raises(RuntimeError):
+        PddlAccessibilityOrchestrator._check_unsatisfied(after, report, left_open=frozenset({"o-formula"}))
 
 
 def test_an_unselected_obligation_outside_the_plan_does_not_become_a_job_goal():

@@ -1252,6 +1252,14 @@ msgid "Image without a text description."
 msgstr "Imagem sem descrição textual."
 
 #, python-brace-format
+msgid ""
+"Formula not recognized. The following text may have lost fractions, "
+"exponents and subscripts: {text}"
+msgstr ""
+"Fórmula não reconhecida. O texto a seguir pode ter perdido frações, "
+"expoentes e índices: {text}"
+
+#, python-brace-format
 msgid "Logo. {lines}."
 msgstr "Logotipo. {lines}."
 
@@ -2712,6 +2720,20 @@ msgid "{count} table could not be read."
 msgid_plural "{count} tables could not be read."
 msgstr[0] "{count} tabela não pôde ser lida."
 msgstr[1] "{count} tabelas não puderam ser lidas."
+
+#, python-brace-format
+msgid ""
+"{count} formula was not recognized: delivered as the original text, with "
+"a notice."
+msgid_plural ""
+"{count} formulas were not recognized: delivered as the original text, "
+"with a notice."
+msgstr[0] ""
+"{count} fórmula não foi reconhecida: entregue como o texto original, com "
+"aviso."
+msgstr[1] ""
+"{count} fórmulas não foram reconhecidas: entregues como o texto original,"
+" com aviso."
 
 #, python-brace-format
 msgid ""

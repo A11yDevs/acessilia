@@ -45,6 +45,7 @@ from acessilia_core.manifest.derived import (
     record_derived,
 )
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.pipeline.unread_formulas import with_unread_as_text
 from docstruct.text.implicit_products import (
     implicit_product_variables,
     mark_implicit_products,
@@ -93,7 +94,7 @@ def _undescribed_picture_text(element: ManifestElement) -> list[str]:
 def document_variables(manifest: ProcessingManifest) -> frozenset[str]:
     """The letters the document uses as variables, from all its formulas.
 
-    Read from every formula element and every inline span of the manifest, so
+    Read from every formula with LaTeX and every inline span of the manifest, so
     the handlers mark products consistently during the plan. The delivered
     document's variables come from its assembly instead, which drops content
     the manifest keeps (scene text, for example); the two contexts can differ,
@@ -101,7 +102,11 @@ def document_variables(manifest: ProcessingManifest) -> frozenset[str]:
     wired (#1012).
     """
     return implicit_product_variables(
-        [source for element in manifest.elements for source in _variable_sources(element)]
+        [
+            source
+            for element in with_unread_as_text(manifest.elements, manifest)
+            for source in _variable_sources(element)
+        ]
     )
 
 

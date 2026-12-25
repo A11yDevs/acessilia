@@ -52,6 +52,7 @@ from acessilia_core.pipeline.formula_conversions import (
     drop_conversions,
     recorded_conversions,
 )
+from acessilia_core.pipeline.unread_formulas import with_unread_as_text
 from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.i18n.context import reset_request_locale, set_request_locale
 from acessilia_sdk.runtime import run_sync
@@ -126,6 +127,10 @@ def assemble_manifest(
         acessilia_core.pipeline.assembly_wire.AssemblyRequestError: When an element's metadata repeats the element's own fields.
         acessilia_sdk.toolbox.errors.ToolboxError: When the Toolbox cannot assemble the document or its answer is refused.
     """
+    # The same elements but for the formulas nobody read, which go as text (#1068).
+    manifest = manifest.model_copy(
+        update={"elements": with_unread_as_text(manifest.elements, manifest)}
+    )
     call = _Calls(options, manifest.language, toolbox, check_cancelled)
     projection = project_manifest(manifest)
     projection.log()

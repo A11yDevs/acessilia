@@ -17,7 +17,7 @@ import httpx
 import pytest
 from core_config_support import core_config, document_config
 from inline_math_support import InlineMathRecorder
-from pddl_support import build_element, build_manifest, build_obligation
+from pddl_support import READ, build_element, build_manifest, build_obligation
 from test_inline_math_marking import (
     DISPLAY_LINE,
     PARAGRAPH_LINE,
@@ -361,7 +361,7 @@ def test_marking_leaves_the_conversion_to_the_payload_projection(recorder) -> No
     paragraph.text = "seja $h \\neq 0$"
     formula = _by_id(manifest, "f1")
     formula.text = "h(12+h)"
-    formula.metadata.update({"mathml": "<math/>", "verbalization": "h doze"})
+    formula.metadata.update({**READ, "mathml": "<math/>", "verbalization": "h doze"})
     record_conversion(formula, "mathml", "<math/>", frozenset())
     record_conversion(formula, "verbalization", "h doze", frozenset())
     marking = reconcile_document_step(manifest, INLINE_MATH)

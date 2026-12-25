@@ -60,6 +60,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any
 
+from acessilia_core.manifest.builder import formula_has_latex
 from acessilia_core.manifest.derived import FORMULA_READING_FAILED, content_revision
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import (
@@ -266,3 +267,30 @@ def accepted_reading_is_current(recognition: dict[str, Any], element: ManifestEl
     """
     revision = recognition.get("revision")
     return revision is None or revision == content_revision(element)
+
+
+#: The readings a recorded recognition accepted (the legacy step's and the
+#: pilot's readers'); ``text-layer`` is a refusal, not one of them.
+_ACCEPTED_READINGS = frozenset({"math.recognize", "vision"})
+
+
+def has_read_latex(element: ManifestElement, *, strict: bool = False) -> bool:
+    """Non-empty text that is LaTeX: because a recorded recognition accepted it
+    as the formula's reading, or by its markup or flag (``formula_has_latex``).
+
+    ``x = 1`` read and accepted is LaTeX whatever its markup. The pilot's
+    readers record the revision the reading left, so an accepted reading
+    stops being evidence once the content is edited (it is LaTeX again only
+    by its markup); a legacy record without a revision is read as before
+    (:func:`accepted_reading_is_current`). Under the strict
+    evidence mode, neither that legacy record nor the ``latex_markup`` flag
+    is evidence: only a current reading or the text's own markup is.
+    """
+    if not (isinstance(element.text, str) and element.text.strip()):
+        return False
+    recognition = element.metadata.get("formula_recognition")
+    if (isinstance(recognition, dict) and recognition.get("method") in _ACCEPTED_READINGS
+            and (recognition.get("revision") is not None or not strict)
+            and accepted_reading_is_current(recognition, element)):
+        return True
+    return formula_has_latex(element, flag=not strict)

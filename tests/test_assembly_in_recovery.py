@@ -40,6 +40,8 @@ from tests.test_job_resume import (
 
 BASE = "http://assembly-recovery.test"
 TASK = "assembly-recovery"
+#: Without it the formula is delivered as text and nothing is converted (#1068).
+ACCEPTED_READING = {"formula_recognition": {"method": "math.recognize", "confidence": 0.9}}
 MATHML = '<math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi></math>'
 
 
@@ -78,7 +80,8 @@ def restarted(isolated_worker, tmp_path, monkeypatch, model_calls, canonical_pre
         manifest = build_manifest(
             [
                 build_element("p", "paragraph", text=prose),
-                build_element("f", "formula", text="x^2", metadata=metadata, reading_order=2),
+                build_element("f", "formula", text="x^2", metadata={**ACCEPTED_READING, **metadata},
+                              reading_order=2),
             ],
             [obligation],
         )

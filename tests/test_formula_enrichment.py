@@ -506,6 +506,8 @@ def _manifest_with_formulas(*texts):
             hierarchy_level=1,
             text=text,
             page_number=1,
+            # An accepted reading: only LaTeX of known origin is converted.
+            metadata={"formula_recognition": {"method": "math.recognize"}},
         )
         for index, text in enumerate(texts, start=1)
     ]

@@ -24,7 +24,7 @@ from assembly_support import (
 )
 from canonical_prepare_support import CanonicalPrepareRecorder
 from core_config_support import toolbox_config
-from pddl_support import build_element, build_manifest
+from pddl_support import READ, build_element, build_manifest
 
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline import assembly_wire, canonical_builder
@@ -83,7 +83,7 @@ def _formula(text: str = "h(12+h)", **metadata: Any) -> ProcessingManifest:
     return build_manifest(
         [
             build_element("p", "paragraph", text="A paragraph."),
-            build_element("f", "formula", text=text, metadata=metadata, reading_order=2),
+            build_element("f", "formula", text=text, metadata={**READ, **metadata}, reading_order=2),
         ],
         [],
     )
@@ -113,6 +113,8 @@ def _content(document: dict[str, Any]) -> dict[str, Any]:
 
 def test_a_run_delivers_what_the_core_assembled_in_process(conversions, canonical_prepare):
     recorded = copy.deepcopy(RECORDED)
+    # Its formulas have no record of a reading; that core delivered them as LaTeX (#1068).
+    recorded["manifest"]["source"]["media_type"] = "text/html"
     assembled = ("text", "pages", "page_count")
     run = ExecutedRun(
         manifest=ProcessingManifest.model_validate(recorded["manifest"]),

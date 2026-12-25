@@ -19,6 +19,7 @@ import pytest
 from assembly_support import delivered
 from core_config_support import core_config
 from pddl_support import (
+    READ,
     build_element,
     build_manifest,
     build_obligation,
@@ -349,7 +350,10 @@ def test_a_resume_after_the_classification_changed_obligations_plans_them(monkey
                 kind="formula", description="", formula_latex="x", language="und", confidence=0.9
             )
 
-    async def nothing(*_args, **_kwargs):
+    async def read_all(manifest, *_args, **_kwargs):
+        for element in manifest.elements:
+            if element.type == "formula":
+                element.metadata.update(READ)
         return 0
 
     mathml: list[str] = []
@@ -367,7 +371,7 @@ def test_a_resume_after_the_classification_changed_obligations_plans_them(monkey
     monkeypatch.setattr(
         formula_stage, "_formula_recognition_crop", lambda _source, element, **_kwargs: (_crop(element.id.encode()), 1)
     )
-    monkeypatch.setattr(formula_method, "_enrich_formula_latex", nothing)
+    monkeypatch.setattr(formula_method, "_enrich_formula_latex", read_all)
     ids = ["f-1", "f-2", "f-3", "f-4"]
     verbalize = []
     for element_id in ids:

@@ -27,6 +27,7 @@ from acessilia_core.manifest.detectors import (
     LayoutRepairEvidence,
     inspect_document_needs as _inspect_document_needs,
 )
+from acessilia_core.manifest.formula_origin import record_extractor_latex
 from acessilia_core.manifest.heading_gaps import heading_gap_evidence
 from acessilia_core.manifest.models import (
     Artifact,
@@ -257,7 +258,7 @@ def build_processing_manifest(
 
 def formula_has_latex(element: ManifestElement, *, flag: bool = True) -> bool:
     """Whether a formula already carries LaTeX: markup in its text, or the
-    ``latex_markup`` flag :func:`separate_equation_number` leaves.
+    ``latex_markup`` flag, left where the extractor delivered LaTeX that has none.
 
     The recognition selection and the causal pilot's ``has-latex`` fact
     (#934) read the same evidence. ``flag=False`` reads the text's markup
@@ -379,6 +380,8 @@ def _build_from_toolbox_json(
         source_path, extraction, digest=digest, language=language
     )
     manifest = manifest_from_toolbox(data)
+    for element in manifest.elements:
+        record_extractor_latex(element)
     secondary = _extract_secondary_info(extraction)
     observations, obligations = _derive_processing_needs(
         manifest.elements, heading_gaps=arranged.heading_gaps, toolbox=toolbox

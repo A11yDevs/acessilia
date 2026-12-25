@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 from assembly_support import assembled_pages
 from core_config_support import core_config, toolbox_config
-from pddl_support import build_element, build_manifest, build_orchestrator
+from pddl_support import READ, build_element, build_manifest, build_orchestrator
 
 from acessilia_core.export import pandoc_exporter
 from acessilia_core.export.messages import MSG_CANONICAL_SCHEMA_FAILED
@@ -157,8 +157,8 @@ def test_a_new_variable_invalidates_only_the_dependent_formula_not_satisfied_obl
     )
     manifest = build_manifest(
         [
-            build_element("dependent", "formula", text="h(12+h)", reading_order=1),
-            build_element("independent", "formula", text="x = 1", reading_order=2),
+            build_element("dependent", "formula", text="h(12+h)", reading_order=1, metadata=dict(READ)),
+            build_element("independent", "formula", text="x = 1", reading_order=2, metadata=dict(READ)),
             build_element("p1", "paragraph", text="seja $h \\neq 0$", reading_order=3),
         ],
         [done],

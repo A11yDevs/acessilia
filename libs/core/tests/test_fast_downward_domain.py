@@ -393,9 +393,13 @@ def test_fast_downward_pilot_only_delivers_when_every_result_is_current(tmp_path
 
 
 def test_fast_downward_pilot_reuses_the_current_result_and_redoes_the_stale_one(tmp_path):
+    from pddl_support import READ
+
     formula = _pilot_converted(_pilot_formula(), "verbalization", "a vezes b mais c")
     formula.metadata["mathml"] = "<math/>"  # unknown origin: kept
-    variable = _pilot_formula("f2", text="a = 3", reading_order=2, mathml="<math/>", verbalization="a igual a 3")
+    variable = _pilot_formula(
+        "f2", text="a = 3", reading_order=2, mathml="<math/>", verbalization="a igual a 3", **READ
+    )
     # The new variable a changes the LaTeX the speech was made from.
     actions = _pilot_plan([formula, variable], tmp_path)
     assert actions is not None
