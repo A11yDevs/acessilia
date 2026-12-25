@@ -700,7 +700,6 @@ async def test_optional_process_config_uses_the_snapshot_for_processing_and_cach
         ("acessilia_core.pipeline.fusion:_structure_client", "toolbox"),
         ("acessilia_core.pipeline.canonical_builder:latex_to_mathml", "toolbox"),
         ("acessilia_core.pipeline.canonical_builder:verbalize_latex", "toolbox"),
-        ("acessilia_core.pipeline.canonical_builder:verbalize_inline_latex", "toolbox"),
         ("acessilia_core.pipeline.canonical_builder:ToolboxMathEnricher.__init__", "toolbox"),
         ("acessilia_core.pipeline.enrichment.inline_math:_mark_inline_math", "toolbox"),
         ("acessilia_core.pipeline.enrichment.inline_math:_mark_table_inline_math", "toolbox"),

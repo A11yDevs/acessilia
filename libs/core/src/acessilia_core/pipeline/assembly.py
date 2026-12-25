@@ -14,6 +14,7 @@ the conversions do not change.
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -346,20 +347,23 @@ def _check_same_reading(
 
 
 def _check_every_element(result: dict[str, Any], projection: Projection) -> None:
-    """Every element sent is in a block, in a merged list or left out with a reason."""
+    """Every element sent is once in a block, in a merged list or left out with a reason."""
     sent = {element["id"] for element in projection.structure["elements"]}
-    answered = {
+    places = Counter(
         metadata["manifest_element_id"]
         for page in result["pages"]
         for metadata in block_metadata(page["blocks"])
         if "kept_from_undescribed_picture" not in metadata
-    }
-    answered.update(item["element_id"] for item in result["omitted"])
-    answered.update(key for item in result["merged_lists"] for key in item["element_ids"])
-    if answered != sent:
+    )
+    places.update(item["element_id"] for item in result["omitted"])
+    for item in result["merged_lists"]:
+        # The first item's block is the list's, counted among the blocks above.
+        places.update(key for key in item["element_ids"] if key != item["block_id"])
+    if places != Counter(sent):
         raise ToolboxContractViolation(
-            f"{CAPABILITY} accounts for {len(answered & sent)} of the {len(sent)} elements sent "
-            f"and for {len(answered - sent)} that were not"
+            f"{CAPABILITY} accounts for {len(places.keys() & sent)} of the {len(sent)} elements "
+            f"sent, for {len(places.keys() - sent)} that were not and for "
+            f"{sum(count > 1 for count in places.values())} more than once"
         )
 
 

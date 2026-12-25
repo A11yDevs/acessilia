@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +37,9 @@ from acessilia_core.pipeline.delivery import (
     deliver_run,
 )
 from acessilia_core.pipeline.formula_conversions import record_conversion
+from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
+from acessilia_sdk.toolbox.clients import ToolboxMathClient
 from acessilia_sdk.toolbox.clients.canonical_export import document_digest
 from acessilia_sdk.toolbox.errors import (
     ToolboxContractViolation,
@@ -97,11 +100,10 @@ def conversions(monkeypatch):
         lambda latex, _toolbox: f"<math><mtext>{len(latex)}</mtext></math>",
     )
     monkeypatch.setattr(
-        canonical_builder, "verbalize_latex", lambda latex, _toolbox: f"formula of {len(latex)} characters"
+        canonical_builder, "verbalize_latex", lambda latex, _toolbox: f"inline of {len(latex)} characters"
     )
     monkeypatch.setattr(
-        canonical_builder, "verbalize_inline_latex",
-        lambda latex, _toolbox: f"inline of {len(latex)} characters",
+        canonical_builder, "label_spoken_formula", lambda spoken: spoken.replace("inline", "formula")
     )
 
 
@@ -287,7 +289,7 @@ def test_an_unavailable_conversion_is_a_warning_of_the_document(monkeypatch):
     def unavailable(*_args):
         raise MathCapabilityUnavailable("math.convert", ToolboxProviderUnavailable("down"))
 
-    for name in ("latex_to_mathml", "verbalize_latex", "verbalize_inline_latex"):
+    for name in ("latex_to_mathml", "verbalize_latex"):
         monkeypatch.setattr(canonical_builder, name, unavailable)
     run = ExecutedRun(_formula(), {"technical_warnings": ["from the run"]})
 
@@ -295,6 +297,71 @@ def test_an_unavailable_conversion_is_a_warning_of_the_document(monkeypatch):
 
     assert warnings[0] == "from the run"
     assert any("ToolboxProviderUnavailable" in item for item in warnings[1:])
+
+
+def test_a_formula_on_its_own_and_in_a_sentence_is_spoken_by_one_call(monkeypatch):
+    asked = []
+    monkeypatch.setattr(
+        canonical_builder, "toolbox_verbalize_latex",
+        lambda latex, *, toolbox: asked.append(latex) or " x plus one ",
+    )
+    enricher = canonical_builder.ToolboxMathEnricher(toolbox_config())
+
+    assert enricher.verbalize("x+1") == canonical_builder.label_spoken_formula("x plus one")
+    assert enricher.verbalize_inline("x+1") == "x plus one"
+    assert asked == ["x+1"]
+
+
+@pytest.mark.parametrize("providers", [{}, {"toolbox_math_provider": "another"}])
+def test_a_conversion_is_identified_by_the_provider_that_answers_it(monkeypatch, providers):
+    named = []
+
+    @contextmanager
+    def operation(*_args, provider, **_kwargs):
+        named.append(provider)
+        yield
+
+    monkeypatch.setattr(canonical_builder, "delivery_operation", operation)
+    monkeypatch.setattr(canonical_builder, "latex_to_mathml", lambda *_args: MATHML)
+    toolbox = toolbox_config(providers=providers)
+
+    canonical_builder.ToolboxMathEnricher(toolbox).to_mathml("x")
+
+    client = make_toolbox_client(ToolboxMathClient, toolbox)
+    assert named == [client.transform_provider]
+
+
+def test_cached_blocks_that_name_no_element_are_sent_and_nothing_is_kept_of_them():
+    pages = [{
+        "page_number": 1, "text": "a b",
+        "blocks": [
+            {"id": key, "type": "paragraph", "text": key, "metadata": {"norm_fixed": fixed}}
+            for key, fixed in (("a", True), ("b", False))
+        ],
+    }]
+
+    projection = assembly_wire.project_pages(pages, "a b")
+
+    assert [block["id"] for block in projection.structure["pages"][0]["blocks"]] == ["a", "b"]
+    assert projection.retained == {}
+
+
+def test_an_empty_cell_keeps_its_column_and_what_is_left_out_of_it_is_named():
+    cells = [{"text": None}, {"text": "b", "metadata": {"column_index": 1, "score": 0.5}}]
+    block = {
+        "id": "t", "type": "table", "metadata": {"manifest_element_id": "t"},
+        "table_ast": {"body": [{"cells": cells}]},
+    }
+
+    projection = assembly_wire.project_pages(
+        [{"page_number": 1, "text": "b", "blocks": [block]}], "b"
+    )
+
+    [sent] = projection.structure["pages"][0]["blocks"]
+    assert sent["table_ast"]["body"] == [
+        {"cells": [{"text": ""}, {"text": "b", "metadata": {"column_index": 1}}]}
+    ]
+    assert projection.table_keys == {"cell.metadata.score"}
 
 
 # -- What is refused ----------------------------------------------------------
@@ -306,6 +373,16 @@ def _lose_an_element(result):
 
 def _name_another_element(result):
     result["omitted"].append({"element_id": "stranger", "reason": "empty_list_item"})
+
+
+def _repeat_a_block(result):
+    blocks = result["pages"][0]["blocks"]
+    blocks.append(copy.deepcopy(blocks[0]))
+
+
+def _omit_a_delivered_element(result):
+    key = result["pages"][0]["blocks"][0]["metadata"]["manifest_element_id"]
+    result["omitted"].append({"element_id": key, "reason": "empty_list_item"})
 
 
 def _return_a_retained_key(result):
@@ -338,6 +415,8 @@ def _another_composition(result):
     [
         (_lose_an_element, "accounts for 1 of the 2"),
         (_name_another_element, "1 that were not"),
+        (_repeat_a_block, "1 more than once"),
+        (_omit_a_delivered_element, "1 more than once"),
         (_return_a_retained_key, "fusion_provider"),
         (_return_a_retained_key_in_a_section, "region_crop"),
         (_another_composition, "canonical-prepare/2.0.0"),

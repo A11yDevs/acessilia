@@ -28,6 +28,7 @@ from acessilia_core.toolbox.toolbox_math_tools import (
     toolbox_convert_latex,
     toolbox_verbalize_latex,
 )
+from acessilia_sdk.toolbox.capabilities import provider_default
 from acessilia_sdk.toolbox.config import MATH_TRANSFORM_PROVIDER_KEY
 from docstruct.canonical import (
     MathEnricher,
@@ -43,12 +44,7 @@ def latex_to_mathml(latex: str, toolbox: ToolboxConfig) -> str:
 
 
 def verbalize_latex(latex: str, toolbox: ToolboxConfig) -> str:
-    """Labelled pt-BR speech of a formula via ``math.verbalize`` ('' if rejected)."""
-    return label_spoken_formula(toolbox_verbalize_latex(latex, toolbox=toolbox))
-
-
-def verbalize_inline_latex(latex: str, toolbox: ToolboxConfig) -> str:
-    """pt-BR speech of a formula inside a sentence, without the formula label."""
+    """pt-BR speech of a formula via ``math.verbalize`` ('' if rejected), without the label."""
     return toolbox_verbalize_latex(latex, toolbox=toolbox).strip()
 
 
@@ -82,8 +78,9 @@ class ToolboxMathEnricher(MathEnricher):
         self.toolbox = toolbox
         self.unavailable: dict[str, str] = {}
         self.rejected: dict[str, int] = {}
-        #: One call per formula, however often the document repeats it.
-        self._answers: dict[tuple[Any, str], str] = {}
+        #: One call per formula, however often the document repeats it, on its
+        #: own or inside a sentence.
+        self._answers: dict[tuple[str, str], str] = {}
 
     def normalize(self, latex: str) -> str:
         return normalize_latex(latex)
@@ -94,20 +91,20 @@ class ToolboxMathEnricher(MathEnricher):
         return self._call("math.convert", latex_to_mathml, latex)
 
     def verbalize(self, latex: str) -> str:
-        return self._call("math.verbalize", verbalize_latex, latex)
+        return label_spoken_formula(self.verbalize_inline(latex))
 
     def verbalize_inline(self, latex: str) -> str:
-        return self._call("math.verbalize", verbalize_inline_latex, latex)
+        return self._call("math.verbalize", verbalize_latex, latex)
 
     def _call(self, capability: str, function: Any, latex: str) -> str:
         if not latex or capability in self.unavailable:
             return ""
         try:
-            result = self._answers.get((function, latex))
+            result = self._answers.get((capability, latex))
             if result is None:
                 with self._operation(capability, latex):
                     result = function(latex, self.toolbox)
-                self._answers[function, latex] = result
+                self._answers[capability, latex] = result
         except MathCapabilityUnavailable as exc:
             logger.warning(
                 "{} unavailable; formulas keep their LaTeX ({})", exc.capability, exc
@@ -123,7 +120,8 @@ class ToolboxMathEnricher(MathEnricher):
             capability,
             latex.encode("utf-8"),
             toolbox=self.toolbox,
-            provider=self.toolbox.providers.get(MATH_TRANSFORM_PROVIDER_KEY),
+            provider=self.toolbox.providers.get(MATH_TRANSFORM_PROVIDER_KEY)
+            or provider_default(MATH_TRANSFORM_PROVIDER_KEY),
             authority=toolbox_endpoints(self.toolbox)[0].authority_id,
         )
 

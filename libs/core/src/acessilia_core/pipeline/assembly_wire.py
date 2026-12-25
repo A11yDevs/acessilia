@@ -155,7 +155,7 @@ def project_pages(pages: list[dict[str, Any]], text: str) -> Projection:
         blocks = []
         for block in page["blocks"]:
             metadata = block["metadata"]
-            element_id = str(metadata.get("manifest_element_id"))
+            element_id = metadata.get("manifest_element_id")
             sent = _project_metadata(metadata, element_id, projection)
             sent.update({
                 key: metadata[key]
@@ -175,9 +175,13 @@ def project_pages(pages: list[dict[str, Any]], text: str) -> Projection:
 
 
 def _project_metadata(
-    metadata: Mapping[str, Any], element_id: str, projection: Projection
+    metadata: Mapping[str, Any], element_id: str | None, projection: Projection
 ) -> dict[str, Any]:
-    """The keys the composition reads; the known others go to ``projection.retained``."""
+    """The keys the composition reads; the known others go to ``projection.retained``.
+
+    A block that names no element, only in a cached page, has no id to be put
+    back by, so nothing is kept of it.
+    """
     sent: dict[str, Any] = {}
     kept: dict[str, Any] = {}
     for key, value in metadata.items():
@@ -187,6 +191,8 @@ def _project_metadata(
             kept[key] = without_link_mark(value)
         elif key not in UNDELIVERED_KEYS | ELEMENT_KEYS | WRITTEN_KEYS:
             projection.unknown_keys.add(key)
+    if not element_id:
+        return sent
     before = projection.retained.setdefault(element_id, kept)
     if before != kept:
         # One element's blocks in a cached page: put back by id, they must agree.
@@ -230,11 +236,11 @@ def _is_code(value: Any) -> bool:
     return bool(isinstance(value, str) and _CODE.fullmatch(value))
 
 
-def _source_ref(value: Any, element_id: str, projection: Projection) -> str | None:
+def _source_ref(value: Any, element_id: str | None, projection: Projection) -> str | None:
     """A reference into the extraction; anything else may be a path and is not sent."""
     if value is None or (isinstance(value, str) and _SOURCE_REF.fullmatch(value)):
         return value
-    projection.outside_references.add(element_id)
+    projection.outside_references.add(element_id or "(no id)")
     return None
 
 
@@ -279,7 +285,9 @@ def _project_row(row: Any, dropped: set[str]) -> list[dict[str, Any]]:
 
 
 def _project_cell(cell: Mapping[str, Any], dropped: set[str]) -> dict[str, Any]:
-    projected: dict[str, Any] = {"text": str(cell["text"])}
+    # An empty cell stays: without it the others would move one column.
+    text = cell["text"]
+    projected: dict[str, Any] = {"text": "" if text is None else str(text)}
     if isinstance(cell.get("header"), bool):
         projected["header"] = cell["header"]
     if isinstance(cell.get("scope"), str) and cell["scope"] in _SCOPES:
@@ -288,9 +296,12 @@ def _project_cell(cell: Mapping[str, Any], dropped: set[str]) -> dict[str, Any]:
         if type(span := cell.get(name)) is int and 1 <= span <= limit:
             projected[name] = span
     metadata = cell.get("metadata")
-    column = metadata.get("column_index") if isinstance(metadata, Mapping) else None
+    if not isinstance(metadata, Mapping):
+        metadata = {}
+    column = metadata.get("column_index")
     if type(column) is int and 0 <= column <= 999:
         projected["metadata"] = {"column_index": column}
+        dropped.update(f"cell.metadata.{key}" for key in metadata.keys() - {"column_index"})
     dropped.update(
         f"cell.{key}" for key, value in cell.items() if key not in projected and value is not None
     )
