@@ -160,9 +160,10 @@ def _collect_technical_warnings(
         technical_warnings.append(
             "Executor nao foi executado; somente manifesto e plano foram gerados."
         )
-    elif execution_report.status in {"failed", "replan-required"} or facts.unsatisfied_obligations:
-        # A replan that leaves an exhausted refinement out can still report
-        # `completed`; the open obligation must reach the document anyway. The
+    elif facts.unsatisfied_obligations:
+        # Whatever the run's status: a replan that leaves an exhausted
+        # refinement out can still report `completed`, and a run that failed on
+        # a formula has nothing open once the causal stage delivers it. The
         # ids are in `pddl_unsatisfied_obligations`, so the warning stays short.
         technical_warnings.append(_unsatisfied_summary(manifest))
 

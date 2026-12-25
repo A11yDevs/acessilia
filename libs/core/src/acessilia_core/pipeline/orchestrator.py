@@ -66,8 +66,10 @@ from acessilia_core.pipeline.obligations import (
     _unsatisfied_summary,
     admission_deferred_obligation_ids,
     failure_budget_spent,
+    open_formula_obligations,
     planning_signature,
     replan_roots,
+    stopped_only_by,
 )
 from acessilia_core.pipeline.payload import build_pddl_structured_payload
 from acessilia_core.pipeline.planning_state import PlanningState, refresh_availability
@@ -401,7 +403,7 @@ class PddlAccessibilityOrchestrator:
             admission_deferred_ids=planning.admission_deferred_ids,
             executor=executor,
         )
-        left_open = bool(_unsatisfied_selected_obligations(manifest))
+        left_open = open_formula_obligations(manifest)
         causal_formulas = await causal_runtime.profile_stage(self.planning_profile, manifest, ctx, fast_downward=self.fast_downward, dry_run=self.execute_dry_run, plan_catalog_revision=availability.catalog_revision)
         send_unread_to_review(manifest)
         self._check_unsatisfied(manifest, execution_report, left_open=left_open)
@@ -769,15 +771,16 @@ class PddlAccessibilityOrchestrator:
 
     @staticmethod
     def _check_unsatisfied(
-        manifest: ProcessingManifest, execution_report: ExecutionReport, *, left_open: bool = False
+        manifest: ProcessingManifest, execution_report: ExecutionReport, *, left_open: frozenset[str] = frozenset()
     ) -> None:
         """Fail the job when an obligation that blocks delivery is open.
 
         A run that did not complete fails when nothing is open (the failure is
         elsewhere) or a critical obligation is; with only refinements open, the
-        document is delivered with a technical warning. ``left_open`` says that
-        the run ended with an obligation open: when the causal stage closed it
-        since, that is why the run did not complete, and nothing else failed.
+        document is delivered with a technical warning. ``left_open`` are
+        the formulas' obligations the run ended with: when the causal stage
+        closed them since and no other step failed, they are why the run did
+        not complete, and the job delivers.
         A completed run is
         held to the same policy for what it left open (the work found after
         it with the discovery budget spent). A dry run's open obligations are
@@ -799,7 +802,7 @@ class PddlAccessibilityOrchestrator:
         # A completed run can still leave obligations open: the ones the
         # reconciliation found after its complete-job (M4b) when the
         # discovery budget was spent. They follow the same policy.
-        if not unsatisfied and (completed or left_open):
+        if not unsatisfied and (completed or stopped_only_by(execution_report, left_open)):
             return
         critical = [
             obligation for obligation in unsatisfied

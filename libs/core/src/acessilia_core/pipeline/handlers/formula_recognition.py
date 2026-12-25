@@ -212,10 +212,15 @@ def _handle_formula_recognizer_method(
     if delivery is not None:
         return _deliver_formula_observations(delivery, ports.operations, obligation_id)
     result = _recognize_formula_obligation(manifest, obligation_id, config=config, ports=ports, step=step)
-    if result.validated and not result.replan:
-        # The step is over: a formula it left without a reading gets none in this run.
-        obligation = next(item for item in manifest.obligations if item.id == obligation_id)
-        send_unread_to_review(manifest, frozenset(obligation.target_ids))
+    if result.validated:
+        # A formula the step left without a reading gets none in this run. When
+        # it asks for a replan, only those whose recognition is recorded: the
+        # others are read by the next plan.
+        targets = set(next(item for item in manifest.obligations if item.id == obligation_id).target_ids)
+        send_unread_to_review(manifest, frozenset(
+            element.id for element in manifest.elements
+            if element.id in targets and (not result.replan or "formula_recognition" in element.metadata)
+        ))
     return result
 
 

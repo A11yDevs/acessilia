@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 from copy import deepcopy
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,8 +26,13 @@ from pddl_support import (
 
 from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.agents.output_schemas import VisionOutput
+from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import t
-from acessilia_core.manifest.models import ProcessingManifest, validate_obligation_graph
+from acessilia_core.manifest.models import (
+    ObligationAttempt,
+    ProcessingManifest,
+    validate_obligation_graph,
+)
 from acessilia_core.pipeline import preflight
 from acessilia_core.pipeline.canonical_builder import build_canonical_document
 from acessilia_core.pipeline.enrichment import formulas as formula_stage
@@ -37,6 +43,7 @@ from acessilia_core.pipeline.formula_conversions import (
 from acessilia_core.pipeline.formula_crop import FormulaCrop
 from acessilia_core.pipeline.handlers import (
     formula as formula_handlers,
+    formula_recognition,
     formula_regions as regions_method,
 )
 from acessilia_core.pipeline.handlers.formula import FORMULA_METHOD_HANDLERS
@@ -142,6 +149,11 @@ def test_latex_with_a_known_origin_is_not_unread(text, metadata, media_type):
     assert not is_unread_formula(_formula(text, **metadata), media_type)
 
 
+@pytest.mark.parametrize("media_type", ["image/tiff", "image/webp", "application/octet-stream"])
+def test_the_text_of_a_page_no_recognition_opens_is_unread(media_type):
+    assert is_unread_formula(_formula("x=2"), media_type)
+
+
 # --- delivery ------------------------------------------------------------------------
 
 
@@ -201,6 +213,45 @@ def test_an_old_conversion_of_the_flattened_text_is_not_delivered():
     [open_obligation] = payload["canonical_metadata"]["pddl_unsatisfied_obligations"]
     assert (open_obligation["kind"], open_obligation["status"]) == ("verbalize-formula", "failed")
     validate_obligation_graph(manifest)
+
+
+def test_an_earlier_attempt_does_not_keep_the_conversion_of_an_unread_formula():
+    manifest = _manifest(_formula())
+    now = datetime.now(UTC)
+    manifest.obligations[0].attempts.append(
+        ObligationAttempt(method="mathml", status="failed", started_at=now, completed_at=now)
+    )
+    assert send_unread_to_review(manifest) == ["o-1"]
+    assert manifest.obligations[0].admissible_methods == ["human-review"]
+    assert send_unread_to_review(manifest) == []
+
+
+def test_a_reopened_conversion_is_not_deferred():
+    manifest = _manifest(_formula(), status="satisfied")
+    manifest.obligations[0].deferred_reason = "outside-plan"
+    send_unread_to_review(manifest)
+    assert (manifest.obligations[0].status, manifest.obligations[0].deferred_reason) == ("failed", None)
+
+
+@pytest.mark.parametrize(("replan", "expected"), [(True, ["o-1"]), (False, ["o-1", "o-2"])])
+def test_a_step_that_asks_for_a_replan_gives_up_only_on_what_it_recorded(monkeypatch, replan, expected):
+    refused = _formula(formula_recognition={"method": "text-layer", "rejected": {}})
+    waiting = build_element("f-2", "formula", text=FLAT, reading_order=2)
+    conversions = [
+        build_obligation("verbalize-formula", [target], ["mathml"]).model_copy(update={"id": name})
+        for name, target in (("o-1", "f-1"), ("o-2", "f-2"))
+    ]
+    step = build_obligation("recognize-formula", ["f-1", "f-2"], ["formula-recognizer"]).model_copy(update={"id": "o-3"})
+    manifest = build_manifest([refused, waiting], [*conversions, step])
+    manifest.source.media_type = PDF
+    monkeypatch.setattr(
+        formula_recognition, "_recognize_formula_obligation",
+        lambda *_a, **_k: MethodResult(success=True, validated=True, replan=replan),
+    )
+
+    formula_recognition._handle_formula_recognizer_method(manifest, "o-3", config=core_config(), ports=RunPorts.none())
+
+    assert [item.id for item in conversions if item.admissible_methods == ["human-review"]] == expected
 
 
 def test_an_unread_formula_is_no_variable_evidence():

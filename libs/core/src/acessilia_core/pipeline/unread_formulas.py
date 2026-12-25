@@ -24,7 +24,6 @@ from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.formula_evidence import has_read_latex
 from acessilia_sdk.i18n.context import reset_request_locale, set_request_locale
-from acessilia_sdk.toolbox.clients.pdf import RENDER_MEDIA_TYPES
 
 #: Canonical English msgid of an unread formula's paragraph, in the document's
 #: language; {text} is what the extractor read. The notice comes first so that a
@@ -49,17 +48,26 @@ _HUMAN_REVIEW = "human-review"
 _FORMULA_METADATA = frozenset({"mathml", "verbalization", "latex_normalized", "equation_number"})
 
 
+def _read_from_pages(media_type: str) -> bool:
+    """Whether the text came from a page's characters or from OCR, or may have.
+
+    Wider than what ``pdf.render`` opens: a TIFF is read by OCR too, and no
+    recognition reads its formulas. A source of unknown type is not trusted.
+    """
+    return media_type.startswith("image/") or media_type in {"application/pdf", "application/octet-stream"}
+
+
 def formula_latex_is_known(element: ManifestElement, media_type: str) -> bool:
     """Whether ``element``'s text is LaTeX by its origin, not by its look.
 
     It is when an accepted reading, by ``math.recognize`` or the vision model,
     wrote it, when the text carries LaTeX markup
-    (``formula_evidence.has_read_latex``), or when the source is not a page
-    image or a PDF: the extractor writes LaTeX from a DOCX or an HTML
-    equation, whose ``x=2`` has no markup to show for it.
+    (``formula_evidence.has_read_latex``), or when the source is a DOCX or an
+    HTML page: the extractor writes LaTeX from their equations, whose ``x=2``
+    has no markup to show for it.
     """
     return (
-        media_type not in RENDER_MEDIA_TYPES
+        not _read_from_pages(media_type)
         or has_read_latex(element)
         # A picture the vision model read as a formula: its text is the model's.
         or bool(element.metadata.get("vision_description_complete"))
@@ -114,8 +122,9 @@ def send_unread_to_review(
 ) -> list[str]:
     """Leave the conversion of each unread formula to a person; the ids changed.
 
-    A conversion not tried yet keeps only ``human-review``, as for a region
-    the classification cannot tell (``formulas._escalate_unresolved_formula``).
+    A conversion still to be done keeps only ``human-review``, whatever was
+    tried before, as for a region the classification cannot tell
+    (``formulas._escalate_unresolved_formula``).
     One already satisfied, by a checkpoint from before this rule or by the
     causal profile, is open again: what satisfied it is not delivered.
     ``targets`` limits it to those formulas.
@@ -135,7 +144,8 @@ def send_unread_to_review(
                 obligation.method_costs.setdefault(_HUMAN_REVIEW, DEFAULT_METHOD_COSTS[_HUMAN_REVIEW])
             obligation.status = "failed"
             obligation.selected = True
-        elif obligation.attempts or obligation.admissible_methods == [_HUMAN_REVIEW]:
+            obligation.deferred_reason = None
+        elif obligation.status == "failed" or obligation.admissible_methods == [_HUMAN_REVIEW]:
             continue
         else:
             obligation.admissible_methods = [_HUMAN_REVIEW]

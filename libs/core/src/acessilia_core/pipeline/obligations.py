@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from acessilia_core.execution.messages import EXE_COMPLETED_OBLIGATIONS_UNSATISFIED
 from acessilia_core.execution.models import (
     BUDGET_DEFERRED_FAILURE_KINDS,
+    ExecutionReport,
     ExecutionStepResult,
 )
 from acessilia_core.i18n import t
@@ -174,6 +175,26 @@ def _unsatisfied_selected_obligations(manifest: ProcessingManifest) -> list:
         obligation for obligation in manifest.obligations
         if _is_open_obligation(obligation)
     ]
+
+
+def open_formula_obligations(manifest: ProcessingManifest) -> frozenset[str]:
+    """The ids of the open ``verbalize-formula``: what the causal stage may still close."""
+    return frozenset(
+        item.id for item in _unsatisfied_selected_obligations(manifest) if item.kind == "verbalize-formula"
+    )
+
+
+def stopped_only_by(report: ExecutionReport, obligation_ids: frozenset[str]) -> bool:
+    """Whether these obligations alone kept the run from completing.
+
+    Every failed step is one of theirs, or the ``complete-job`` that waits for
+    them. Without any of them, whatever failed is elsewhere.
+    """
+    return bool(obligation_ids) and all(
+        step.obligation_id in obligation_ids or step.action == "complete-job"
+        for step in report.steps
+        if step.status == "failed"
+    )
 
 
 def planning_signature(manifest: ProcessingManifest) -> str:

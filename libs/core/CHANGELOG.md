@@ -12,7 +12,8 @@ meaning.
 - A formula is converted only when its LaTeX has a known origin: an accepted
   reading (`math.recognize` or the vision model), LaTeX from the
   extractor (by its markup, or because the extractor recognized the formula, as
-  MinerU does), or a source without a text layer (DOCX, HTML).
+  MinerU does), or a source without a text layer (DOCX, HTML). The causal profile
+  accepts only a recorded reading or the markup, so it reads MinerU's `x = 2` again.
 - Any other formula is delivered as a paragraph with the original text, after a
   notice in the document's language that it was not recognized and may have lost
   fractions, exponents and subscripts. This covers a refused reading, a failed
