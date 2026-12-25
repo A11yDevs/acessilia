@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from assembly_support import assembled_pages
+from canonical_export_support import ast_of
 from structure_arrange_support import build_processing_manifest
 
 from acessilia_core.export.exporters.docx_exporter import export_docx
@@ -67,17 +68,9 @@ def test_toolbox_contract_retains_order_tables_and_math_through_exports(tmp_path
     assert (
         text.index("Before table") < text.index("Recife") < text.index("After picture")
     )
-    # DOCX renders on the Toolbox: check the table reaches the AST it receives.
-    sent = []
-
-    def fake_toolbox(ast, output_path, *, lang, toolbox):
-        sent.append(ast)
-        output_path.write_bytes(b"PK\x03\x04")
-        return {}
-
-    monkeypatch.setattr("acessilia_core.export.pandoc_exporter.toolbox_export_docx", fake_toolbox)
-    export_docx(canonical, tmp_path / "sample.docx", export=export_config(), toolbox=toolbox_config())
-    [ast] = sent
+    # DOCX renders on the Toolbox: check the table reaches the AST it renders.
+    docx = export_docx(canonical, tmp_path / "sample.docx", export=export_config(), toolbox=toolbox_config())
+    ast = ast_of(docx.read_bytes())
     [table] = [block for block in ast["blocks"] if block["t"] == "Table"]
     rendered = json.dumps(table, ensure_ascii=False)
     assert rendered.index("Ana") < rendered.index("Recife")

@@ -618,14 +618,15 @@ Definidas em `backend/config/settings.py` e documentadas em `.env.example`:
 | `SLIDE_FOLD_FIGURE_LABELS` | `true` | Num slide de apresentação lido como texto, incorpora à imagem o texto curto sobre ela ou logo em volta (fundindo as imagens que uma linha de legenda atravessa), cuja descrição o transcreve no lugar |
 | `TABLE_VISUAL_REVIEW` | `true` | Relê a partir da imagem uma tabela que voltou com a forma errada (linhas colapsadas em uma célula por coluna, ou todas as células duplicadas) e usa a nova leitura quando ela é a mesma tabela mais bem lida |
 | `OBJECT_MARKERS_ENABLED` | `false` | Envolve cada imagem descrita, tabela e fórmula dos formatos entregues (HTML, TXT e seu áudio, DOCX, PDF/UA) em parágrafos `[rótulo]` … `[/rótulo]`, com rótulos no locale do servidor; um job pode sobrescrever pelo campo `object_markers` do `POST /api/v1/jobs` |
-| `TOOLBOX_PDF_UA_PROVIDER` | `pandoc-pdf-ua` | Provider da capacidade `document.export.pdf_ua` |
+| `TOOLBOX_PDF_UA_PROVIDER` | `pandoc-pdf-ua` | Provider da capacidade `document.export.pdf_ua@2` |
 | `TOOLBOX_PDF_UA_ENABLED` | `true` | Renderiza o PDF/UA na Toolbox (Pandoc + TeX Live fixados) ou pula a etapa. Não há fallback local: com `false`, o worker pula o formato sem erro; uma falha na Toolbox é reportada como erro de exportação opcional |
-| `TOOLBOX_PDF_UA_TIMEOUT_SECONDS` | `300` | Tempo máximo de espera pela renderização na Toolbox antes de reportar erro de exportação opcional |
+| `TOOLBOX_PDF_UA_TIMEOUT_SECONDS` | `660` | Tempo máximo de espera pela Toolbox antes de reportar erro de exportação opcional. Uma requisição cobre todas as renderizações do PDF, que dividem 600 s na Toolbox: mantenha acima de 600, assim como o tempo de leitura de qualquer proxy no caminho |
+| `TOOLBOX_PDF_UA_MATH_BISECT_BUDGET` | `8` | Renderizações que a Toolbox pode gastar, depois da primeira, para mostrar como texto só as fórmulas que o LaTeX recusa (no máximo 8; um valor maior conta como 8). `1` passa direto para todas as fórmulas em texto, e `0` falha a exportação quando uma fórmula é recusada |
 | `TOOLBOX_PDF_VALIDATE_PROVIDER` | `verapdf` | Provider da capacidade `pdf.validate.pdf_ua` |
 | `TOOLBOX_PDF_VALIDATE_ENABLED` | `true` | Audita o PDF/UA com o veraPDF (PDF/UA-1) na Toolbox. O e-mail de resultado resume as regras não atendidas e o relatório completo vai no pacote ZIP; com `false`, não há auditoria; uma falha na Toolbox não impede a entrega e o e-mail diz que a auditoria ficou indisponível |
 | `TOOLBOX_PDF_VALIDATE_TIMEOUT_SECONDS` | `330` | Tempo máximo de espera pela validação, acima do `timeout_hint_seconds` da capacidade (300) |
 | `PDF_UA_AUDIT_MAX_RULES` | `10` | Regras não atendidas listadas no e-mail; as demais ficam só no relatório do pacote |
-| `TOOLBOX_DOCX_PROVIDER` | `pandoc-docx` | Provider da capacidade `document.export.docx` |
+| `TOOLBOX_DOCX_PROVIDER` | `pandoc-docx` | Provider da capacidade `document.export.docx@2` |
 | `TOOLBOX_DOCX_ENABLED` | `true` | Renderiza o DOCX na Toolbox (Pandoc fixado) ou pula a etapa. Não há fallback local: com `false`, o worker pula o formato sem erro; uma falha da Toolbox é reportada como erro de exportação opcional |
 | `TOOLBOX_DOCX_TIMEOUT_SECONDS` | `300` | Tempo máximo de espera pela renderização na Toolbox antes de reportar erro de exportação opcional |
 | `TOOLBOX_CANONICAL_PREPARE_PROVIDER` | `docstruct-canonical` | Provider de `document.canonical.prepare@1`, que monta as páginas e o documento canônico. Todo job a chama e não há fallback local: uma falha falha o job, e o `/ready` exige esse provider |
@@ -717,7 +718,7 @@ service.py: _build_orchestrator()
 - `libs/core/src/acessilia_core/toolbox/toolbox_client.py` — `make_toolbox_client` (clientes do SDK configurados a partir da `ToolboxConfig` da execução); erros, clientes e transporte são importados diretamente de `acessilia_sdk.toolbox`
 - `clients/structure.py`, `clients/artifact.py`, `clients/dataset.py` — extração de estrutura, armazenamento de artefatos e as rotas de datasets
 - `libs/core/src/acessilia_core/toolbox/toolbox_math_tools.py` — a política do core sobre o cliente de matemática: uma entrada rejeitada dá resultado vazio, uma capacidade indisponível levanta `MathCapabilityUnavailable` (ADR-0007); ler os dois formatos de documento do `math.recognize@1` é o `clients.math.recognized_formulas` do SDK
-- `libs/core/src/acessilia_core/toolbox/media_inspect.py`, `libs/core/src/acessilia_core/toolbox/pdf_ua_audit.py`, `libs/core/src/acessilia_core/export/pandoc_exporter.py` (`_toolbox_export`) — quando chamar `media.inspect`, `pdf.validate.pdf_ua` e as exportações (flags de habilitação, cache remoto), logs e o resumo do e-mail; cada chamada é um método de cliente do SDK
+- `libs/core/src/acessilia_core/toolbox/media_inspect.py`, `libs/core/src/acessilia_core/toolbox/pdf_ua_audit.py`, `libs/core/src/acessilia_core/export/canonical_export.py` (`export_canonical`) — quando chamar `media.inspect`, `pdf.validate.pdf_ua` e as exportações (flags de habilitação, cache remoto), logs e o resumo do e-mail; cada chamada é um método de cliente do SDK
 - `clients/page_ocr.py` — `document.ocr.page` (VLM de página inteira)
 - `clients/adjudicate.py` — `document.adjudicate.page` / `.region`
 - `clients/orientation.py` — `image.page.orient`

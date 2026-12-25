@@ -1,4 +1,4 @@
-"""The worker's delivery with TXT and HTML on the Toolbox (AEP-0002, task 12A-2).
+"""The worker's delivery, all of it on the Toolbox (AEP-0002, tasks 12A-2 and 12A-3).
 
 Every export the delivery makes is a Toolbox call. A resumed job admits no new
 execution while its document is processed, and then delivers like any other.
@@ -25,7 +25,6 @@ from acessilia_core.i18n.log_messages import LOG_HTML_TOO_MANY_IMAGES
 from acessilia_sdk.toolbox.capabilities import TOOLBOX_CAPABILITIES
 from acessilia_sdk.toolbox.clients import ToolboxCanonicalExportClient
 from acessilia_sdk.toolbox.clients.audio import AUDIO_MEDIA_TYPE
-from acessilia_sdk.toolbox.clients.docx import DOCX_MEDIA_TYPE
 from acessilia_sdk.toolbox.operation import AUTHORITY_ID_HEADER, OPERATION_ID_HEADER
 from acessilia_sdk.toolbox.recovery import (
     ToolboxRecoveryRequired,
@@ -59,12 +58,9 @@ DOCUMENT = {
         }
     ],
 }
-#: What the other deliveries answer: provider, media type and content.
-FILES = {
-    "document.export.docx": ("pandoc-docx", DOCX_MEDIA_TYPE, b"PK\x03\x04 docx"),
-    "document.export.pdf_ua": ("pdf-ua-render", "application/pdf", b"%PDF-1.7 pdf"),
-    "audio.synthesize": ("edge-tts", AUDIO_MEDIA_TYPE, b"ID3 audio"),
-}
+AUDIO = b"ID3 audio"
+#: What the job calls besides TXT and HTML to have its files.
+FILES = ["document.export.docx", "document.export.pdf_ua", "audio.synthesize"]
 ALL_FILES = {
     "doc.txt",
     "doc.html",
@@ -104,7 +100,7 @@ class DeliveryToolbox(HttpToolbox):
         router.post(url__regex=re.escape(base_url) + r"/v1/capabilities/[^/]+:execute").mock(
             side_effect=self._other
         )
-        self._stored |= {self._id(content): content for _, _, content in FILES.values()}
+        self._stored[self._id(AUDIO)] = AUDIO
 
     @staticmethod
     def _id(content: bytes) -> str:
@@ -140,13 +136,14 @@ class DeliveryToolbox(HttpToolbox):
         )
 
     def _execute(self, request):
-        self.called.append("document.export.canonical")
-        format_name = uploaded_request(request)["format"]
-        refusal = self.refusals.get(format_name)
+        capability = request.url.path.rsplit("/", 1)[-1].removesuffix(":execute")
+        self.called.append(capability)
+        name = uploaded_request(request)["format"] if capability == CANONICAL else capability
+        refusal = self.refusals.get(name)
         if refusal is not None:
             return refusal
         execute = super()._execute
-        return self._identified(request, format_name, lambda: execute(request))
+        return self._identified(request, name, lambda: execute(request))
 
     def _other(self, request):
         capability = request.url.path.rsplit("/", 1)[-1].removesuffix(":execute")
@@ -158,11 +155,11 @@ class DeliveryToolbox(HttpToolbox):
             provider = "verapdf"
             document = {"compliant": True, "profile": "ua1", "summary": {}, "failures": []}
         else:
-            provider, media_type, content = FILES[capability]
+            provider = "edge-tts"
             document = {
-                "artifact_id": self._id(content),
-                "media_type": media_type,
-                "size_bytes": len(content),
+                "artifact_id": self._id(AUDIO),
+                "media_type": AUDIO_MEDIA_TYPE,
+                "size_bytes": len(AUDIO),
             }
         version = TOOLBOX_CAPABILITIES[capability].contract_version
         return httpx.Response(
@@ -281,10 +278,9 @@ async def test_the_receipts_are_in_the_export_records(sink: Sink, toolbox, monke
     records = {
         record["format"]: record for record in sink.records() if record.get("stage") == "export"
     }
-    assert [records["txt"]["receipt"], records["html"]["receipt"]] == [
+    assert [records[name]["receipt"] for name in ("txt", "html", "docx", "pdf_ua")] == [
         answer["document"]["receipt"]["artifact_id"] for answer in toolbox.answers
     ]
-    assert "receipt" not in records["docx"]
 
 
 @pytest.mark.asyncio
@@ -746,7 +742,9 @@ async def test_a_resumed_job_only_repeats_at_the_recorded_authority(
     other = DeliveryToolbox(respx_mock, "http://other.test")
     if change == "down":
         monkeypatch.setattr(settings, "toolbox_base_urls", f"{BASE_URL},http://other.test")
-        respx_mock.post(f"{BASE_URL}/v1/capabilities/{CANONICAL}:execute").mock(
+        respx_mock.post(
+            url__regex=re.escape(BASE_URL) + r"/v1/capabilities/document\.export\.[^/]+:execute"
+        ).mock(
             side_effect=httpx.ConnectError("refused")
         )
     elif change == "another-address":
@@ -788,7 +786,7 @@ async def test_an_unreadable_journal_suspends_the_resumed_job(toolbox, monkeypat
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", ["txt", "html"])
+@pytest.mark.parametrize("name", ["txt", "html", *FILES[:2]])
 async def test_a_cancel_reaches_the_export_in_progress(toolbox, monkeypatch, tmp_path, name):
     """The cancel names the running operation; no file is published and no other call made."""
     from backend.services.remote_cancellation import cancel_task_operations
@@ -806,8 +804,8 @@ async def test_a_cancel_reaches_the_export_in_progress(toolbox, monkeypatch, tmp
     assert answers == ["requested"]
     assert outcome == "cancelled"
     assert toolbox.cancelled == toolbox.ids(name)
-    assert f"doc.{name}" not in files and "doc_acessivel.zip" not in files
-    assert [called for called, _ in toolbox.calls] == ["txt", "html"][: ["txt", "html"].index(name) + 1]
+    assert files == set()
+    assert [called for called, _ in toolbox.calls] == CALLS[: CALLS.index(name) + 1]
 
 
 @pytest.mark.asyncio

@@ -462,10 +462,10 @@ class Settings:
             in {"1", "true", "yes", "on", "sim"}
         ),
     )
-    # Matches the capability's timeout_hint_seconds (180) with margin, so a
-    # hung renderer is reported as an optional export error within minutes.
+    # One request covers every render of the PDF, which share 600 s on the
+    # Toolbox; giving up earlier would lose a file it is about to deliver.
     toolbox_pdf_ua_timeout_seconds: int = field(
-        default_factory=lambda: int(os.getenv("TOOLBOX_PDF_UA_TIMEOUT_SECONDS", "300"))
+        default_factory=lambda: int(os.getenv("TOOLBOX_PDF_UA_TIMEOUT_SECONDS", "660"))
     )
     # Matches the audio capability's timeout_hint_seconds (300): a hung
     # synthesis is reported as an optional export error instead of waiting
@@ -473,11 +473,10 @@ class Settings:
     toolbox_audio_timeout_seconds: int = field(
         default_factory=lambda: int(os.getenv("TOOLBOX_AUDIO_TIMEOUT_SECONDS", "300"))
     )
-    # Max remote retry renders spent isolating failing PDF/UA formulas on
-    # ToolboxInvalidInput (#258). Worst-case wall time is
-    # (1 + budget) * TOOLBOX_PDF_UA_TIMEOUT_SECONDS; 8 isolates a single bad
-    # formula in 16-32 formulas while keeping retries bounded. Set to 1 for a
-    # single all-degraded retry or 0 to disable retries.
+    # Renders the Toolbox may spend, after the first one, to show as text only
+    # the formulas LaTeX refuses (#258). 8 is the most it accepts, and a larger
+    # value counts as 8; it isolates one bad formula among 16-32. Set to 1 to
+    # go straight to every formula as text, or 0 to fail on a refused formula.
     toolbox_pdf_ua_math_bisect_budget: int = field(
         default_factory=lambda: max(
             0, int(os.getenv("TOOLBOX_PDF_UA_MATH_BISECT_BUDGET", "8"))

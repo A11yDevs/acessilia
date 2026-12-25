@@ -119,7 +119,7 @@ operations, with the decision part staying in the core:
 | Media inspection | `libs/core/src/acessilia_core/toolbox/media_inspect.py` | `media.inspect` | what a slide deck or a page limit means for the job |
 | PDF/UA audit | `libs/core/src/acessilia_core/toolbox/pdf_ua_audit.py` | `pdf.validate.pdf_ua` | what a failed audit does to the job |
 | Text spans | `libs/core/src/acessilia_core/toolbox/text_spans.py` | already `ToolboxPdfClient.text_spans_by_page` (#455) | which pages, the per-document cache |
-| Pandoc export | `libs/core/src/acessilia_core/export/pandoc_exporter.py` | `document.export.pdf_ua`, `document.export.docx` | which profile, which formats |
+| Pandoc export | `libs/core/src/acessilia_core/export/canonical_export.py` | `document.export.pdf_ua@2`, `document.export.docx@2` | which profile, which formats, how many renders to recover refused math |
 | Assembly of the canonical document | `libs/core/src/acessilia_core/pipeline/assembly.py` | `document.canonical.prepare` | which elements, which formula conversions still hold, the sentences it may add, the accepted runtime versions |
 | Canonical export (TXT, HTML) | `libs/core/src/acessilia_core/export/canonical_export.py` | `document.export.canonical` | which format, the export gate before the call, the accepted runtime versions |
 
@@ -135,7 +135,7 @@ in the core, then the plumbing that comes with it:
 | Media inspection | one client method, `ToolboxMediaInspectClient.inspect` (one `media.inspect` call), which also refuses an answer without a document object | **Decision:** what a slide deck or a page limit means for the job. **Plumbing:** whether the step runs (`media_inspect_enabled`), the remote cache choice, the check that the source file exists, the check of a client the caller passes in, the localized log |
 | PDF/UA audit | one client method, `ToolboxPdfValidateClient.validate` (one `pdf.validate.pdf_ua` call) | **Decision:** what a failed audit does to the job. **Plumbing:** whether the audit runs (`pdf_validate_enabled`), the remote cache choice, the client's lifetime, the localized log, and `summarize_audit`, the localized e-mail lines of the verdict and the failed rules |
 | Text spans | one client method, `ToolboxPdfClient.text_spans_by_page` (#455), which batches the pages into `document.text.spans` calls of at most `TEXT_SPANS_MAX_PAGES` | **Decision:** which pages, the per-document cache |
-| Pandoc export | one client method per format, the export clients' `export`; `degrade_math_to_text` is already docstruct's | **Decision:** which profile, which formats, and the retry of a rejected PDF/UA with its math as literal text, a degradation policy (P6). **Plumbing:** whether a format is enabled, the client's lifetime, writing the file |
+| Pandoc export | one client method per format, the export clients' `export`; the AST and the search for the refused formulas run in the Toolbox (AEP-0002, task 12A-3) | **Decision:** which profile, which formats, and how many renders a rejected PDF/UA may spend to show its math as literal text, a degradation policy (P6). **Plumbing:** whether a format is enabled, the client's lifetime, writing the file |
 
 An SDK operation for any of them would wrap one client method. It would take
 nothing out of the core, and moving what the core keeps would put a decision

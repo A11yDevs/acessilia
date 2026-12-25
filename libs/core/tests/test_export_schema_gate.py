@@ -41,19 +41,10 @@ def _english():
 
 @pytest.mark.parametrize('case', MATRIX['cases'], ids=lambda case: case['id'])
 @pytest.mark.parametrize('format_name', ['txt', 'html', 'docx', 'pdf_ua'])
-def test_strict_gate_compatibility_matrix(case, format_name, tmp_path, monkeypatch):
+def test_strict_gate_compatibility_matrix(case, format_name, tmp_path, canonical_export):
     document = _document(case)
     before = deepcopy(document)
     output = tmp_path / 'new-directory' / ('result.' + format_name)
-    calls = []
-
-    def remote(ast, destination, **kwargs):
-        calls.append(ast)
-        destination.write_bytes(b'remote artifact')
-        return {}
-
-    monkeypatch.setattr(pandoc_exporter, 'toolbox_export_docx', remote)
-    monkeypatch.setattr(pandoc_exporter, 'toolbox_export_pdf_ua', remote)
     options = dict(format_name=format_name, export=export_config(
         toolbox_docx_enabled=True, toolbox_pdf_ua_enabled=True,
     ), toolbox=toolbox_config())
@@ -62,13 +53,8 @@ def test_strict_gate_compatibility_matrix(case, format_name, tmp_path, monkeypat
         assert output.is_file()
         if format_name == 'txt':
             assert output.read_text(encoding='utf-8') == case['baseline_text']
-        assert bool(calls) is (format_name in {'docx', 'pdf_ua'})
+        assert [request['format'] for request in canonical_export.requests] == [format_name]
     else:
-        def unexpected(*args, **kwargs):
-            pytest.fail('Rejected input reached a serializer or AST builder')
-
-        monkeypatch.setattr(pandoc_exporter, 'build_pandoc_ast', unexpected)
-        monkeypatch.setattr(pandoc_exporter, 'export_canonical', unexpected)
         if case['strict_outcome'] == 'schema-rejected':
             path = '/' + '/'.join(str(part) for part in case['schema_path'])
             expected = t(MSG_CANONICAL_SCHEMA_FAILED).format(path=path, rule=case['schema_rule'])
@@ -80,7 +66,7 @@ def test_strict_gate_compatibility_matrix(case, format_name, tmp_path, monkeypat
             assert str(error.value) == expected
         else:
             assert str(error.value).startswith('Audit failed:')
-        assert not calls
+        assert canonical_export.requests == []
         assert not output.parent.exists()
         output.parent.mkdir()
         output.write_bytes(b'existing artifact')

@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
@@ -71,7 +72,90 @@ def document_digest(document: Mapping[str, Any]) -> str:
     return "sha256:" + hashlib.sha256(_canonical_json(document)).hexdigest()
 
 
-class ToolboxCanonicalExportClient(ToolboxCapabilityClient):
+@dataclass(frozen=True)
+class ExpectedExport:
+    """What the answer to one export must name."""
+
+    capability: str
+    version: int
+    contract: str
+    format_name: str
+    media_type: str
+    #: Leading bytes of every valid file, when the format has them.
+    magic: bytes | None = None
+
+
+class CanonicalDocumentClient(ToolboxCapabilityClient):
+    """The exchange every export of a canonical document shares."""
+
+    async def _export_document(
+        self,
+        document: Mapping[str, Any],
+        output_path: Path,
+        *,
+        expected: ExpectedExport,
+        revision: str,
+        options: Mapping[str, Any],
+        recovery: str | Mapping[str, Any],
+        max_request_bytes: int,
+        use_remote_cache: bool | None,
+        check_result: Callable[[dict[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
+        """Send ``document``, check the answer and download its file.
+
+        ``check_result`` sees the result before the download and may refuse it.
+        """
+        source = {
+            "document_id": document.get("id"),
+            "revision": revision,
+            "digest": document_digest(document),
+        }
+        request = {
+            "contract": expected.contract,
+            "representation": REPRESENTATION,
+            "source": source,
+            "document": document,
+            "format": expected.format_name,
+            "authorization": {
+                "profile": expected.format_name,
+                "options": options,
+                "recovery": recovery,
+            },
+        }
+        payload = _canonical_json(request)
+        if len(payload) > max_request_bytes:
+            raise ToolboxUploadTooLarge(
+                f"The {expected.capability} request has {len(payload)} bytes, "
+                f"above the limit of {max_request_bytes}"
+            )
+        http, result = await self._execute_on(
+            expected.capability,
+            version=expected.version,
+            upload=(UPLOAD_FILENAME, payload, "application/json"),
+            no_cache=use_remote_cache is False,
+        )
+        for name, value in {
+            "capability": f"{expected.capability}@{expected.version}",
+            "provider": self.provider,
+        }.items():
+            if result.get(name) != value:
+                raise ToolboxContractViolation(
+                    f"{expected.capability} answered as another {name} than the one called"
+                )
+        artifact = _checked_artifact(result.get("document"), source, expected)
+        if check_result is not None:
+            check_result(result["document"])
+        await download_artifact(
+            http,
+            ArtifactRef.parse(artifact["artifact_id"]),
+            output_path,
+            magic=expected.magic,
+            size_bytes=artifact["size_bytes"],
+        )
+        return result
+
+
+class ToolboxCanonicalExportClient(CanonicalDocumentClient):
     """TXT and HTML export of a canonical document."""
 
     provider_key = "toolbox_canonical_export_provider"
@@ -111,81 +195,49 @@ class ToolboxCanonicalExportClient(ToolboxCapabilityClient):
         options: dict[str, Any] = {"lang": lang}
         if labels is not None:
             options["labels"] = dict(labels)
-        source = {
-            "document_id": document.get("id"),
-            "revision": revision,
-            "digest": document_digest(document),
-        }
-        request = {
-            "contract": CONTRACT,
-            "representation": REPRESENTATION,
-            "source": source,
-            "document": document,
-            "format": format_name,
-            "authorization": {
-                "profile": format_name,
-                "options": options,
-                "recovery": "none",
-            },
-        }
-        payload = _canonical_json(request)
-        if len(payload) > MAX_REQUEST_BYTES:
-            raise ToolboxUploadTooLarge(
-                f"The {CAPABILITY} request has {len(payload)} bytes, "
-                f"above the limit of {MAX_REQUEST_BYTES}"
-            )
-        http, result = await self._execute_on(
-            CAPABILITY,
-            upload=(UPLOAD_FILENAME, payload, "application/json"),
-            no_cache=use_remote_cache is False,
-        )
-        for name, value in {
-            "capability": f"{CAPABILITY}@1",
-            "provider": self.provider,
-        }.items():
-            if result.get(name) != value:
-                raise ToolboxContractViolation(
-                    f"{CAPABILITY} answered as another {name} than the one called"
-                )
-        artifact = _checked_artifact(result.get("document"), source, format_name)
-        await download_artifact(
-            http,
-            ArtifactRef.parse(artifact["artifact_id"]),
+        return await self._export_document(
+            document,
             output_path,
-            size_bytes=artifact["size_bytes"],
+            expected=ExpectedExport(
+                CAPABILITY, 1, CONTRACT, format_name, MEDIA_TYPES[format_name]
+            ),
+            revision=revision,
+            options=options,
+            recovery="none",
+            max_request_bytes=MAX_REQUEST_BYTES,
+            use_remote_cache=use_remote_cache,
         )
-        return result
 
 
 def _checked_artifact(
-    result: Any, source: dict[str, Any], format_name: str
+    result: Any, source: dict[str, Any], expected: ExpectedExport
 ) -> dict[str, Any]:
     """The file's reference, once the result answers exactly this request."""
     if not isinstance(result, dict):
-        raise ToolboxContractViolation(f"{CAPABILITY} response has no 'document' field")
-    expected = {
-        "contract": CONTRACT,
+        raise ToolboxContractViolation(f"{expected.capability} response has no 'document' field")
+    named = {
+        "contract": expected.contract,
         "source": source,
-        "format": format_name,
-        "profile": format_name,
+        "format": expected.format_name,
+        "profile": expected.format_name,
     }
-    for name, value in expected.items():
+    for name, value in named.items():
         if result.get(name) != value:
             raise ToolboxContractViolation(
-                f"{CAPABILITY} answered with another {name} than the one requested"
+                f"{expected.capability} answered with another {name} than the one requested"
             )
-    _checked_reference(result.get("receipt"), "receipt", RECEIPT_MEDIA_TYPE, 1)
+    _checked_reference(expected.capability, result.get("receipt"), "receipt", RECEIPT_MEDIA_TYPE, 1)
     return _checked_reference(
-        result.get("artifact"), "artifact", MEDIA_TYPES[format_name], 0
+        expected.capability, result.get("artifact"), "artifact", expected.media_type, 0
     )
 
 
 def _checked_reference(
-    reference: Any, name: str, media_type: str, minimum: int
+    capability: str, reference: Any, name: str, media_type: str, minimum: int
 ) -> dict[str, Any]:
     """An ``artifact_id``, ``media_type`` and ``size_bytes`` reference of the result."""
     if not isinstance(reference, dict):
-        raise ToolboxContractViolation(f"{CAPABILITY} response has no {name} reference")
+        raise ToolboxContractViolation(f"{capability} response has no {name} reference")
     artifact_id = reference.get("artifact_id")
     if (
         not isinstance(artifact_id, str)
@@ -193,16 +245,16 @@ def _checked_reference(
         or ARTIFACT_ID_RE.fullmatch(artifact_id) is None
     ):
         raise ToolboxContractViolation(
-            f"{CAPABILITY} response has no {name} artifact_id"
+            f"{capability} response has no {name} artifact_id"
         )
     if reference.get("media_type") != media_type:
         raise ToolboxContractViolation(
-            f"{CAPABILITY} returned a {name} of type "
+            f"{capability} returned a {name} of type "
             f"{reference.get('media_type')!r}, expected {media_type}"
         )
     size = reference.get("size_bytes")
     if type(size) is not int or size < minimum:
-        raise ToolboxContractViolation(f"{CAPABILITY} returned a {name} without a size")
+        raise ToolboxContractViolation(f"{capability} returned a {name} without a size")
     return reference
 
 
@@ -212,7 +264,9 @@ __all__ = [
     "MAX_REQUEST_BYTES",
     "MEDIA_TYPES",
     "UPLOAD_FILENAME",
+    "CanonicalDocumentClient",
     "CanonicalFormat",
+    "ExpectedExport",
     "ToolboxCanonicalExportClient",
     "document_digest",
 ]

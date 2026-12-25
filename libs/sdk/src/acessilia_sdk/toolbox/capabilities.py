@@ -123,8 +123,8 @@ _BINDINGS: dict[tuple[str, int], tuple[str | None, bool]] = {
     ('document.adjudicate.region', 1): ('region-transcription@1', True),
     ('document.canonical.prepare', 1): ('canonical-prepare-result@1', True),
     ('document.export.canonical', 1): ('canonical-export-result@1', True),
-    ('document.export.docx', 1): ('docx-export@1', True),
-    ('document.export.pdf_ua', 1): ('pdf-export@1', True),
+    ('document.export.docx', 2): ('canonical-export-result@2', True),
+    ('document.export.pdf_ua', 2): ('canonical-export-result@2', True),
     ('document.fusion.candidate', 1): ('fusion-candidate-result@1', True),
     ('document.fusion.compare', 1): ('fusion-compare-result@1', True),
     ('document.layout.analyze', 1): ('layout-analysis@1', True),
@@ -270,9 +270,10 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
     _selected(
         "media.inspect", 1, "Inspeção de mídia", provider_key="toolbox_media_inspect_provider"
     ),
-    # The PDF comes back as a stored artifact; the result carries its id.
+    # Version 2 takes the canonical document; version 1 takes a Pandoc AST the
+    # caller built. The PDF comes back as a stored artifact, by its id.
     _selected(
-        "document.export.pdf_ua", 1, "Exportação PDF/UA", provider_key="toolbox_pdf_ua_provider"
+        "document.export.pdf_ua", 2, "Exportação PDF/UA", provider_key="toolbox_pdf_ua_provider"
     ),
     # veraPDF; a non-compliant PDF is a successful result listing failed rules.
     _selected(
@@ -280,7 +281,7 @@ _CAPABILITIES: tuple[ToolboxCapability, ...] = (
         provider_key="toolbox_pdf_validate_provider",
     ),
     # The DOCX also comes back as a stored artifact.
-    _selected("document.export.docx", 1, "Exportação DOCX", provider_key="toolbox_docx_provider"),
+    _selected("document.export.docx", 2, "Exportação DOCX", provider_key="toolbox_docx_provider"),
     # TXT and HTML of a canonical document, stored as an artifact next to the
     # receipt that binds it to the source (#804).
     _selected(

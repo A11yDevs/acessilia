@@ -40,6 +40,7 @@ def test_the_adapter_exposes_only_its_config_and_factory() -> None:
 #: Modules that bind the factory at import; the others look it up in
 #: ``toolbox_client`` when they call it.
 BOUND_FACTORY_MODULES = (
+    "acessilia_core.export.canonical_export",
     "acessilia_core.manifest.toolbox_extractor",
     "acessilia_core.manifest.toolbox_fusion_candidate_provider",
     "acessilia_core.pipeline.fusion",
@@ -103,7 +104,7 @@ def _png(width: int = 200, height: int = 100) -> bytes:
 
 def _call(run_toolbox, tmp_path):
     """One call per helper, each given ``run_toolbox``."""
-    from acessilia_core.export.pandoc_exporter import toolbox_export_docx
+    from acessilia_core.export.canonical_export import export_canonical
     from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
     from acessilia_core.manifest.toolbox_fusion_candidate_exchange import (
         FusionCandidateInvocation,
@@ -150,8 +151,9 @@ def _call(run_toolbox, tmp_path):
         "text spans": lambda: asyncio.run(
             text_spans.fetch_text_spans(FIXTURE_PDF, [1], toolbox=run_toolbox)
         ),
-        "export": lambda: toolbox_export_docx(
-            {"blocks": []}, tmp_path / "out.docx", toolbox=run_toolbox
+        "export": lambda: export_canonical(
+            {"id": "d", "language": "en", "sections": []}, tmp_path / "out.docx",
+            format_name="docx", toolbox=run_toolbox,
         ),
         "fusion": lambda: asyncio.run(
             fusion.extract_fused(FIXTURE_PDF, secondary_provider="mineru", toolbox=run_toolbox)

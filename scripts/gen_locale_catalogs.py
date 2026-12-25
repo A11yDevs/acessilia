@@ -143,7 +143,6 @@ from acessilia_core.i18n.log_messages import (
     LOG_DOCX_EXPORTED,
     LOG_DOCX_GENERATION_FAILED,
     LOG_DOCX_SKIPPED_DISABLED,
-    LOG_DOCX_TOOLBOX_EXPORTED,
     LOG_DOWNLOAD_TOKEN_CREATED,
     LOG_DOWNLOAD_TOKEN_DIR_MISSING,
     LOG_DOWNLOAD_TOKEN_NOT_FOUND,
@@ -205,11 +204,11 @@ from acessilia_core.i18n.log_messages import (
     LOG_PDF_UA_AUDIT_SKIPPED_DISABLED,
     LOG_PDF_UA_EXPORTED,
     LOG_PDF_UA_GENERATION_FAILED,
+    LOG_PDF_UA_MATH_BUDGET_CAPPED,
     LOG_PDF_UA_MATH_DEGRADED,
     LOG_PDF_UA_MATH_ISOLATION_EXHAUSTED,
     LOG_PDF_UA_MATH_PARTIALLY_DEGRADED,
     LOG_PDF_UA_SKIPPED_DISABLED,
-    LOG_PDF_UA_TOOLBOX_EXPORTED,
     LOG_PIPELINE_ERROR,
     LOG_PROMPT_FILE_NOT_FOUND,
     LOG_PROVIDER_BREAKER_OPEN,
@@ -990,15 +989,14 @@ MESSAGES: tuple[str, ...] = (
     LOG_MEDIA_INSPECT_SKIPPED_DISABLED,
     LOG_MEDIA_INSPECT_TOOLBOX_FINISHED,
     LOG_MEDIA_INSPECT_FAILED,
-    LOG_PDF_UA_TOOLBOX_EXPORTED,
     LOG_PDF_UA_MATH_DEGRADED,
     LOG_PDF_UA_MATH_PARTIALLY_DEGRADED,
     LOG_PDF_UA_MATH_ISOLATION_EXHAUSTED,
+    LOG_PDF_UA_MATH_BUDGET_CAPPED,
     LOG_TXT_EXPORTED,
     LOG_DOCX_EXPORTED,
     LOG_DOCX_GENERATION_FAILED,
     LOG_DOCX_SKIPPED_DISABLED,
-    LOG_DOCX_TOOLBOX_EXPORTED,
     EMAIL_CONFIRMATION_SUBJECT,
     EMAIL_CONFIRMATION_BODY,
     EMAIL_RESULT_SUBJECT,
@@ -2155,8 +2153,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
         # PDF/UA export wrapper debug line; {output_path} the destination file path.
         LOG_PDF_UA_EXPORTED: "PDF/UA exportado: {output_path}",
-        # Toolbox-first PDF/UA rendering; {output_path} the destination file path.
-        LOG_PDF_UA_TOOLBOX_EXPORTED: "PDF/UA renderizado pela Toolbox: {output_path}",
         # The Toolbox rejected the AST's math and the export succeeded with all formulas as literal text.
         LOG_PDF_UA_MATH_DEGRADED: (
             "A Toolbox rejeitou a matemática do PDF/UA; exportado com as fórmulas como texto literal: {error}"
@@ -2168,9 +2164,13 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
         # Per-formula math isolation hit the retry budget before isolating every remaining chunk.
         LOG_PDF_UA_MATH_ISOLATION_EXHAUSTED: (
-            "O isolamento de matemática do PDF/UA atingiu o limite de {attempts} renderização(ões); "
+            "O isolamento de matemática do PDF/UA parou depois de mais {attempts} renderização(ões); "
             "exportado com {degraded} de {total} fórmula(s) como texto literal "
             "(algumas não foram isoladas individualmente): {error}"
+        ),
+        # The configured isolation budget is above what the Toolbox accepts.
+        LOG_PDF_UA_MATH_BUDGET_CAPPED: (
+            "TOOLBOX_PDF_UA_MATH_BISECT_BUDGET é {configured}, acima do limite da Toolbox; usando {limit}"
         ),
         # Worker skips PDF/UA because the Toolbox capability is switched off.
         LOG_PDF_UA_SKIPPED_DISABLED: "PDF/UA ignorado: TOOLBOX_PDF_UA_ENABLED está desativado",
@@ -2213,7 +2213,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         LOG_TXT_EXPORTED: "TXT exportado: {output_path}",
         # DOCX export wrapper debug line; {output_path} the destination file path.
         LOG_DOCX_EXPORTED: "DOCX exportado: {output_path}",
-        LOG_DOCX_TOOLBOX_EXPORTED: "DOCX renderizado pela Toolbox: {output_path}",
         LOG_DOCX_SKIPPED_DISABLED: "DOCX ignorado: TOOLBOX_DOCX_ENABLED está desativado",
         LOG_DOCX_GENERATION_FAILED: "Falha ao gerar o DOCX: {error}",
         # Confirmation/result e-mail subjects and bodies (pt-BR mirrors).

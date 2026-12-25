@@ -407,14 +407,14 @@ class JobExecutor:
             if step.requires_flag is not None:
                 requires_flag, stage, progress = _required_export_fields(step)
                 exporter, failed_log, skipped_log = switched_exports[step.format_id]
-                export_kwargs: dict[str, Any] = {"export": export, "toolbox": toolbox}
-                if step.format_id == PDF_UA.spec.id:
-                    export_kwargs["check_cancelled"] = check_cancelled
                 with Span("export", task_id=task_id, format=step.format_id) as export_span:
                     paths[step.format_id] = await self._optional_toolbox_export(
                         task_id, span=export_span, enabled=getattr(export, requires_flag),
                         stage=stage, progress=progress,
-                        export_fn=functools.partial(exporter, **export_kwargs),
+                        export_fn=functools.partial(
+                            exporter, export=export, toolbox=toolbox,
+                            check_cancelled=check_cancelled, on_receipt=_receipt_recorder(export_span),
+                        ),
                         canonical=delivered, path=path, filename=job.filename,
                         format_name=step.format_id, failed_log=failed_log, skipped_log=skipped_log,
                         completed_formats=completed_formats, optional_errors=optional_errors,

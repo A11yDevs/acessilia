@@ -586,8 +586,7 @@ async def test_a_replan_runs_on_the_executor_of_its_run(monkeypatch) -> None:
         ("acessilia_core.toolbox.text_spans:fetch_text_spans", "toolbox"),
         ("acessilia_core.export.exporters.docx_exporter:export_docx", "toolbox"),
         ("acessilia_core.export.exporters.pdf_exporter:export_pdf_ua", "toolbox"),
-        ("acessilia_core.export.pandoc_exporter:toolbox_export_docx", "toolbox"),
-        ("acessilia_core.export.pandoc_exporter:toolbox_export_pdf_ua", "toolbox"),
+        ("acessilia_core.export.canonical_export:export_canonical", "toolbox"),
         (
             "acessilia_core.pipeline.handlers.fusion:_handle_single_provider_method",
             "config",

@@ -557,6 +557,34 @@
       }
     },
     {
+      "id": "document.export.docx",
+      "version": 2,
+      "providers": [
+        "pandoc-docx"
+      ],
+      "input": {
+        "schema": "artifact/canonical-export-request@2",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/canonical-export-result@2",
+        "media_types": [
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        ],
+        "by_reference": true
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 180,
+        "pre_cache_validation": true
+      }
+    },
+    {
       "id": "document.export.pdf_ua",
       "version": 1,
       "providers": [
@@ -582,6 +610,34 @@
         "cacheable": true,
         "timeout_hint_seconds": 180,
         "pre_cache_validation": false
+      }
+    },
+    {
+      "id": "document.export.pdf_ua",
+      "version": 2,
+      "providers": [
+        "pandoc-pdf-ua"
+      ],
+      "input": {
+        "schema": "artifact/canonical-export-request@2",
+        "media_types": [
+          "application/json"
+        ],
+        "by_reference": false
+      },
+      "output": {
+        "schema": "artifact/canonical-export-result@2",
+        "media_types": [
+          "application/pdf"
+        ],
+        "by_reference": true
+      },
+      "execution": {
+        "deterministic": true,
+        "idempotent": true,
+        "cacheable": true,
+        "timeout_hint_seconds": 600,
+        "pre_cache_validation": true
       }
     },
     {
@@ -1919,9 +1975,21 @@
       "note": null
     },
     {
+      "ref": "artifact/canonical-export-request@2",
+      "status": "published",
+      "file": "schemas/canonical-export-request@2.json",
+      "note": null
+    },
+    {
       "ref": "artifact/canonical-export-result@1",
       "status": "published",
       "file": "schemas/canonical-export-result@1.json",
+      "note": null
+    },
+    {
+      "ref": "artifact/canonical-export-result@2",
+      "status": "published",
+      "file": "schemas/canonical-export-result@2.json",
       "note": null
     },
     {

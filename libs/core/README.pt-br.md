@@ -52,7 +52,7 @@ descrevem a capacidade do formato, não a seleção de perfil. Veja o
 
 Exportadores públicos TXT/HTML/DOCX/PDF/UA compartilham
 `export_accessible_document`. Após normalização e auditoria existentes, o Core
-injeta `jsonschema.validate` na API de schema do docstruct antes de perfil, AST
+injeta `jsonschema.validate` na API de schema do docstruct antes de perfil
 ou renderer. Mappings inválidos antes aceitos passam a gerar `ValueError`
 localizado; não há nova flag de estrito. Serializadores puros mantêm fallback.
 Veja a [migração incompatível](CHANGELOG.pt-br.md), o
