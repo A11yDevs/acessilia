@@ -2,6 +2,31 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## Não lançado
+
+### Rescue-omitted restaura vínculos hierárquicos selecionados (#1230)
+
+- Os elementos resgatados agora reconstroem os vínculos com o pai em uma
+  segunda passagem, limitada aos doadores selecionados no mesmo lote de
+  resgate e página. IDs ambíguos são detectados por página, considerando todos
+  os doadores, inclusive os que não foram selecionados para resgate. Os
+  elementos resgatados são preservados, mas vínculos dependentes de IDs
+  ambíguos não são reconstruídos.
+- A evidência original de `parent_ref` é conferida contra as identidades de
+  origem primárias das páginas substituídas e do conteúdo primário mantido nas
+  páginas que o roteador não substituiu. Se a referência identificar outra
+  identidade local à página, o vínculo hierárquico local não é reconstruído.
+  Referências conflitantes compartilhadas por várias identidades também são
+  recusadas.
+- Autorreferências e vínculos que criariam ciclos são rejeitados. Um pai que
+  não foi selecionado no lote permanece sem resolução, com `parent_id` e
+  `parent_ref` nulos. Reconectar pais resgatados em um lote anterior ou
+  separado permanece fora desta alteração (#1229).
+- O `parent_ref` do elemento resgatado parte do valor do doador. Quando o pai
+  resgatado tem outro `source_ref`, a referência é alinhada e o valor anterior
+  fica registrado em `metadata["original_parent_ref"]`.
+- O contrato `document.fusion.compare@1` não foi alterado.
+
 ## 0.3.84 — o MP3 é falado pelo Piper (ADR-0045)
 
 - O provedor padrão de `audio.synthesize` é o `piper-tts`, que roda no servidor. Era o
