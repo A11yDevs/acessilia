@@ -218,6 +218,7 @@ SETTINGS_CASES = {
     "export_timeouts": {
         "toolbox_audio_timeout_seconds": 55,
         "toolbox_canonical_export_timeout_seconds": 66,
+        "toolbox_canonical_prepare_timeout_seconds": 77,
         "toolbox_docx_timeout_seconds": 11,
         "toolbox_pdf_ua_timeout_seconds": 22,
         "toolbox_pdf_validate_timeout_seconds": 33,
@@ -257,6 +258,7 @@ def test_every_provider_key_and_timeout_key_is_a_setting():
     assert toolbox_client.TIMEOUT_KEYS == {
         "toolbox_audio_timeout_seconds",
         "toolbox_canonical_export_timeout_seconds",
+        "toolbox_canonical_prepare_timeout_seconds",
         "toolbox_docx_timeout_seconds",
         "toolbox_pdf_ua_timeout_seconds",
         "toolbox_pdf_validate_timeout_seconds",

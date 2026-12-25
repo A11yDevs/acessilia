@@ -7,6 +7,7 @@ import hashlib
 from dataclasses import dataclass, field
 
 import pytest
+from assembly_support import element_block
 from causal_support import SearchPlanner
 from core_config_support import default_core_config
 from pddl_support import build_element, build_manifest
@@ -585,11 +586,9 @@ def test_a_delivered_formula_whose_obligation_waits_on_another_is_not_satisfied(
 
 
 def test_the_causal_delivery_record_is_never_exported():
-    from acessilia_core.pipeline.elements import _build_block_metadata
-
     element = _formula()
     element.metadata[FORMULA_CAUSAL_DELIVERY] = {"profile": "causal@1", "status": "delivered"}
-    assert FORMULA_CAUSAL_DELIVERY not in _build_block_metadata(element)
+    assert FORMULA_CAUSAL_DELIVERY not in element_block(element)["metadata"]
 
 
 # --- #1065 re-review: the obligation graph stays valid whatever the routing changes ----------------

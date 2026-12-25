@@ -106,12 +106,13 @@ docker compose -p production --env-file .deploy.env -f docker-compose.production
 python3 ops/production_deploy.py verify-running --image "$PRODUCTION_IMAGE"
 ```
 
-Antes de atualizar, a Toolbox precisa servir `document.export.canonical@1`
-(`docstruct-export`): TXT e HTML são obrigatórios em todo job e só são
-renderizados lá, então uma Toolbox mais antiga deixa o `/ready` em 503 e falha
-todos os jobs na exportação. O `/ready` também responde 503 quando nenhum
-endpoint, sozinho, está com os extratores saudáveis, essa exportação e o
-armazenamento de artefatos disponíveis: toda entrega baixa os arquivos de lá. A
+Antes de atualizar, a Toolbox precisa servir `document.canonical.prepare@1`
+(`docstruct-canonical`) e `document.export.canonical@1` (`docstruct-export`): o
+documento só é montado lá, e TXT e HTML só são renderizados lá. Os dois fazem
+parte de todo job, então uma Toolbox mais antiga deixa o `/ready` em 503 e falha
+todos os jobs depois do plano. O `/ready` também responde 503 quando nenhum
+endpoint, sozinho, está com os extratores saudáveis, essas duas capacidades e o
+armazenamento de artefatos da exportação disponíveis: toda entrega baixa os arquivos de lá. A
 Toolbox precisa também aceitar requisições de até 96 MiB. Uma que ainda tenha o
 limite de 32 MiB entrega sem o HTML os documentos com muitas imagens.
 

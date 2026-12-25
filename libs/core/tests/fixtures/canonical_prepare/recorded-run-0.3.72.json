@@ -1,0 +1,2095 @@
+{
+ "core": "0.3.72",
+ "manifest": {
+  "schema_ref": "urn:a11y-devs:schema:processing-manifest:1.1.0",
+  "schema_version": "1.1.0",
+  "manifest_id": "manifest-actionability",
+  "revision": 1,
+  "status": "extracted",
+  "created_at": "2026-10-14T00:00:00Z",
+  "source": {
+   "document_id": "doc-actionability",
+   "filename": "amostra.pdf",
+   "path": "/tmp/amostra.pdf",
+   "media_type": "application/pdf",
+   "byte_size": 1,
+   "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "extractor": {
+   "name": "docling",
+   "version": "2.0.0",
+   "started_at": "2026-10-14T00:00:00Z",
+   "completed_at": "2026-10-14T00:00:00Z",
+   "duration_ms": 1,
+   "configuration": {}
+  },
+  "title": "Actionability",
+  "language": "pt-BR",
+  "pages": [
+   {
+    "page_number": 1,
+    "width": 612.0,
+    "height": 792.0,
+    "element_ids": [
+     "h1",
+     "p1",
+     "f1",
+     "f2",
+     "f3",
+     "l1",
+     "l2",
+     "l3",
+     "c0"
+    ]
+   },
+   {
+    "page_number": 2,
+    "width": 612.0,
+    "height": 792.0,
+    "element_ids": [
+     "c1",
+     "t1",
+     "g1",
+     "g2",
+     "s1",
+     "k1",
+     "n1"
+    ]
+   }
+  ],
+  "elements": [
+   {
+    "id": "h1",
+    "type": "title",
+    "raw_label": "title",
+    "reading_order": 1,
+    "hierarchy_level": 1,
+    "text": "Annual report",
+    "source_ref": "#/texts/1",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 1,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 1,
+      "bbox": {
+       "left": 72.0,
+       "top": 90.0,
+       "right": 300.0,
+       "bottom": 102.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {}
+   },
+   {
+    "id": "p1",
+    "type": "paragraph",
+    "raw_label": "paragraph",
+    "reading_order": 2,
+    "hierarchy_level": 1,
+    "text": "Let $h \\neq 0$ and $y$ be real.",
+    "source_ref": "#/texts/2",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 1,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 1,
+      "bbox": {
+       "left": 72.0,
+       "top": 120.0,
+       "right": 300.0,
+       "bottom": 132.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {
+     "provider": "docling"
+    }
+   },
+   {
+    "id": "f1",
+    "type": "formula",
+    "raw_label": "formula",
+    "reading_order": 3,
+    "hierarchy_level": 1,
+    "text": "h(12+h)",
+    "source_ref": "#/texts/3",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 1,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 1,
+      "bbox": {
+       "left": 72.0,
+       "top": 150.0,
+       "right": 300.0,
+       "bottom": 162.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {
+     "mathml": "<math><mi>stale</mi></math>",
+     "verbalization": "stale",
+     "formula_conversion": {
+      "mathml": {
+       "variables": [],
+       "sha256": "ac7ba4b330650d1e258b08435b01bb7c9d33d46915a6d7385c4d7cf81f7b52a8",
+       "revision": "def1caff31cbd3fb6e0e443e762c36a99dde6b024c8e2cdd9d3a657950ebe7cb"
+      },
+      "verbalization": {
+       "variables": [
+        "h"
+       ],
+       "sha256": "a03f2386ae06b21109577020844df367857b72c2fcce384c1896fed98a89c82b",
+       "revision": "def1caff31cbd3fb6e0e443e762c36a99dde6b024c8e2cdd9d3a657950ebe7cb"
+      }
+     }
+    }
+   },
+   {
+    "id": "f2",
+    "type": "formula",
+    "raw_label": "formula",
+    "reading_order": 4,
+    "hierarchy_level": 1,
+    "text": "x = 1",
+    "source_ref": "#/texts/4",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 1,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 1,
+      "bbox": {
+       "left": 72.0,
+       "top": 180.0,
+       "right": 300.0,
+       "bottom": 192.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {
+     "mathml": "<math><mi>x</mi></math>",
+     "verbalization": "corrected by hand",
+     "formula_conversion": {
+      "verbalization": {
+       "variables": [],
+       "sha256": "1902a2ecc31bac5e4138a55ace9609159e80e7aef5850575e8316f9d69cf3e5d",
+       "revision": "a87938162810c11bb4af4c5acf4888368ae28cb9534065a11ab098d58144b8a7"
+      }
+     }
+    }
+   },
+   {
+    "id": "f3",
+    "type": "formula",
+    "raw_label": "formula",
+    "reading_order": 5,
+    "hierarchy_level": 1,
+    "text": "",
+    "source_ref": "#/texts/5",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 1,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 1,
+      "bbox": {
+       "left": 72.0,
+       "top": 210.0,
+       "right": 300.0,
+       "bottom": 222.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {}
+   },
+   {
+    "id": "l1",
+    "type": "list_item",
+    "raw_label": "list_item",
+    "reading_order": 6,
+    "hierarchy_level": 1,
+    "text": "first",
+    "source_ref": "#/texts/6",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 1,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 1,
+      "bbox": {
+       "left": 72.0,
+       "top": 240.0,
+       "right": 300.0,
+       "bottom": 252.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {
+     "enumerated": true,
+     "marker": "a)"
+    }
+   },
+   {
+    "id": "l2",
+    "type": "list_item",
+    "raw_label": "list_item",
+    "reading_order": 7,
+    "hierarchy_level": 1,
+    "text": "second",
+    "source_ref": "#/texts/7",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 1,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 1,
+      "bbox": {
+       "left": 72.0,
+       "top": 270.0,
+       "right": 300.0,
+       "bottom": 282.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {
+     "enumerated": true,
+     "marker": "b)"
+    }
+   },
+   {
+    "id": "l3",
+    "type": "list_item",
+    "raw_label": "list_item",
+    "reading_order": 8,
+    "hierarchy_level": 1,
+    "text": "",
+    "source_ref": "#/texts/8",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 1,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 1,
+      "bbox": {
+       "left": 72.0,
+       "top": 300.0,
+       "right": 300.0,
+       "bottom": 312.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {}
+   },
+   {
+    "id": "c0",
+    "type": "paragraph",
+    "raw_label": "paragraph",
+    "reading_order": 9,
+    "hierarchy_level": 1,
+    "text": "Remember",
+    "source_ref": "#/texts/9",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 1,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 1,
+      "bbox": {
+       "left": 72.0,
+       "top": 330.0,
+       "right": 300.0,
+       "bottom": 342.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {
+     "callout_id": "c",
+     "callout_role": "title"
+    }
+   },
+   {
+    "id": "c1",
+    "type": "code",
+    "raw_label": "code",
+    "reading_order": 10,
+    "hierarchy_level": 1,
+    "text": "int x;\nint y;",
+    "source_ref": "#/texts/10",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 2,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 2,
+      "bbox": {
+       "left": 72.0,
+       "top": 110.0,
+       "right": 300.0,
+       "bottom": 122.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {
+     "callout_id": "c",
+     "callout_role": "content",
+     "callout_type": "warning"
+    }
+   },
+   {
+    "id": "t1",
+    "type": "table",
+    "raw_label": "table",
+    "reading_order": 11,
+    "hierarchy_level": 1,
+    "text": null,
+    "source_ref": "#/texts/11",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 2,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 2,
+      "bbox": {
+       "left": 72.0,
+       "top": 160.0,
+       "right": 300.0,
+       "bottom": 172.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {
+     "table_ast": {
+      "caption": "Costs",
+      "header": [
+       {
+        "cells": [
+         {
+          "text": "Item",
+          "header": true,
+          "scope": "col"
+         },
+         {
+          "text": "Price",
+          "header": true,
+          "scope": "col"
+         }
+        ]
+       }
+      ],
+      "body": [
+       {
+        "cells": [
+         {
+          "text": "Pen",
+          "rowspan": 2
+         },
+         {
+          "text": "10"
+         }
+        ]
+       },
+       {
+        "cells": [
+         {
+          "text": "$z_0$"
+         }
+        ]
+       }
+      ]
+     },
+     "table_source": "mineru"
+    }
+   },
+   {
+    "id": "g1",
+    "type": "picture",
+    "raw_label": "picture",
+    "reading_order": 12,
+    "hierarchy_level": 1,
+    "text": null,
+    "source_ref": "#/texts/12",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 2,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 2,
+      "bbox": {
+       "left": 72.0,
+       "top": 210.0,
+       "right": 300.0,
+       "bottom": 222.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {
+     "vision_failure_reason": "model_failed",
+     "figure_labels": [
+      "Axis A",
+      "Axis B"
+     ],
+     "vision_failure_detail": "secret"
+    }
+   },
+   {
+    "id": "g2",
+    "type": "picture",
+    "raw_label": "picture",
+    "reading_order": 13,
+    "hierarchy_level": 1,
+    "text": "A bridge.",
+    "source_ref": "#/texts/13",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 2,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 2,
+      "bbox": {
+       "left": 72.0,
+       "top": 260.0,
+       "right": 300.0,
+       "bottom": 272.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {
+     "vision_description_complete": true,
+     "vision_elements": [
+      "bridge"
+     ],
+     "vision_confidence": 0.9
+    }
+   },
+   {
+    "id": "s1",
+    "type": "paragraph",
+    "raw_label": "paragraph",
+    "reading_order": 14,
+    "hierarchy_level": 1,
+    "text": "BRIDGE ST",
+    "source_ref": "#/texts/14",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 2,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 2,
+      "bbox": {
+       "left": 72.0,
+       "top": 310.0,
+       "right": 300.0,
+       "bottom": 322.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {
+     "visual_text_ownership": {
+      "role": "scene_text",
+      "confidence": 1.0,
+      "reason": "standalone_scene_ocr",
+      "owner_id": "g2"
+     }
+    }
+   },
+   {
+    "id": "k1",
+    "type": "code",
+    "raw_label": "code",
+    "reading_order": 15,
+    "hierarchy_level": 1,
+    "text": "print(1)",
+    "source_ref": "#/texts/15",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 2,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 2,
+      "bbox": {
+       "left": 72.0,
+       "top": 360.0,
+       "right": 300.0,
+       "bottom": 372.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {}
+   },
+   {
+    "id": "n1",
+    "type": "paragraph",
+    "raw_label": "paragraph",
+    "reading_order": 16,
+    "hierarchy_level": 1,
+    "text": "7",
+    "source_ref": "#/texts/16",
+    "parent_ref": null,
+    "parent_id": null,
+    "page_number": 2,
+    "confidence": null,
+    "provenance": [
+     {
+      "page_number": 2,
+      "bbox": {
+       "left": 72.0,
+       "top": 770.0,
+       "right": 300.0,
+       "bottom": 782.0,
+       "coord_origin": "TOPLEFT"
+      },
+      "char_start": null,
+      "char_end": null
+     }
+    ],
+    "metadata": {}
+   }
+  ],
+  "observations": [],
+  "obligations": [],
+  "artifacts": [],
+  "summary": {
+   "page_count": 2,
+   "element_count": 16,
+   "observation_count": 0,
+   "obligation_count": 0,
+   "element_types": {}
+  }
+ },
+ "payload": {
+  "text": "=== Pagina 1 ===\n# Annual report\nLet $h \\neq 0$ and $y$ be real.\nh(12+h)\nx = 1\nFormula detectada.\na. first\nb. second\nRemember\n\n=== Pagina 2 ===\nint x;\nint y;\nItem | Price\nPen | 10\n$z_0$\nImage without a text description.\nAxis A\nAxis B\nA bridge.\nprint(1)",
+  "pages": [
+   {
+    "page_number": 1,
+    "text": "# Annual report\nLet $h \\neq 0$ and $y$ be real.\nh(12+h)\nx = 1\nFormula detectada.\na. first\nb. second\nRemember",
+    "blocks": [
+     {
+      "id": "h1",
+      "source_location": {
+       "page_number": 1,
+       "bbox": {
+        "left": 72.0,
+        "top": 90.0,
+        "right": 300.0,
+        "bottom": 102.0
+       }
+      },
+      "metadata": {
+       "raw_label": "title",
+       "source_ref": "/texts/1",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "h1"
+      },
+      "type": "heading",
+      "level": 1,
+      "text": "Annual report"
+     },
+     {
+      "id": "p1",
+      "source_location": {
+       "page_number": 1,
+       "bbox": {
+        "left": 72.0,
+        "top": 120.0,
+        "right": 300.0,
+        "bottom": 132.0
+       }
+      },
+      "metadata": {
+       "raw_label": "paragraph",
+       "source_ref": "/texts/2",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "p1",
+       "provider": "docling"
+      },
+      "type": "paragraph",
+      "text": "Let $h \\neq 0$ and $y$ be real."
+     },
+     {
+      "id": "f1",
+      "source_location": {
+       "page_number": 1,
+       "bbox": {
+        "left": 72.0,
+        "top": 150.0,
+        "right": 300.0,
+        "bottom": 162.0
+       }
+      },
+      "metadata": {
+       "raw_label": "formula",
+       "source_ref": "/texts/3",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "f1",
+       "verbalization": "stale"
+      },
+      "type": "math",
+      "text": "h(12+h)"
+     },
+     {
+      "id": "f2",
+      "source_location": {
+       "page_number": 1,
+       "bbox": {
+        "left": 72.0,
+        "top": 180.0,
+        "right": 300.0,
+        "bottom": 192.0
+       }
+      },
+      "metadata": {
+       "raw_label": "formula",
+       "source_ref": "/texts/4",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "f2",
+       "mathml": "<math><mi>x</mi></math>",
+       "verbalization": "corrected by hand"
+      },
+      "type": "math",
+      "text": "x = 1"
+     },
+     {
+      "id": "f3",
+      "source_location": {
+       "page_number": 1,
+       "bbox": {
+        "left": 72.0,
+        "top": 210.0,
+        "right": 300.0,
+        "bottom": 222.0
+       }
+      },
+      "metadata": {
+       "raw_label": "formula",
+       "source_ref": "/texts/5",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "f3"
+      },
+      "type": "paragraph",
+      "text": "Formula detectada."
+     },
+     {
+      "id": "l1",
+      "source_location": {
+       "page_number": 1,
+       "bbox": {
+        "left": 72.0,
+        "top": 240.0,
+        "right": 300.0,
+        "bottom": 252.0
+       }
+      },
+      "metadata": {
+       "raw_label": "list_item",
+       "source_ref": "/texts/6",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "l1",
+       "enumerated": true,
+       "marker": "a)"
+      },
+      "type": "list",
+      "ordered": true,
+      "items": [
+       "first"
+      ],
+      "numbering": "lower-alpha"
+     },
+     {
+      "id": "l2",
+      "source_location": {
+       "page_number": 1,
+       "bbox": {
+        "left": 72.0,
+        "top": 270.0,
+        "right": 300.0,
+        "bottom": 282.0
+       }
+      },
+      "metadata": {
+       "raw_label": "list_item",
+       "source_ref": "/texts/7",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "l2",
+       "enumerated": true,
+       "marker": "b)"
+      },
+      "type": "list",
+      "ordered": true,
+      "items": [
+       "second"
+      ],
+      "start": 2,
+      "numbering": "lower-alpha"
+     },
+     {
+      "id": "c0",
+      "source_location": {
+       "page_number": 1,
+       "bbox": {
+        "left": 72.0,
+        "top": 330.0,
+        "right": 300.0,
+        "bottom": 342.0
+       }
+      },
+      "metadata": {
+       "raw_label": "paragraph",
+       "source_ref": "/texts/9",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "c0",
+       "callout_id": "c",
+       "callout_role": "title"
+      },
+      "type": "paragraph",
+      "text": "Remember"
+     }
+    ]
+   },
+   {
+    "page_number": 2,
+    "text": "int x;\nint y;\nItem | Price\nPen | 10\n$z_0$\nImage without a text description.\nAxis A\nAxis B\nA bridge.\nprint(1)",
+    "blocks": [
+     {
+      "id": "c1",
+      "source_location": {
+       "page_number": 2,
+       "bbox": {
+        "left": 72.0,
+        "top": 110.0,
+        "right": 300.0,
+        "bottom": 122.0
+       }
+      },
+      "metadata": {
+       "raw_label": "code",
+       "source_ref": "/texts/10",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "c1",
+       "callout_id": "c",
+       "callout_role": "content",
+       "callout_type": "warning",
+       "content_type": "code"
+      },
+      "type": "warning",
+      "title": "",
+      "text": "int x;\nint y;"
+     },
+     {
+      "id": "t1",
+      "source_location": {
+       "page_number": 2,
+       "bbox": {
+        "left": 72.0,
+        "top": 160.0,
+        "right": 300.0,
+        "bottom": 172.0
+       }
+      },
+      "metadata": {
+       "raw_label": "table",
+       "source_ref": "/texts/11",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "t1",
+       "table_ast": {
+        "caption": "Costs",
+        "header": [
+         {
+          "cells": [
+           {
+            "text": "Item",
+            "header": true,
+            "scope": "col"
+           },
+           {
+            "text": "Price",
+            "header": true,
+            "scope": "col"
+           }
+          ]
+         }
+        ],
+        "body": [
+         {
+          "cells": [
+           {
+            "text": "Pen",
+            "rowspan": 2
+           },
+           {
+            "text": "10"
+           }
+          ]
+         },
+         {
+          "cells": [
+           {
+            "text": "$z_0$"
+           }
+          ]
+         }
+        ]
+       },
+       "table_source": "mineru"
+      },
+      "type": "table",
+      "rows": [
+       [
+        "Item",
+        "Price"
+       ],
+       [
+        "Pen",
+        "10"
+       ],
+       [
+        "$z_0$"
+       ]
+      ],
+      "table_ast": {
+       "caption": "Costs",
+       "header": [
+        {
+         "cells": [
+          {
+           "text": "Item",
+           "header": true,
+           "scope": "col"
+          },
+          {
+           "text": "Price",
+           "header": true,
+           "scope": "col"
+          }
+         ]
+        }
+       ],
+       "body": [
+        {
+         "cells": [
+          {
+           "text": "Pen",
+           "rowspan": 2
+          },
+          {
+           "text": "10"
+          }
+         ]
+        },
+        {
+         "cells": [
+          {
+           "text": "$z_0$"
+          }
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "id": "g1",
+      "source_location": {
+       "page_number": 2,
+       "bbox": {
+        "left": 72.0,
+        "top": 210.0,
+        "right": 300.0,
+        "bottom": 222.0
+       }
+      },
+      "metadata": {
+       "raw_label": "picture",
+       "source_ref": "/texts/12",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "g1",
+       "vision_failure_reason": "model_failed",
+       "figure_labels": [
+        "Axis A",
+        "Axis B"
+       ]
+      },
+      "type": "image",
+      "alt_text": "Image without a text description."
+     },
+     {
+      "id": "g1-kept-001",
+      "source_location": {
+       "page_number": 2,
+       "bbox": {
+        "left": 72.0,
+        "top": 210.0,
+        "right": 300.0,
+        "bottom": 222.0
+       }
+      },
+      "metadata": {
+       "raw_label": "paragraph",
+       "source_ref": null,
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "g1-kept-001",
+       "kept_from_undescribed_picture": "g1"
+      },
+      "type": "paragraph",
+      "text": "Axis A"
+     },
+     {
+      "id": "g1-kept-002",
+      "source_location": {
+       "page_number": 2,
+       "bbox": {
+        "left": 72.0,
+        "top": 210.0,
+        "right": 300.0,
+        "bottom": 222.0
+       }
+      },
+      "metadata": {
+       "raw_label": "paragraph",
+       "source_ref": null,
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "g1-kept-002",
+       "kept_from_undescribed_picture": "g1"
+      },
+      "type": "paragraph",
+      "text": "Axis B"
+     },
+     {
+      "id": "g2",
+      "source_location": {
+       "page_number": 2,
+       "bbox": {
+        "left": 72.0,
+        "top": 260.0,
+        "right": 300.0,
+        "bottom": 272.0
+       }
+      },
+      "metadata": {
+       "raw_label": "picture",
+       "source_ref": "/texts/13",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "g2",
+       "vision_description_complete": true,
+       "vision_elements": [
+        "bridge"
+       ],
+       "vision_confidence": 0.9
+      },
+      "type": "image",
+      "alt_text": "A bridge."
+     },
+     {
+      "id": "k1",
+      "source_location": {
+       "page_number": 2,
+       "bbox": {
+        "left": 72.0,
+        "top": 360.0,
+        "right": 300.0,
+        "bottom": 372.0
+       }
+      },
+      "metadata": {
+       "raw_label": "code",
+       "source_ref": "/texts/15",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "k1"
+      },
+      "type": "code",
+      "text": "print(1)"
+     }
+    ]
+   }
+  ],
+  "page_count": 2,
+  "mode": "pddl-internal",
+  "source_path": "/data/uploads/report.pdf",
+  "canonical_metadata": {
+   "pipeline_engine": "pddl",
+   "pddl_validation_only": true,
+   "accessibility_verified": false,
+   "pddl_manifest_id": "manifest-actionability",
+   "pddl_manifest_revision": 1,
+   "pddl_plan_id": "p",
+   "pddl_planner": "internal",
+   "pddl_expected_total_cost": 0,
+   "pddl_execution_id": "e",
+   "pddl_execution_status": "completed",
+   "pddl_comparison_verdict": null,
+   "pddl_unsatisfied_obligations": [],
+   "pddl_unsatisfied_summary": null,
+   "pddl_toolbox_availability": null,
+   "pddl_fusion": null,
+   "pddl_visual_failures": {
+    "pictures": {
+     "model_failed": 1
+    }
+   },
+   "pddl_media_inspection": null
+  },
+  "technical_warnings": [
+   "1 image could not be described."
+  ],
+  "cacheable": false
+ },
+ "document": {
+  "schema_version": "1.0.0",
+  "id": "document",
+  "title": "Annual report",
+  "language": "pt-BR",
+  "verbosity": "detailed",
+  "audience": [
+   "reader"
+  ],
+  "metadata": {
+   "pipeline_engine": "pddl",
+   "pddl_validation_only": true,
+   "accessibility_verified": false,
+   "pddl_manifest_id": "manifest-actionability",
+   "pddl_manifest_revision": 1,
+   "pddl_plan_id": "p",
+   "pddl_planner": "internal",
+   "pddl_expected_total_cost": 0,
+   "pddl_execution_id": "e",
+   "pddl_execution_status": "completed",
+   "pddl_comparison_verdict": null,
+   "pddl_unsatisfied_obligations": [],
+   "pddl_unsatisfied_summary": null,
+   "pddl_toolbox_availability": null,
+   "pddl_fusion": null,
+   "pddl_visual_failures": {
+    "pictures": {
+     "model_failed": 1
+    }
+   },
+   "pddl_media_inspection": null,
+   "page_count": 2,
+   "mode": "pddl-internal",
+   "pages": [
+    {
+     "page_number": 1,
+     "text": "# Annual report\nLet $h \\neq 0$ and $y$ be real.\nh(12+h)\nx = 1\nFormula detectada.\na. first\nb. second\nRemember",
+     "blocks": [
+      {
+       "id": "h1",
+       "source_location": {
+        "page_number": 1,
+        "bbox": {
+         "left": 72.0,
+         "top": 90.0,
+         "right": 300.0,
+         "bottom": 102.0
+        }
+       },
+       "metadata": {
+        "raw_label": "title",
+        "source_ref": "/texts/1",
+        "parent_id": null,
+        "confidence": null,
+        "manifest_element_id": "h1"
+       },
+       "type": "heading",
+       "level": 1,
+       "text": "Annual report"
+      },
+      {
+       "id": "p1",
+       "source_location": {
+        "page_number": 1,
+        "bbox": {
+         "left": 72.0,
+         "top": 120.0,
+         "right": 300.0,
+         "bottom": 132.0
+        }
+       },
+       "metadata": {
+        "raw_label": "paragraph",
+        "source_ref": "/texts/2",
+        "parent_id": null,
+        "confidence": null,
+        "manifest_element_id": "p1",
+        "provider": "docling"
+       },
+       "type": "paragraph",
+       "text": "Let $h \\neq 0$ and $y$ be real."
+      },
+      {
+       "id": "f1",
+       "source_location": {
+        "page_number": 1,
+        "bbox": {
+         "left": 72.0,
+         "top": 150.0,
+         "right": 300.0,
+         "bottom": 162.0
+        }
+       },
+       "metadata": {
+        "raw_label": "formula",
+        "source_ref": "/texts/3",
+        "parent_id": null,
+        "confidence": null,
+        "manifest_element_id": "f1",
+        "verbalization": "stale"
+       },
+       "type": "math",
+       "text": "h(12+h)"
+      },
+      {
+       "id": "f2",
+       "source_location": {
+        "page_number": 1,
+        "bbox": {
+         "left": 72.0,
+         "top": 180.0,
+         "right": 300.0,
+         "bottom": 192.0
+        }
+       },
+       "metadata": {
+        "raw_label": "formula",
+        "source_ref": "/texts/4",
+        "parent_id": null,
+        "confidence": null,
+        "manifest_element_id": "f2",
+        "mathml": "<math><mi>x</mi></math>",
+        "verbalization": "corrected by hand"
+       },
+       "type": "math",
+       "text": "x = 1"
+      },
+      {
+       "id": "f3",
+       "source_location": {
+        "page_number": 1,
+        "bbox": {
+         "left": 72.0,
+         "top": 210.0,
+         "right": 300.0,
+         "bottom": 222.0
+        }
+       },
+       "metadata": {
+        "raw_label": "formula",
+        "source_ref": "/texts/5",
+        "parent_id": null,
+        "confidence": null,
+        "manifest_element_id": "f3"
+       },
+       "type": "paragraph",
+       "text": "Formula detectada."
+      },
+      {
+       "id": "l1",
+       "source_location": {
+        "page_number": 1,
+        "bbox": {
+         "left": 72.0,
+         "top": 240.0,
+         "right": 300.0,
+         "bottom": 252.0
+        }
+       },
+       "metadata": {
+        "raw_label": "list_item",
+        "source_ref": "/texts/6",
+        "parent_id": null,
+        "confidence": null,
+        "manifest_element_id": "l1",
+        "enumerated": true,
+        "marker": "a)"
+       },
+       "type": "list",
+       "ordered": true,
+       "items": [
+        "first"
+       ],
+       "numbering": "lower-alpha"
+      },
+      {
+       "id": "l2",
+       "source_location": {
+        "page_number": 1,
+        "bbox": {
+         "left": 72.0,
+         "top": 270.0,
+         "right": 300.0,
+         "bottom": 282.0
+        }
+       },
+       "metadata": {
+        "raw_label": "list_item",
+        "source_ref": "/texts/7",
+        "parent_id": null,
+        "confidence": null,
+        "manifest_element_id": "l2",
+        "enumerated": true,
+        "marker": "b)"
+       },
+       "type": "list",
+       "ordered": true,
+       "items": [
+        "second"
+       ],
+       "start": 2,
+       "numbering": "lower-alpha"
+      },
+      {
+       "id": "c0",
+       "source_location": {
+        "page_number": 1,
+        "bbox": {
+         "left": 72.0,
+         "top": 330.0,
+         "right": 300.0,
+         "bottom": 342.0
+        }
+       },
+       "metadata": {
+        "raw_label": "paragraph",
+        "source_ref": "/texts/9",
+        "parent_id": null,
+        "confidence": null,
+        "manifest_element_id": "c0",
+        "callout_id": "c",
+        "callout_role": "title"
+       },
+       "type": "paragraph",
+       "text": "Remember"
+      }
+     ]
+    },
+    {
+     "page_number": 2,
+     "text": "int x;\nint y;\nItem | Price\nPen | 10\n$z_0$\nImage without a text description.\nAxis A\nAxis B\nA bridge.\nprint(1)",
+     "blocks": [
+      {
+       "id": "c1",
+       "source_location": {
+        "page_number": 2,
+        "bbox": {
+         "left": 72.0,
+         "top": 110.0,
+         "right": 300.0,
+         "bottom": 122.0
+        }
+       },
+       "metadata": {
+        "raw_label": "code",
+        "source_ref": "/texts/10",
+        "parent_id": null,
+        "confidence": null,
+        "manifest_element_id": "c1",
+        "callout_id": "c",
+        "callout_role": "content",
+        "callout_type": "warning",
+        "content_type": "code"
+       },
+       "type": "warning",
+       "title": "",
+       "text": "int x;\nint y;"
+      },
+      {
+       "id": "t1",
+       "source_location": {
+        "page_number": 2,
+        "bbox": {
+         "left": 72.0,
+         "top": 160.0,
+         "right": 300.0,
+         "bottom": 172.0
+        }
+       },
+       "metadata": {
+        "raw_label": "table",
+        "source_ref": "/texts/11",
+        "parent_id": null,
+        "confidence": null,
+        "manifest_element_id": "t1",
+        "table_ast": {
+         "caption": "Costs",
+         "header": [
+          {
+           "cells": [
+            {
+             "text": "Item",
+             "header": true,
+             "scope": "col"
+            },
+            {
+             "text": "Price",
+             "header": true,
+             "scope": "col"
+            }
+           ]
+          }
+         ],
+         "body": [
+          {
+           "cells": [
+            {
+             "text": "Pen",
+             "rowspan": 2
+            },
+            {
+             "text": "10"
+            }
+           ]
+          },
+          {
+           "cells": [
+            {
+             "text": "$z_0$"
+            }
+           ]
+          }
+         ]
+        },
+        "table_source": "mineru"
+       },
+       "type": "table",
+       "rows": [
+        [
+         "Item",
+         "Price"
+        ],
+        [
+         "Pen",
+         "10"
+        ],
+        [
+         "$z_0$"
+        ]
+       ],
+       "table_ast": {
+        "caption": "Costs",
+        "header": [
+         {
+          "cells": [
+           {
+            "text": "Item",
+            "header": true,
+            "scope": "col"
+           },
+           {
+            "text": "Price",
+            "header": true,
+            "scope": "col"
+           }
+          ]
+         }
+        ],
+        "body": [
+         {
+          "cells": [
+           {
+            "text": "Pen",
+            "rowspan": 2
+           },
+           {
+            "text": "10"
+           }
+          ]
+         },
+         {
+          "cells": [
+           {
+            "text": "$z_0$"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "id": "g1",
+       "source_location": {
+        "page_number": 2,
+        "bbox": {
+         "left": 72.0,
+         "top": 210.0,
+         "right": 300.0,
+         "bottom": 222.0
+        }
+       },
+       "metadata": {
+        "raw_label": "picture",
+        "source_ref": "/texts/12",
+        "parent_id": null,
+        "confidence": null,
+        "manifest_element_id": "g1",
+        "vision_failure_reason": "model_failed",
+        "figure_labels": [
+         "Axis A",
+         "Axis B"
+        ]
+       },
+       "type": "image",
+       "alt_text": "Image without a text description."
+      },
+      {
+       "id": "g1-kept-001",
+       "source_location": {
+        "page_number": 2,
+        "bbox": {
+         "left": 72.0,
+         "top": 210.0,
+         "right": 300.0,
+         "bottom": 222.0
+        }
+       },
+       "metadata": {
+        "raw_label": "paragraph",
+        "source_ref": null,
+        "parent_id": null,
+        "confidence": null,
+        "manifest_element_id": "g1-kept-001",
+        "kept_from_undescribed_picture": "g1"
+       },
+       "type": "paragraph",
+       "text": "Axis A"
+      },
+      {
+       "id": "g1-kept-002",
+       "source_location": {
+        "page_number": 2,
+        "bbox": {
+         "left": 72.0,
+         "top": 210.0,
+         "right": 300.0,
+         "bottom": 222.0
+        }
+       },
+       "metadata": {
+        "raw_label": "paragraph",
+        "source_ref": null,
+        "parent_id": null,
+        "confidence": null,
+        "manifest_element_id": "g1-kept-002",
+        "kept_from_undescribed_picture": "g1"
+       },
+       "type": "paragraph",
+       "text": "Axis B"
+      },
+      {
+       "id": "g2",
+       "source_location": {
+        "page_number": 2,
+        "bbox": {
+         "left": 72.0,
+         "top": 260.0,
+         "right": 300.0,
+         "bottom": 272.0
+        }
+       },
+       "metadata": {
+        "raw_label": "picture",
+        "source_ref": "/texts/13",
+        "parent_id": null,
+        "confidence": null,
+        "manifest_element_id": "g2",
+        "vision_description_complete": true,
+        "vision_elements": [
+         "bridge"
+        ],
+        "vision_confidence": 0.9
+       },
+       "type": "image",
+       "alt_text": "A bridge."
+      },
+      {
+       "id": "k1",
+       "source_location": {
+        "page_number": 2,
+        "bbox": {
+         "left": 72.0,
+         "top": 360.0,
+         "right": 300.0,
+         "bottom": 372.0
+        }
+       },
+       "metadata": {
+        "raw_label": "code",
+        "source_ref": "/texts/15",
+        "parent_id": null,
+        "confidence": null,
+        "manifest_element_id": "k1"
+       },
+       "type": "code",
+       "text": "print(1)"
+      }
+     ]
+    }
+   ]
+  },
+  "source": {
+   "name": "report.pdf",
+   "type": "pdf"
+  },
+  "accessibility": {
+   "navigation": true,
+   "semantic_headings": true,
+   "internal_links": true
+  },
+  "technical_warnings": [
+   "1 image could not be described."
+  ],
+  "audit": {
+   "generated_by": "canonical_builder",
+   "input_length": 8,
+   "block_count": 15
+  },
+  "sections": [
+   {
+    "id": "h1",
+    "title": "Annual report",
+    "level": 1,
+    "source_location": {
+     "page_number": 1,
+     "bbox": {
+      "left": 72.0,
+      "top": 90.0,
+      "right": 300.0,
+      "bottom": 102.0
+     }
+    },
+    "metadata": {
+     "raw_label": "title",
+     "source_ref": "/texts/1",
+     "parent_id": null,
+     "confidence": null,
+     "manifest_element_id": "h1"
+    },
+    "blocks": [
+     {
+      "id": "p1",
+      "source_location": {
+       "page_number": 1,
+       "bbox": {
+        "left": 72.0,
+        "top": 120.0,
+        "right": 300.0,
+        "bottom": 132.0
+       }
+      },
+      "metadata": {
+       "raw_label": "paragraph",
+       "source_ref": "/texts/2",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "p1",
+       "provider": "docling",
+       "inline_math": [
+        {
+         "source": "h \\neq 0",
+         "latex": "h \\neq 0",
+         "mathml": "<math><mtext>8</mtext></math>",
+         "speech": "inline of 8 characters"
+        },
+        {
+         "source": "y",
+         "latex": "y",
+         "mathml": "<math><mtext>1</mtext></math>",
+         "speech": "inline of 1 characters"
+        }
+       ]
+      },
+      "type": "paragraph",
+      "text": "Let $h \\neq 0$ and $y$ be real."
+     },
+     {
+      "id": "f1",
+      "source_location": {
+       "page_number": 1,
+       "bbox": {
+        "left": 72.0,
+        "top": 150.0,
+        "right": 300.0,
+        "bottom": 162.0
+       }
+      },
+      "metadata": {
+       "raw_label": "formula",
+       "source_ref": "/texts/3",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "f1",
+       "verbalization": "stale",
+       "mathml": "<math><mtext>8</mtext></math>"
+      },
+      "type": "math",
+      "text": "h(12+h)",
+      "alt_text": "stale"
+     },
+     {
+      "id": "f2",
+      "source_location": {
+       "page_number": 1,
+       "bbox": {
+        "left": 72.0,
+        "top": 180.0,
+        "right": 300.0,
+        "bottom": 192.0
+       }
+      },
+      "metadata": {
+       "raw_label": "formula",
+       "source_ref": "/texts/4",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "f2",
+       "mathml": "<math><mi>x</mi></math>",
+       "verbalization": "corrected by hand"
+      },
+      "type": "math",
+      "text": "x = 1",
+      "alt_text": "corrected by hand"
+     },
+     {
+      "id": "f3",
+      "source_location": {
+       "page_number": 1,
+       "bbox": {
+        "left": 72.0,
+        "top": 210.0,
+        "right": 300.0,
+        "bottom": 222.0
+       }
+      },
+      "metadata": {
+       "raw_label": "formula",
+       "source_ref": "/texts/5",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "f3"
+      },
+      "type": "paragraph",
+      "text": "Formula detectada."
+     },
+     {
+      "id": "l1",
+      "source_location": {
+       "page_number": 1,
+       "bbox": {
+        "left": 72.0,
+        "top": 240.0,
+        "right": 300.0,
+        "bottom": 252.0
+       }
+      },
+      "metadata": {
+       "raw_label": "list_item",
+       "source_ref": "/texts/6",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "l1",
+       "enumerated": true,
+       "marker": "a)"
+      },
+      "type": "list",
+      "ordered": true,
+      "items": [
+       "first"
+      ],
+      "numbering": "lower-alpha"
+     },
+     {
+      "id": "l2",
+      "source_location": {
+       "page_number": 1,
+       "bbox": {
+        "left": 72.0,
+        "top": 270.0,
+        "right": 300.0,
+        "bottom": 282.0
+       }
+      },
+      "metadata": {
+       "raw_label": "list_item",
+       "source_ref": "/texts/7",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "l2",
+       "enumerated": true,
+       "marker": "b)"
+      },
+      "type": "list",
+      "ordered": true,
+      "items": [
+       "second"
+      ],
+      "start": 2,
+      "numbering": "lower-alpha"
+     },
+     {
+      "id": "c0",
+      "source_location": {
+       "page_number": 1,
+       "bbox": {
+        "left": 72.0,
+        "top": 330.0,
+        "right": 300.0,
+        "bottom": 342.0
+       }
+      },
+      "metadata": {
+       "raw_label": "paragraph",
+       "source_ref": "/texts/9",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "c0",
+       "callout_id": "c",
+       "callout_role": "title"
+      },
+      "type": "paragraph",
+      "text": "Remember"
+     },
+     {
+      "id": "c1",
+      "source_location": {
+       "page_number": 2,
+       "bbox": {
+        "left": 72.0,
+        "top": 110.0,
+        "right": 300.0,
+        "bottom": 122.0
+       }
+      },
+      "metadata": {
+       "raw_label": "code",
+       "source_ref": "/texts/10",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "c1",
+       "callout_id": "c",
+       "callout_role": "content",
+       "callout_type": "warning",
+       "content_type": "code"
+      },
+      "type": "warning",
+      "title": "",
+      "text": "int x;\nint y;"
+     },
+     {
+      "id": "t1",
+      "source_location": {
+       "page_number": 2,
+       "bbox": {
+        "left": 72.0,
+        "top": 160.0,
+        "right": 300.0,
+        "bottom": 172.0
+       }
+      },
+      "metadata": {
+       "raw_label": "table",
+       "source_ref": "/texts/11",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "t1",
+       "table_ast": {
+        "caption": "Costs",
+        "header": [
+         {
+          "cells": [
+           {
+            "text": "Item",
+            "header": true,
+            "scope": "col"
+           },
+           {
+            "text": "Price",
+            "header": true,
+            "scope": "col"
+           }
+          ]
+         }
+        ],
+        "body": [
+         {
+          "cells": [
+           {
+            "text": "Pen",
+            "rowspan": 2
+           },
+           {
+            "text": "10"
+           }
+          ]
+         },
+         {
+          "cells": [
+           {
+            "text": "$z_0$"
+           }
+          ]
+         }
+        ]
+       },
+       "table_source": "mineru",
+       "inline_math": [
+        {
+         "source": "z_0",
+         "latex": "z_0",
+         "mathml": "<math><mtext>3</mtext></math>",
+         "speech": "inline of 3 characters"
+        }
+       ]
+      },
+      "type": "table",
+      "rows": [
+       [
+        "Item",
+        "Price"
+       ],
+       [
+        "Pen",
+        "10"
+       ],
+       [
+        "$z_0$"
+       ]
+      ],
+      "table_ast": {
+       "caption": "Costs",
+       "header": [
+        {
+         "cells": [
+          {
+           "text": "Item",
+           "header": true,
+           "scope": "col"
+          },
+          {
+           "text": "Price",
+           "header": true,
+           "scope": "col"
+          }
+         ]
+        }
+       ],
+       "body": [
+        {
+         "cells": [
+          {
+           "text": "Pen",
+           "rowspan": 2
+          },
+          {
+           "text": "10"
+          }
+         ]
+        },
+        {
+         "cells": [
+          {
+           "text": "$z_0$"
+          }
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "id": "g1",
+      "source_location": {
+       "page_number": 2,
+       "bbox": {
+        "left": 72.0,
+        "top": 210.0,
+        "right": 300.0,
+        "bottom": 222.0
+       }
+      },
+      "metadata": {
+       "raw_label": "picture",
+       "source_ref": "/texts/12",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "g1",
+       "vision_failure_reason": "model_failed",
+       "figure_labels": [
+        "Axis A",
+        "Axis B"
+       ]
+      },
+      "type": "image",
+      "alt_text": "Image without a text description."
+     },
+     {
+      "id": "g1-kept-001",
+      "source_location": {
+       "page_number": 2,
+       "bbox": {
+        "left": 72.0,
+        "top": 210.0,
+        "right": 300.0,
+        "bottom": 222.0
+       }
+      },
+      "metadata": {
+       "raw_label": "paragraph",
+       "source_ref": null,
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "g1-kept-001",
+       "kept_from_undescribed_picture": "g1"
+      },
+      "type": "paragraph",
+      "text": "Axis A"
+     },
+     {
+      "id": "g1-kept-002",
+      "source_location": {
+       "page_number": 2,
+       "bbox": {
+        "left": 72.0,
+        "top": 210.0,
+        "right": 300.0,
+        "bottom": 222.0
+       }
+      },
+      "metadata": {
+       "raw_label": "paragraph",
+       "source_ref": null,
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "g1-kept-002",
+       "kept_from_undescribed_picture": "g1"
+      },
+      "type": "paragraph",
+      "text": "Axis B"
+     },
+     {
+      "id": "g2",
+      "source_location": {
+       "page_number": 2,
+       "bbox": {
+        "left": 72.0,
+        "top": 260.0,
+        "right": 300.0,
+        "bottom": 272.0
+       }
+      },
+      "metadata": {
+       "raw_label": "picture",
+       "source_ref": "/texts/13",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "g2",
+       "vision_description_complete": true,
+       "vision_elements": [
+        "bridge"
+       ],
+       "vision_confidence": 0.9
+      },
+      "type": "image",
+      "alt_text": "A bridge."
+     },
+     {
+      "id": "k1",
+      "source_location": {
+       "page_number": 2,
+       "bbox": {
+        "left": 72.0,
+        "top": 360.0,
+        "right": 300.0,
+        "bottom": 372.0
+       }
+      },
+      "metadata": {
+       "raw_label": "code",
+       "source_ref": "/texts/15",
+       "parent_id": null,
+       "confidence": null,
+       "manifest_element_id": "k1"
+      },
+      "type": "code",
+      "text": "print(1)"
+     }
+    ],
+    "children": []
+   }
+  ]
+ }
+}

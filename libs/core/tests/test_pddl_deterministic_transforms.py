@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from assembly_support import delivered_payload
 from core_config_support import core_config
 from pddl_support import (
     build_element as _element,
@@ -26,7 +27,6 @@ from acessilia_core.pipeline.handlers.text import (
     _handle_extract_line_numbers_method,
     _handle_tailjoin_method,
 )
-from acessilia_core.pipeline.payload import build_pddl_structured_payload
 
 #: Long paragraph with the marginal numbers 3964, 3969 and 3974 (step 5).
 _LONG_VERSE_TEXT = (
@@ -72,7 +72,7 @@ def _box() -> Provenance:
 
 def _payload(tmp_path: Path, manifest: ProcessingManifest) -> dict:
     plan, _ = _orchestrator()._build_plan(manifest)
-    return build_pddl_structured_payload(
+    return delivered_payload(
         file_path=tmp_path / "doc.pdf",
         manifest=manifest,
         plan=plan,

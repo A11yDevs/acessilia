@@ -14,6 +14,7 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import delivered
 from core_config_support import core_config
 from pddl_support import (
     build_element,
@@ -382,10 +383,10 @@ def _run(orchestrator, manifest, tmp_path, monkeypatch, ports=None):
     monkeypatch.setattr(formula_method, "_enrich_formula_latex", nothing)
     monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", nothing)
     orchestrator.information_structural = SimpleNamespace(process=lambda *a, **k: manifest)
-    return asyncio.run(orchestrator.execute(
-        tmp_path / "doc.pdf", tmp_path, structured_output=True, config=core_config(),
+    return delivered(asyncio.run(orchestrator.execute(
+        tmp_path / "doc.pdf", tmp_path, config=core_config(),
         model_calls=current_model_calls(), ports=ports or RunPorts.none(),
-    ))
+    ))).payload
 
 
 def _discovering_orchestrator(calls: list[str], *, max_replans: int, keep_finding: bool = False):

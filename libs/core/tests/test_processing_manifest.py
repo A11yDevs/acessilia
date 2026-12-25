@@ -185,7 +185,8 @@ def test_a_malformed_pages_value_is_refused(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("suffix", [r"\tag{1}", r"\quad(1)", " (1)"])
 def test_formula_number_is_preserved_before_planning(tmp_path, suffix):
-    from acessilia_core.pipeline.elements import _element_to_block
+    from assembly_support import element_block
+
     from docstruct.canonical import build_canonical_document
     from docstruct.export.markdown import document_to_markdown
 
@@ -196,7 +197,7 @@ def test_formula_number_is_preserved_before_planning(tmp_path, suffix):
     built = next(e for e in manifest.elements if e.id == formula["id"])
     assert built.text == r"x=\frac{a}{b}"
     assert built.metadata["equation_number"] == "1"
-    block = _element_to_block(built)
+    block = element_block(built)
     document = build_canonical_document({"pages": [{"blocks": [block]}]})
     assert r"x=\frac{a}{b}\tag{1}" in document_to_markdown(document)
 

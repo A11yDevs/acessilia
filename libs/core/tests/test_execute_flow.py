@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import delivered
 from core_config_support import core_config
 from pddl_support import (
     build_element,
@@ -103,7 +104,7 @@ async def _run(monkeypatch, tmp_path, *, config=None, elements=None, obligations
 
 @pytest.mark.asyncio
 async def test_the_steps_run_in_order_and_share_the_breaker_and_the_span_reader(monkeypatch, tmp_path) -> None:
-    _, calls, _, manifest = await _run(monkeypatch, tmp_path, mode="avancado", structured_output=True)
+    _, calls, _, manifest = await _run(monkeypatch, tmp_path, mode="avancado")
 
     names = [call[0] for call in calls]
     # Without tables, pictures, formulas or prose with boxes there is no
@@ -363,11 +364,11 @@ async def test_the_progress_messages_come_in_order(monkeypatch, tmp_path) -> Non
 
 
 @pytest.mark.asyncio
-async def test_the_default_mode_is_medio_and_the_text_is_returned(monkeypatch, tmp_path) -> None:
+async def test_the_default_mode_is_medio_and_the_text_is_delivered(monkeypatch, tmp_path) -> None:
     formula = build_element("f", "formula", text="x plus y")
     result, calls, _, manifest = await _run(monkeypatch, tmp_path, elements=[formula])
 
-    assert isinstance(result, str) and "x plus y" in result
+    assert "x plus y" in delivered(result).payload["text"]
     assert manifest.extractor.configuration["region_inspection_mode"] == "medio"
     assert {call[3].get("mode") for call in calls if "mode" in call[3]} == {"medio"}
 

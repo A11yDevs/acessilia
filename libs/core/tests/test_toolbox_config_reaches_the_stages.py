@@ -346,7 +346,7 @@ def test_the_canonical_enricher_calls_the_toolbox_with_the_run_config(monkeypatc
 
     monkeypatch.setattr(canonical_builder, "latex_to_mathml", convert)
 
-    canonical_builder._ToolboxMathEnricher(RUN).to_mathml("x")
+    canonical_builder.ToolboxMathEnricher(RUN).to_mathml("x")
 
     assert seen == [RUN] and seen[0] is RUN
 

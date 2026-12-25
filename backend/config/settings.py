@@ -551,6 +551,19 @@ class Settings:
             os.getenv("TOOLBOX_CANONICAL_EXPORT_TIMEOUT_SECONDS", "120")
         )
     )
+    # Every document is assembled by the Toolbox, so there is no switch here either.
+    toolbox_canonical_prepare_provider: str = field(
+        default_factory=lambda: os.getenv(
+            "TOOLBOX_CANONICAL_PREPARE_PROVIDER",
+            provider_default("toolbox_canonical_prepare_provider"),
+        )
+    )
+    # Twice the capability's timeout_hint_seconds (30).
+    toolbox_canonical_prepare_timeout_seconds: int = field(
+        default_factory=lambda: int(
+            os.getenv("TOOLBOX_CANONICAL_PREPARE_TIMEOUT_SECONDS", "60")
+        )
+    )
     toolbox_docx_provider: str = field(
         default_factory=lambda: os.getenv(
             "TOOLBOX_DOCX_PROVIDER", provider_default("toolbox_docx_provider")

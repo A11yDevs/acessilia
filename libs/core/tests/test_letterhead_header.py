@@ -7,11 +7,11 @@ two page_header lines to its right, above the title.
 
 from __future__ import annotations
 
+from assembly_support import assembled_pages
 from pddl_support import build_manifest
 from test_page_number_furniture import FOOTER_BOX, HEIGHT, WIDTH, _placed
 
 from acessilia_core.i18n import reset_request_locale, set_request_locale
-from acessilia_core.pipeline.payload import _manifest_pages_to_payload
 
 LINE_1_BOX = (117.0, 722.4, 241.4, 711.0)
 LINE_2_BOX = (117.0, 705.1, 270.2, 693.7)
@@ -38,7 +38,7 @@ def _letterhead():
 def _blocks(*elements):
     manifest = build_manifest(list(elements), [])
     manifest.pages[0].width, manifest.pages[0].height = WIDTH, HEIGHT
-    [page] = _manifest_pages_to_payload(manifest)
+    [page] = assembled_pages(manifest)
     return page["blocks"]
 
 
@@ -234,7 +234,7 @@ def _letterhead_text(document_language, interface_locale):
     manifest.language = document_language
     token = set_request_locale(interface_locale)
     try:
-        [page] = _manifest_pages_to_payload(manifest)
+        [page] = assembled_pages(manifest)
     finally:
         reset_request_locale(token)
     return page["blocks"][0]["text"]

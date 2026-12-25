@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import delivered
 from core_config_support import core_config
 from pddl_support import (
     build_element,
@@ -270,10 +271,10 @@ def test_a_run_replans_the_picture_a_region_became(monkeypatch, tmp_path) -> Non
     manifest = _manifest(("f-1", "x plus y"))
     orchestrator.information_structural = SimpleNamespace(process=lambda *a, **k: manifest)
 
-    payload = asyncio.run(orchestrator.execute(
-        tmp_path / "doc.pdf", tmp_path, structured_output=True,
+    payload = delivered(asyncio.run(orchestrator.execute(
+        tmp_path / "doc.pdf", tmp_path,
         config=CONFIG, model_calls=current_model_calls(), ports=RunPorts.none(),
-    ))
+    ))).payload
 
     assert payload["canonical_metadata"]["pddl_execution_status"] == "completed"
     assert verbalized == []
@@ -387,10 +388,10 @@ def test_a_placeholder_the_descriptions_read_as_a_formula_is_not_classified_agai
     manifest = build_manifest([build_element("x", element_type, text=text)], [])
     orchestrator.information_structural = SimpleNamespace(process=lambda *a, **k: manifest)
 
-    payload = asyncio.run(orchestrator.execute(
-        tmp_path / "doc.pdf", tmp_path, structured_output=True,
+    payload = delivered(asyncio.run(orchestrator.execute(
+        tmp_path / "doc.pdf", tmp_path,
         config=CONFIG, model_calls=current_model_calls(), ports=RunPorts.none(),
-    ))
+    ))).payload
 
     assert described == ["x"]
     assert classified == []

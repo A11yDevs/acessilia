@@ -59,8 +59,8 @@ async def test_readiness_rejects_invalid_contract_and_tries_next_endpoint(
     ) as client:
         response = await client.get("/ready")
     assert response.status_code == (200 if fallback else 503)
-    # The second endpoint answers for the extraction, then for the TXT/HTML
-    # export: its health, its catalogue and the storage.
+    # The second endpoint answers for the extraction, then for the assembly
+    # and the TXT/HTML export: their health, its catalogue and the storage.
     assert seen[0] == "first.test"
     assert set(seen[1:]) == ({"second.test"} if fallback else set())
 
@@ -97,12 +97,13 @@ async def test_readiness_probes_each_structural_provider_with_the_toolbox_key(mo
     assert response.status_code == 200
     assert {key for _, key in seen} == {"Bearer global-key"}
     paths = [path for path, _ in seen]
-    assert paths[:3] == [
+    assert paths[:4] == [
         "/v1/providers/docling/health",
+        "/v1/providers/docstruct-canonical/health",
         "/v1/providers/docstruct-export/health",
         "/v1/providers/mineru/health",
     ]
-    assert set(paths[3:]) == {"/v1/capabilities", "/v1/providers", "/v1/ready"}
+    assert set(paths[4:]) == {"/v1/capabilities", "/v1/providers", "/v1/ready"}
 
 
 @pytest.mark.asyncio

@@ -2,6 +2,32 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.76 — the Toolbox assembles the canonical document (AEP-0002, task 12B)
+
+The core no longer turns the accepted elements into pages, blocks and sections.
+`pipeline.assembly` asks `document.canonical.prepare@1` for them, in at most two
+calls, and accepts the answer only when every element sent is accounted for, the
+versions are known and no other metadata comes back. There is no local fallback
+(ADR-0003). The delivered document is the same, except where noted below.
+
+- **Breaking** `PddlAccessibilityOrchestrator.execute` returns an `ExecutedRun`
+  (the final manifest and what the run says of itself) and takes no
+  `structured_output`. `pipeline.delivery.deliver_run` turns it into the document
+  and the payload the cache keeps; `deliver_cached` serves a cached payload, and
+  entries written by earlier versions stay valid.
+- **Breaking** `build_pddl_structured_payload` becomes `build_run_payload`,
+  without the pages and the text. The functions that built pages and blocks, and
+  `invalidate_affected_conversions`, are removed: the Toolbox answers which
+  recorded conversions the document's final variables change.
+- A job restarted after its plan now delivers its document. Before, it suspended
+  whenever a formula still lacked its MathML or its speech. The assembly and the
+  conversions made for it are operations of the job's journal.
+- The document no longer carries metadata nobody listed, a `source_ref` that is
+  not a reference into the extraction, or table properties outside the contract.
+  They stay in the manifest, and the log names the keys, never their values. A
+  picture's failure reason that is not a code is delivered as `unknown_failure`.
+- The text of a table cell that came as a number is delivered as text.
+
 ## 0.3.75 — a formula nobody read is delivered as text, not as a formula (#1068)
 
 A PDF's text layer keeps a formula's characters and loses its structure: ½at²

@@ -3,12 +3,10 @@
 from types import SimpleNamespace
 
 import pytest
+from assembly_support import delivered_payload
 
 from acessilia_core.agents.model_calls import current_model_calls
-from acessilia_core.pipeline import (
-    payload as pipeline_payload,
-    preflight as pipeline_preflight,
-)
+from acessilia_core.pipeline import preflight as pipeline_preflight
 from acessilia_core.pipeline.handlers import (
     content as content_handlers,
     pictures as picture_method,
@@ -88,7 +86,7 @@ def test_diagnostic_payload_warns_about_failed_or_pending_execution(tmp_path, me
     plan, _ = orchestrator._build_plan(manifest)
     updated, report = orchestrator.executor.execute(plan, manifest, dry_run=False)
     assert report.status in {"failed", "replan-required"}
-    payload = pipeline_payload.build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=tmp_path / "doc.pdf", manifest=updated, plan=plan,
         planner_backend="internal", execution_report=report, comparison=None,
     )
@@ -111,7 +109,7 @@ async def test_orchestration_rejects_failed_or_exhausted_plan(monkeypatch, tmp_p
     monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", noop)
     monkeypatch.setattr(_table_method, "_enrich_table_structures", noop)
     with pytest.raises(RuntimeError, match="linearize-table"):
-        await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, structured_output=True, config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none())
+        await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none())
 
 
 @pytest.mark.asyncio

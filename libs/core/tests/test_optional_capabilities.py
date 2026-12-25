@@ -16,6 +16,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from assembly_support import delivered
 from core_config_support import core_config, toolbox_config
 from pddl_support import build_element, build_manifest, build_obligation
 
@@ -984,10 +985,10 @@ def test_a_degraded_method_reaches_the_output_and_the_log(monkeypatch, tmp_path)
     orchestrator = build_orchestrator(max_replans=1)
     orchestrator.information_structural = SimpleNamespace(process=lambda *a, **k: manifest)
 
-    payload = asyncio.run(orchestrator.execute(
-        tmp_path / "doc.pdf", tmp_path, structured_output=True, config=_config("enforce"),
+    payload = delivered(asyncio.run(orchestrator.execute(
+        tmp_path / "doc.pdf", tmp_path, config=_config("enforce"),
         model_calls=current_model_calls(), ports=RunPorts.none(),
-    ))
+    ))).payload
 
     availability = payload["canonical_metadata"]["pddl_toolbox_availability"]
     assert list(availability["degraded_methods"]) == ["picture-description"]

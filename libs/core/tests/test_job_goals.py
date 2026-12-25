@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
+from assembly_support import delivered_payload
 from pddl_support import (
     build_element,
     build_manifest,
@@ -25,7 +26,6 @@ from acessilia_core.pipeline.obligations import (
     replan_roots,
 )
 from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
-from acessilia_core.pipeline.payload import build_pddl_structured_payload
 from acessilia_core.planning.models import NominalPlan
 from acessilia_core.planning.planner_agent import PlannerAgent
 
@@ -69,7 +69,7 @@ def test_a_partial_plan_completes_while_an_open_job_goal_stays_deferred():
     assert all(snapshot["manifest"]["obligations"][1]["selected"] for snapshot in snapshots)
     assert manifest.obligations[1].deferred_reason is None
     PddlAccessibilityOrchestrator._check_unsatisfied(after, report)
-    payload = build_pddl_structured_payload(
+    payload = delivered_payload(
         file_path=Path("/tmp/goals.pdf"), manifest=after, plan=plan,
         planner_backend="internal", execution_report=report, comparison=None,
     )

@@ -95,6 +95,11 @@ EXEMPT_STRINGS: list[tuple[str, str]] = [
     (".env.example", "Comparações entre as duas extrações (#1130"),
     # The MP3 export's Toolbox settings (#643), commented like the neighbours.
     (".env.example", "Exportação MP3 (audio.synthesize)"),
+    # What a reader sees for a document without any text (#410 localizes it);
+    # Docstruct words them the same way.
+    ("libs/core/src/acessilia_core/pipeline/assembly_messages.py", "Este documento não possui texto extraível."),
+    ("libs/core/src/acessilia_core/pipeline/assembly_messages.py", " e pode requerer audiodescrição manual."),
+    ("libs/core/src/acessilia_core/pipeline/assembly_messages.py", "Documento sem texto extraivel;"),
     # Capability label used in the user-facing Toolbox failure message
     # ("<label> falhou na Toolbox"), as every other label in the registry.
     (

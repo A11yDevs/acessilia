@@ -27,6 +27,7 @@ import itertools
 from typing import Any
 
 import pytest
+from assembly_support import element_block
 from core_config_support import core_config
 from pddl_support import build_element, build_manifest, build_obligation
 
@@ -35,10 +36,7 @@ from acessilia_core.manifest.models import ManifestElement
 from acessilia_core.pipeline.canonical_builder import (
     build_canonical_document as build_core_canonical_document,
 )
-from acessilia_core.pipeline.elements import (
-    _element_to_block,
-    _table_element_has_structured_content,
-)
+from acessilia_core.pipeline.elements import _table_element_has_structured_content
 from acessilia_core.pipeline.enrichment.tables import (
     _backfill_table_from_existing_text,
     _tables_to_read,
@@ -203,7 +201,7 @@ def test_a_whitespace_table_keeps_its_blank_cell_and_exports_it(
     text: str, metadata: dict | None
 ) -> None:
     """The payload builder gives the block the AST the canonical path builds."""
-    block = _element_to_block(_table(text, copy.deepcopy(metadata)))
+    block = element_block(_table(text, copy.deepcopy(metadata)))
     assert block["table_ast"] == {"body": [{"cells": [{"text": ""}]}]}
     assert block["rows"] == [[text]]
 

@@ -37,6 +37,7 @@ import httpx
 import pytest
 
 from tests.differential import (
+    assembled_run,
     build_cases,
     inline_math_fake,
     jsonio,
@@ -484,6 +485,7 @@ def _install_differential_capabilities() -> None:
     table_normalize_fake.install()
     inline_math_fake.install()
     structure_arrange_fake.install()
+    assembled_run.install_in_a_process()
 
 
 def _subprocess_killed_worker(config_path: str) -> None:

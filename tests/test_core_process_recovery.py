@@ -61,7 +61,7 @@ import pytest
 import tests.differential.fake_toolbox as fake_module
 import tests.differential.runner as runner
 from acessilia_core.ports import PHASE_MANIFEST, PHASE_MEDIA
-from tests.differential import build_cases, structure_arrange_fake
+from tests.differential import assembled_run, build_cases, structure_arrange_fake
 from tests.differential.fake_toolbox import FakeToolbox
 from tests.differential.runner import run_case
 
@@ -280,6 +280,7 @@ def _killed_core(config_path: str) -> None:
     config = json.loads(Path(config_path).read_text(encoding="utf-8"))
     _qualify_sqlite()
     structure_arrange_fake.install()
+    assembled_run.install_in_a_process()
     from backend.config.settings import settings
     from backend.services.job_checkpoint import FileJobCheckpoints
     from backend.services.run_ports import checkpoint_options
@@ -311,6 +312,7 @@ def _resumed_core(config_path: str) -> None:
     config = json.loads(Path(config_path).read_text(encoding="utf-8"))
     _qualify_sqlite()
     structure_arrange_fake.install()
+    assembled_run.install_in_a_process()
     from acessilia_sdk.toolbox.recovery import (
         ToolboxRecoveryRequired,
         automatic_recovery,

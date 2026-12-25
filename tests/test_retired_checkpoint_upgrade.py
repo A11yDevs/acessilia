@@ -203,27 +203,14 @@ def test_a_0_3_36_job_migrates_its_plan_and_keeps_its_budgets(tmp_path, job_chec
     assert [element for kind, element in resumed["served"] if kind == "vlm"] == ["pic1", "pic2"]
 
 
-def _without_latex_normalized(document: Any) -> Any:
-    """``document`` without the field the retired method wrote."""
-    if isinstance(document, dict):
-        return {
-            key: _without_latex_normalized(value)
-            for key, value in document.items()
-            if key != "latex_normalized"
-        }
-    if isinstance(document, list):
-        return [_without_latex_normalized(item) for item in document]
-    return document
-
-
 @pytest.mark.parametrize(
     "failures", [[], ["math.convert", "math.verbalize"]], ids=["conversions", "no-conversion"]
 )
 def test_delimited_formulas_deliver_what_0_3_36_did(tmp_path, failures) -> None:
     """#977 review, 2.5: with the conversions or without them, a delimited
     formula gets the same text, MathML, verbalization, unsatisfied
-    obligations and Toolbox calls as when ``latex-normalizer`` ran; only the
-    field it wrote, which passed through to the block metadata, is gone."""
+    obligations and Toolbox calls as when ``latex-normalizer`` ran. The field
+    it wrote stays in the manifest: the assembly takes no key it does not know."""
     spec = {
         "description": "Delimited formulas, with and without the formula conversions (#804).",
         "elements": [
@@ -241,9 +228,8 @@ def test_delimited_formulas_deliver_what_0_3_36_did(tmp_path, failures) -> None:
     with _core_0_3_36():
         legacy = run_case(case)
 
-    assert "latex_normalized" in str(legacy["canonical"])
-    assert "latex_normalized" not in str(current["canonical"])
-    assert current["canonical"] == _without_latex_normalized(legacy["canonical"])
+    assert current["canonical"] == legacy["canonical"]
+    assert "latex_normalized" not in str(legacy["canonical"])
     assert (current["calls"], current["converted"]) == (legacy["calls"], legacy["converted"])
     assert current["unhandled"] == legacy["unhandled"] == []
     # The conversions strip the delimiters themselves.
