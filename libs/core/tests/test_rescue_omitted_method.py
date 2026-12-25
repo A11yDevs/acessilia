@@ -50,6 +50,7 @@ from acessilia_core.pipeline.handlers.rescue import (
 from acessilia_core.pipeline.obligations import NON_CRITICAL_OBLIGATION_KINDS
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients import ToolboxUnicodeRepairClient
+from acessilia_sdk.toolbox.errors import ToolboxProviderOutputInvalid
 
 
 @pytest.fixture(autouse=True)
@@ -314,6 +315,50 @@ def test_a_second_run_restores_nothing(tmp_path):
     assert [e.id for e in manifest.elements] == before
 
 
+def test_rescue_with_hierarchy_is_idempotent(tmp_path):
+    rows = [
+        _row("d-parent", "list_item", "Parent item", LOWER, 1),
+        _row("d-child", "list_item", "Child item", BOTTOM, 2,
+             parent_id="d-parent", parent_ref="#/texts/parent"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 3),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+
+    first = _rescue(manifest)
+    after_first = {
+        "elements": [
+            (
+                item.id,
+                item.parent_id,
+                item.parent_ref,
+                item.metadata.get("original_parent_ref"),
+            )
+            for item in manifest.elements
+        ],
+        "obligations": [item.model_dump() for item in manifest.obligations],
+    }
+    second = _rescue(manifest)
+
+    assert first.success and second.success
+    assert "already carry the primary provider's text" in second.message
+    assert {
+        "elements": [
+            (
+                item.id,
+                item.parent_id,
+                item.parent_ref,
+                item.metadata.get("original_parent_ref"),
+            )
+            for item in manifest.elements
+        ],
+        "obligations": [item.model_dump() for item in manifest.obligations],
+    } == after_first
+    rescued = _rescued_by_source_id(manifest)
+    assert rescued["d-child"].parent_id == rescued["d-parent"].id
+    assert rescued["d-child"].parent_ref == "#/texts/parent"
+    validate_delivered_manifest(manifest)
+
+
 def test_text_the_secondary_merged_into_another_block_is_not_duplicated(tmp_path):
     first, second = "The first sentence of the paragraph.", "And its second sentence."
     elements = [_adopted("m-1", "paragraph", f"{first} {second}", MIDDLE, 1)]
@@ -455,6 +500,54 @@ def test_a_failure_on_one_page_leaves_every_page_unchanged(tmp_path):
 
     assert not result.success
     assert "Pages 2 came from mineru" in result.message
+    assert manifest.model_dump() == before
+
+
+def test_invalid_answer_on_one_page_does_not_partially_apply_other_page_hierarchy(
+    tmp_path, fusion_compare
+):
+    page_one = [
+        _row("d-p1-parent", "list_item", "Page one parent", LOWER, 1, page=1),
+        _row("d-p1-child", "list_item", "Page one child", BOTTOM, 2, page=1,
+             parent_id="d-p1-parent"),
+        _row("d-p1-existing", "paragraph", "Page one body.", MIDDLE, 3, page=1),
+    ]
+    page_two = [
+        _row("d-p2-parent", "list_item", "Page two parent", LOWER, 1, page=2),
+        _row("d-p2-child", "list_item", "Page two child", BOTTOM, 2, page=2,
+             parent_id="d-p2-parent"),
+        _row("d-p2-existing", "paragraph", "Page two body.", MIDDLE, 3, page=2),
+    ]
+    manifest = _hierarchy_manifest(
+        tmp_path,
+        page_one,
+        pages={1: page_one, 2: page_two},
+        elements=[
+            _adopted("m-1", "paragraph", "Page one body.", MIDDLE, 1, page=1),
+            _adopted("m-2", "paragraph", "Page two body.", MIDDLE, 2, page=2),
+        ],
+        targets=["m-1", "m-2"],
+    )
+    before = manifest.model_dump()
+
+    def answer_page_one_and_break_page_two(document):
+        request = fusion_compare.requests[-1]
+        _select_rescue_sources(
+            document,
+            request,
+            {1: {"d-p1-parent", "d-p1-child"}, 2: {"d-p2-parent", "d-p2-child"}},
+        )
+        page_two_answer = next(
+            page for page in document["pages"] if page["page_number"] == 2
+        )
+        page_two_answer["insertions"][0]["secondary_source_index"] = 999
+
+    fusion_compare.mutate = answer_page_one_and_break_page_two
+
+    with pytest.raises(
+        ToolboxProviderOutputInvalid, match="secondary_source_index outside page 2"
+    ):
+        _rescue(manifest)
     assert manifest.model_dump() == before
 
 
@@ -662,18 +755,24 @@ def test_rescued_multi_element_cycle_is_broken_before_delivery(tmp_path):
         _row("d-a", "list_item", "First cycle item", LOWER, 1, parent_id="d-b"),
         _row("d-b", "list_item", "Second cycle item", BOTTOM, 2, parent_id="d-c"),
         _row("d-c", "list_item", "Third cycle item", FOOT, 3, parent_id="d-a"),
-        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 4),
+        _row("d-independent-parent", "list_item", "Independent parent", TOP, 4),
+        _row("d-independent-child", "list_item", "Independent child", (40, 140, 560, 180), 5,
+             parent_id="d-independent-parent"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 6),
     ]
     manifest = _hierarchy_manifest(tmp_path, rows)
 
     assert _rescue(manifest).success
 
     rescued = _rescued_by_source_id(manifest)
-    assert {"d-a", "d-b", "d-c"} <= rescued.keys()
+    assert {
+        "d-a", "d-b", "d-c", "d-independent-parent", "d-independent-child"
+    } <= rescued.keys()
     by_id = {item.id: item for item in rescued.values()}
     assert rescued["d-a"].parent_id == rescued["d-b"].id
     assert rescued["d-b"].parent_id == rescued["d-c"].id
     assert rescued["d-c"].parent_id is None
+    assert rescued["d-independent-child"].parent_id == rescued["d-independent-parent"].id
     for start in rescued.values():
         visited = set()
         node = start
@@ -681,6 +780,102 @@ def test_rescued_multi_element_cycle_is_broken_before_delivery(tmp_path):
             assert node.id not in visited
             visited.add(node.id)
             node = by_id[node.parent_id]
+    validate_delivered_manifest(manifest)
+
+
+def test_explicit_parent_ref_to_other_same_page_identity_blocks_selected_parent(
+    tmp_path, fusion_compare
+):
+    rows = [
+        _row("d-other", "list_item", "Other identity", TOP, 1,
+             source_ref="#/texts/other"),
+        _row("d-local", "list_item", "Selected local parent", LOWER, 2,
+             source_ref="#/texts/local"),
+        _row("d-child", "list_item", "Child with conflicting reference", BOTTOM, 3,
+             parent_id="d-local", parent_ref="#/texts/other"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 4),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+    fusion_compare.mutate = lambda document: _select_rescue_sources(
+        document,
+        fusion_compare.requests[-1],
+        {1: {"d-local", "d-child"}},
+    )
+
+    result = _rescue(manifest)
+
+    assert result.success, result.message
+    rescued = _rescued_by_source_id(manifest)
+    assert rescued["d-local"].source_ref == "#/texts/local"
+    assert rescued["d-child"].parent_id is None
+    assert rescued["d-child"].parent_ref is None
+    validate_delivered_manifest(manifest)
+
+
+def test_ambiguous_ids_conflicting_reference_and_independent_hierarchy_coexist(
+    tmp_path, fusion_compare
+):
+    invalid_duplicate = _row(
+        "d-ambiguous-parent", "unsupported-type", "Invalid duplicate parent", FOOT, 2
+    )
+    rows = [
+        _row("d-ambiguous-parent", "list_item", "Valid ambiguous parent", LOWER, 1),
+        invalid_duplicate,
+        _row("d-ambiguous-child", "list_item", "Child of ambiguous parent", BOTTOM, 3,
+             parent_id="d-ambiguous-parent"),
+        _row(
+            "d-conflicting-parent", "list_item", "Conflicting local parent",
+            (40, 740, 560, 750), 4, source_ref="#/texts/local-parent",
+        ),
+        _row("d-conflicting-child", "list_item", "Conflicting child", FOOT, 5,
+             parent_id="d-conflicting-parent", parent_ref="#/texts/remote-parent"),
+        _row("d-remote-parent", "list_item", "Remote identity", (40, 750, 560, 758), 6,
+             source_ref="#/texts/remote-parent"),
+        _row("d-independent-parent", "list_item", "Independent parent", TOP, 7,
+             source_ref="#/texts/independent-parent"),
+        _row("d-independent-child", "list_item", "Independent child", (40, 140, 560, 180), 8,
+             parent_id="d-independent-parent", parent_ref="#/texts/independent-parent"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 9),
+    ]
+    manifest = _hierarchy_manifest(tmp_path, rows)
+
+    def select_non_invalid_rows(document):
+        request = fusion_compare.requests[-1]
+        request_page = request["pages"][0]
+        wanted = {
+            "Valid ambiguous parent",
+            "Child of ambiguous parent",
+            "Conflicting local parent",
+            "Conflicting child",
+            "Independent parent",
+            "Independent child",
+        }
+        document["pages"][0]["insertions"] = [
+            {
+                "after_primary_id": None,
+                "secondary_source_index": index,
+                "source_element_id": donor["id"],
+            }
+            for index, donor in enumerate(request_page["secondary_elements"])
+            if donor["text"] in wanted
+        ]
+
+    fusion_compare.mutate = select_non_invalid_rows
+
+    result = _rescue(manifest)
+
+    assert result.success, result.message
+    rescued = {
+        item.text: item for item in manifest.elements
+        if item.metadata.get("rescued_by") == "rescue-omitted"
+    }
+    assert rescued["Child of ambiguous parent"].parent_id is None
+    assert rescued["Child of ambiguous parent"].parent_ref is None
+    assert rescued["Conflicting child"].parent_id is None
+    assert rescued["Conflicting child"].parent_ref is None
+    assert rescued["Independent child"].parent_id == rescued["Independent parent"].id
+    assert rescued["Independent child"].parent_ref == rescued["Independent parent"].source_ref
+    assert len([item for item in manifest.elements if item.metadata.get("rescued_by")]) == 6
     validate_delivered_manifest(manifest)
 
 

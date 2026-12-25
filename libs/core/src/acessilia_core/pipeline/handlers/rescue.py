@@ -248,20 +248,8 @@ def _handle_rescue_omitted_method(
     assert plan is not None
     secondary, routed, kept = plan.secondary, plan.routed, plan.kept
 
-    donor_identity_counts = {
-        page: Counter(
-            row["id"]
-            for row in secondary.replaced_primary[page]
-            if isinstance(row.get("id"), str)
-        )
-        for page in routed
-    }
-    primary_source_identities = _primary_source_identity_index(
-        secondary.replaced_primary,
-        manifest.elements,
-        primary_provider=str(
-            (manifest.extractor.configuration or {}).get("toolbox_provider") or ""
-        ),
+    donor_identity_counts, primary_source_identities = _rescue_identity_evidence(
+        manifest, secondary, routed
     )
     donors = {
         page: _primary_elements(secondary.replaced_primary[page], page)
@@ -333,6 +321,31 @@ def _handle_rescue_omitted_method(
         ),
         artifacts=[] if artifact is None else [artifact],
     )
+
+
+def _rescue_identity_evidence(
+    manifest: ProcessingManifest,
+    secondary: _SecondaryExtraction,
+    routed: Sequence[int],
+) -> tuple[dict[int, Counter[str]], dict[str, set[tuple[int, str]]]]:
+    """Prepare donor counts and primary source identities for routed pages."""
+    donor_identity_counts = {
+        page: Counter(
+            row["id"]
+            for row in secondary.replaced_primary[page]
+            if isinstance(row.get("id"), str)
+        )
+        for page in routed
+    }
+    primary_provider = str(
+        (manifest.extractor.configuration or {}).get("toolbox_provider") or ""
+    )
+    primary_source_identities = _primary_source_identity_index(
+        secondary.replaced_primary,
+        manifest.elements,
+        primary_provider=primary_provider,
+    )
+    return donor_identity_counts, primary_source_identities
 
 
 def _rescue_page_inputs(
@@ -507,17 +520,19 @@ def _primary_source_identity_index(
                 identities.setdefault(source_ref, set()).add((page, donor_id))
     if primary_provider:
         for element in retained_elements:
-            page = element.page_number
+            element_page = element.page_number
             provider = element.metadata.get("provider")
             if (
-                page is None
-                or page in replaced_primary
+                element_page is None
+                or element_page in replaced_primary
                 or (provider is not None and provider != primary_provider)
                 or element.metadata.get("fusion_provider")
                 or element.source_ref is None
             ):
                 continue
-            identities.setdefault(element.source_ref, set()).add((page, element.id))
+            identities.setdefault(element.source_ref, set()).add(
+                (element_page, element.id)
+            )
     return identities
 
 
@@ -550,37 +565,78 @@ def _rebuild_rescued_hierarchy(
             key=lambda item: (item[0].reading_order, item[0].id),
         ):
             donor_id = donor.id
-            if donor_counts[donor_id] != 1:
-                continue
             parent_id = donor.parent_id
-            if parent_id is None or donor_counts.get(parent_id, 0) != 1:
+            parent = _selected_rescued_parent(
+                donor,
+                child,
+                page,
+                donor_counts,
+                selected_by_id,
+                primary_source_identities,
+            )
+            if parent is None or parent_id is None:
                 continue
-            parent = selected_by_id.get(parent_id)
-            if parent is None or parent.id == child.id:
-                continue
-
-            parent_ref = donor.parent_ref
-            if parent_ref is not None and primary_source_identities is not None:
-                candidate_identity = (page, parent_id)
-                if any(
-                    identity != candidate_identity
-                    for identity in primary_source_identities.get(parent_ref, set())
-                ):
-                    continue
-
             if _rescued_parent_creates_cycle(donor_id, parent_id, accepted_parent):
                 continue
-
-            child.parent_id = parent.id
-            child.parent_ref = donor.parent_ref
-            if (
-                child.parent_ref is not None
-                and parent.source_ref is not None
-                and child.parent_ref != parent.source_ref
-            ):
-                child.metadata["original_parent_ref"] = child.parent_ref
-                child.parent_ref = parent.source_ref
+            _set_rescued_parent_link(child, parent, donor.parent_ref)
             accepted_parent[donor_id] = parent_id
+
+
+def _selected_rescued_parent(
+    donor: ManifestElement,
+    child: ManifestElement,
+    page: int,
+    donor_counts: Mapping[str, int],
+    selected_by_id: Mapping[str, ManifestElement],
+    primary_source_identities: Mapping[str, set[tuple[int, str]]] | None,
+) -> ManifestElement | None:
+    """Resolve a selected, unique, same-page parent when its reference agrees."""
+    if donor_counts[donor.id] != 1:
+        return None
+    parent_id = donor.parent_id
+    if parent_id is None or donor_counts.get(parent_id, 0) != 1:
+        return None
+    parent = selected_by_id.get(parent_id)
+    if parent is None or parent.id == child.id:
+        return None
+    if _parent_ref_conflicts(
+        donor.parent_ref,
+        (page, parent_id),
+        primary_source_identities,
+    ):
+        return None
+    return parent
+
+
+def _parent_ref_conflicts(
+    parent_ref: str | None,
+    candidate_identity: tuple[int, str],
+    primary_source_identities: Mapping[str, set[tuple[int, str]]] | None,
+) -> bool:
+    """Whether an explicit parent reference identifies another primary row."""
+    if parent_ref is None or primary_source_identities is None:
+        return False
+    return any(
+        identity != candidate_identity
+        for identity in primary_source_identities.get(parent_ref, set())
+    )
+
+
+def _set_rescued_parent_link(
+    child: ManifestElement,
+    parent: ManifestElement,
+    parent_ref: str | None,
+) -> None:
+    """Apply a parent edge and retain any legacy reference as metadata."""
+    child.parent_id = parent.id
+    child.parent_ref = parent_ref
+    if (
+        child.parent_ref is not None
+        and parent.source_ref is not None
+        and child.parent_ref != parent.source_ref
+    ):
+        child.metadata["original_parent_ref"] = child.parent_ref
+        child.parent_ref = parent.source_ref
 
 
 def _rescued_parent_creates_cycle(
