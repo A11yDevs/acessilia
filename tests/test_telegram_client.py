@@ -34,6 +34,7 @@ from frontend.telegram.messages import (
     MSG_MODE_MEDIO_ON,
     MSG_MODE_NORMAL_ON,
     MSG_MODE_OCR_ON,
+    MSG_PACKAGE_CHECK_ORIGINAL,
     MSG_PACKAGE_PDF_UA_MISSING,
     MSG_TELEGRAM_FILE_TOO_LARGE,
 )
@@ -267,6 +268,31 @@ def test_the_download_message_says_the_html_is_missing_in_the_user_locale(doc_mo
 
     assert LOG_HTML_TOO_MANY_IMAGES in text
     assert LOG_HTML_TOO_MANY_IMAGES not in plain
+
+
+def test_the_download_message_lists_what_to_check_in_the_original(doc_module_isolated):
+    status = {**_done_status(), "avisos": ["Check page 7 of the original.", "Check <b> on page 9."]}
+    token = set_request_locale("en")
+    try:
+        text = doc_module_isolated._download_message(status, None)
+        plain = doc_module_isolated._download_message(_done_status(), None)
+    finally:
+        reset_request_locale(token)
+
+    listed = f"{MSG_PACKAGE_CHECK_ORIGINAL}\n- Check page 7 of the original.\n- Check &lt;b&gt; on page 9."  # the bot sends HTML
+    assert listed in text
+    assert MSG_PACKAGE_CHECK_ORIGINAL not in plain
+
+
+def test_a_long_list_of_points_to_check_never_costs_the_link(doc_module_isolated):
+    pages = ", ".join(map(str, range(1, 2000)))
+    status = {**_done_status(), "avisos": [f"Check pages {pages} of the original."]}
+
+    text = doc_module_isolated._download_message(status, "user@example.invalid")
+
+    assert "http://localhost:8000/api/v1/download/tok123" in text
+    assert "user@example.invalid" in text
+    assert len(text.encode("utf-16-le")) // 2 <= 4096 and text.endswith("…")
 
 
 def test_document_flow_sends_the_download_link_in_the_user_locale(

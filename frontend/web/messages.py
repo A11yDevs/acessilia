@@ -126,6 +126,7 @@ WEB_JOB_FAILURE_EMAIL_FAILED = (
 WEB_JOB_UNAVAILABLE = "Job status is temporarily unavailable. Refresh this page to try again."
 WEB_JOB_STATUS = "Status"
 WEB_JOB_ERRORS = "Processing notices"
+WEB_JOB_WARNINGS = "Check in the original document"
 WEB_JOB_HOME = "Send another document"
 
 WEB_JOB_EMAIL_UNKNOWN = "Email delivery could not be confirmed. You can download your files here."

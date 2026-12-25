@@ -86,6 +86,8 @@ MSG_DOWNLOAD_LINK_EMAILED: str = "✅ Download link sent to {email}!"
 MSG_ACCESSIBLE_PACKAGE_READY: str = (
     "✅ Accessible package generated!\n\n📥 Download link (valid for 7 days):\n{url}"
 )
+#: Title of the list of points to check, appended to the completion reply of a document with warnings.
+MSG_PACKAGE_CHECK_ORIGINAL: str = "⚠️ Check in the original document:"
 #: Warning appended to the completion reply when the package has no PDF because PDF/UA failed.
 MSG_PACKAGE_PDF_UA_MISSING: str = (
     "⚠️ The PDF/UA could not be generated, the package's only PDF: "

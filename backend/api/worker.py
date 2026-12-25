@@ -938,15 +938,15 @@ class JobExecutor:
             )
             download_url = build_download_url(token)
             state_manager.registrar_download_url(task_id, download_url)
+            warnings = _document_warnings(canonical)
             state_manager.atualizar(
                 task_id, etapa=t(STAGE_PROCESSING_COMPLETED), progresso=1.0,
                 status="done", resultado=json.dumps(canonical, ensure_ascii=False),
                 email_delivery="pending" if job.email else None,
+                avisos=warnings,
             )
             result_published = True
-            await self._finish_attempt(
-                task_id, attempt_id, state="completed", outcome=outcome
-            )
+            await self._finish_attempt(task_id, attempt_id, state="completed", outcome=outcome)
             await finalizar_conversao(
                 task_id=task_id,
                 status="done",
@@ -962,7 +962,7 @@ class JobExecutor:
                         job.filename,
                         download_url=download_url,
                         completed_formats=completed_formats,
-                        warnings=[*optional_errors, *_document_warnings(canonical)],
+                        warnings=[*optional_errors, *warnings],
                         audit=audit_lines,
                     )
                 except Exception:
@@ -1128,7 +1128,7 @@ def _build_zip_package(zip_path: Path, out_paths: list[Path]) -> None:
 
 
 def _document_warnings(canonical: dict[str, Any]) -> list[str]:
-    """What a delivered document leaves for its reader to check, for the e-mail.
+    """What a delivered document leaves for its reader to check, for the job's status and the e-mail.
 
     The PDDL obligations still open, of which only non-critical ones get here (a
     dropped block, an unapplied adjudication), and the content that looks misread.

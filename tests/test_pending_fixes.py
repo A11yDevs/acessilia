@@ -326,6 +326,54 @@ async def test_result_email_reports_what_a_delivered_document_left_open(
     assert len(warnings) == 2 and "22" in warnings[1]
 
 
+@pytest.mark.asyncio
+async def test_a_job_without_email_says_in_its_status_what_to_check(
+    isolated_runtime, monkeypatch, tmp_path, fake_pdf_ua_audit
+):
+    source = tmp_path / "doc.pdf"
+    source.write_bytes(b"%PDF")
+    job_store.save_request("quiet", "capability", {}, {"status": "queued"})
+    rows = [{"cells": [{"text": text} for text in row]} for row in (("a", "b"), ("c",))]
+    table = {
+        "id": "t", "type": "table", "table_ast": {"body": rows},
+        "source_location": {"page_number": 7},
+    }
+
+    async def process(*a, **kw):
+        return {"title": "Example", "sections": [{"id": "s", "title": "S", "level": 1, "blocks": [table]}]}
+
+    async def audio(text, destination, voice, **kw):
+        destination.write_bytes(b"audio")
+
+    monkeypatch.setattr("backend.service.process", process)
+    for name in ["export_txt", "export_docx", "export_pdf_ua", "export_accessible_document"]:
+        monkeypatch.setattr(worker, name, lambda document, path, *a, **kw: path.write_text("output"))
+    monkeypatch.setattr(worker, "export_mp3", audio)
+    executor = worker.JobExecutor()
+    try:
+        await executor.run(worker.ApiJob("quiet", source, "doc.pdf"))
+    finally:
+        executor._executor.shutdown(wait=True)
+
+    live = (await worker.get_job_status_async("quiet"))["avisos"]
+    assert len(live) == 1 and "7" in live[0]
+    # After a restart only the stored status is left.
+    worker.state_manager._tasks.clear()
+    assert (await worker.get_job_status_async("quiet"))["avisos"] == live
+
+
+@pytest.mark.asyncio
+async def test_a_job_stored_before_the_warnings_existed_has_none(isolated_runtime):
+    from backend.api.routes.jobs import job_status
+
+    job_store.save_request("old", "capability", {}, {"status": "queued"})
+    job_store.save_status("old", {"task_id": "old", "status": "done", "progresso": 1.0})
+
+    status = await job_status.__wrapped__(request=None, task_id="old")
+
+    assert (status.status, status.avisos) == ("done", [])
+
+
 def test_terminal_job_is_not_overwritten_by_delayed_cancel(isolated_runtime):
     job_store.save_request("race", "secret", {}, {"status": "processing"})
     job_store.save_status("race", {"status": "cancelled", "fim": 10})
