@@ -14,12 +14,18 @@ import pytest
 from canonical_export_support import (
     CanonicalExportRecorder,
     HttpToolbox,
+    ast_of,
+    rendered,
     use_real_transport,
 )
 from core_config_support import export_config, toolbox_config
+from operations_support import FakeOperations
 
 import acessilia_core
-from acessilia_core.export import canonical_export as module
+from acessilia_core.export import (
+    canonical_export as module,
+    delivery_operations as module_operations,
+)
 from acessilia_core.export.markers import with_object_markers
 from acessilia_core.export.pandoc_exporter import export_accessible_document
 from acessilia_core.i18n import reset_request_locale, set_request_locale
@@ -105,9 +111,10 @@ def test_the_request_carries_the_unfiltered_document_and_no_metadata(
     [request] = canonical_export.requests
     normalized = sanitize_canonical_document(document)
     del normalized["metadata"]
+    normalized["id"] = "document"  # not the one drawn for this delivery
     assert request["document"] == normalized
     assert request["source"] == {
-        "document_id": "doc-1",
+        "document_id": "document",
         "revision": document_digest(normalized),
         "digest": document_digest(normalized),
     }
@@ -292,3 +299,63 @@ def test_the_core_does_not_import_the_renderers():
                 found.append(f"{path.relative_to(root)}:{node.lineno}")
     assert not found
     assert not list((root / "export" / "renderers").glob("*.py"))
+
+
+@pytest.mark.parametrize("format_name", ["txt", "html", "docx", "pdf_ua"])
+def test_two_deliveries_of_a_document_ask_for_the_same_file(format_name):
+    """The document's ``id`` is drawn at each delivery; a resumed job must not see it (ADR-0020)."""
+    document = {"language": "en", "title": "T", "sections": [], "metadata": {}}
+
+    first, second = (
+        module.outbound_document({**document, "id": drawn}, format_name)
+        for drawn in ("doc-1", "doc-2")
+    )
+
+    assert first == second
+
+
+@pytest.mark.parametrize("format_name", ["txt", "html", "docx", "pdf_ua"])
+def test_no_file_depends_on_the_id_of_the_document(format_name):
+    """The Toolbox gets a technical ``id``; a renderer that used it would show the wrong one."""
+    def file(drawn):
+        content = rendered({
+            "document": _document(id=drawn), "format": format_name,
+            "authorization": {"profile": format_name, "options": {}},
+        })
+        if format_name in ("txt", "html"):
+            return content
+        # The Toolbox takes this copy of the input out before it calls the renderer.
+        return {key: value for key, value in ast_of(content).items() if key != "source_document"}
+
+    assert file("doc-1") == file("document")
+
+
+def test_whatever_changes_the_file_changes_the_operation(canonical_export, tmp_path):
+    """Equal documents share an operation only when the file asked for is the same."""
+    operations = FakeOperations()
+
+    def identity(document=None, *, format_name="html", locale="en", **options):
+        token = set_request_locale(locale)
+        reset = module_operations.DELIVERY_OPERATIONS.set(operations)
+        try:
+            module.export_canonical(
+                document or _document(), tmp_path / "file", format_name=format_name,
+                toolbox=TOOLBOX, **options,
+            )
+        finally:
+            module_operations.DELIVERY_OPERATIONS.reset(reset)
+            reset_request_locale(token)
+        return operations.begins[-1]["request_fingerprint"]
+
+    asked = [
+        identity(),
+        identity(_document(title="Other")),
+        identity(_document(language="pt-BR")),
+        identity(_document(source={"name": "other.pdf"})),
+        identity(locale="pt_BR"),  # the labels of the page
+        *(identity(format_name=name) for name in ("txt", "docx", "pdf_ua")),
+        identity(format_name="pdf_ua", recovery_attempts=3),
+    ]
+
+    assert len(set(asked)) == len(asked)
+    assert identity(_document(id="doc-2")) == asked[0]

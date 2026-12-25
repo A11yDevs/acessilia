@@ -2,6 +2,15 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.80 — um job retomado repete as exportações com a mesma operação (#1288)
+
+- O `id` do documento, sorteado a cada entrega, não vai mais no pedido de exportação:
+  a Toolbox recebe um valor fixo, nos quatro formatos. Com o sorteado, um job retomado
+  pedia os mesmos arquivos com outras operações, contra a ADR-0020, e a Toolbox podia
+  renderizá-los de novo. Os arquivos entregues não mudam.
+- As operações e as entradas de cache da Toolbox de exportações feitas por um Core
+  anterior não são reaproveitadas.
+
 ## 0.3.79 — a recusa da identidade da Toolbox é registrada como é (#1280)
 
 Com `TOOLBOX_VERIFY_AUTHORITY` ligada, uma chamada pode terminar porque a

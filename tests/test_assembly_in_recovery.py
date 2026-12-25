@@ -306,6 +306,45 @@ async def test_a_pilot_job_that_crashes_in_its_assembly_finishes_under_the_same_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("format_name", ["txt", "html", "docx", "pdf_ua"])
+async def test_a_job_that_crashed_in_an_export_repeats_the_same_operation(
+    format_name, restarted, respx_mock, canonical_prepare, canonical_export, tmp_path, monkeypatch
+):
+    """Its document is assembled again, and what is sent for each file does not change (#1288)."""
+
+    class Crash(BaseException):
+        """The process ended here, after the call left."""
+
+    def crash(answer):
+        if answer["document"]["format"] == format_name:
+            raise Crash
+
+    def exports():
+        return {
+            entry.operation_id
+            for entry in operation_journal.list_task_entries(TASK)
+            if entry.capability.startswith("document.export.")
+        }
+
+    respx_mock.post(url__regex=rf"{BASE}/.*").mock(side_effect=_math_answer)
+    canonical_export.change = crash
+    with monkeypatch.context() as ended, pytest.raises(Crash):
+        ended.setattr(job_checkpoint, "clear", lambda _task_id: None)
+        await restarted()
+    (tmp_path / "doc.pdf").write_bytes(b"%PDF-assembly-recovery")
+    left, asked = exports(), list(canonical_export.requests)
+    canonical_export.change = lambda _answer: None
+
+    outcome, status, _kept = await restarted()
+
+    assert outcome == "done", status
+    assert left and left <= exports()
+    # One operation for each file, however many times it was asked.
+    assert len(exports()) == 4
+    assert canonical_export.requests[len(asked):][:len(asked)] == asked
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("stopped", ["assembly", "export"])
 async def test_a_pilot_job_that_crashed_in_its_delivery_never_comes_back_from_a_backup(
     stopped, restarted, isolated_worker, respx_mock, canonical_prepare, canonical_export, tmp_path, monkeypatch

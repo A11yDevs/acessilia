@@ -2,6 +2,15 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.80 — a resumed job repeats its exports under the same operation (#1288)
+
+- The document's `id`, drawn at each delivery, no longer goes in the export request:
+  the Toolbox gets a fixed one, in the four formats. With the drawn one, a resumed
+  job asked for the same files under other operations, against ADR-0020, and the
+  Toolbox could render them again. The delivered files do not change.
+- The operations and the Toolbox cache entries of exports made by an earlier Core are
+  not reused.
+
 ## 0.3.79 — a refused Toolbox identity is recorded as what it is (#1280)
 
 With `TOOLBOX_VERIFY_AUTHORITY` on, a call can end because the Toolbox's
