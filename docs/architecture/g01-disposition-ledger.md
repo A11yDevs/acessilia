@@ -19,17 +19,17 @@ counterpart ([acessilia-toolbox#389](https://github.com/A11yDevs/acessilia-toolb
 | A02 | ADRs 0028, 0029, 0030 and 0038 Accepted. 0027 Proposed until 2027-03-31, 0037 until 0.4.0, 0042 and 0043 until after 0.3.0 ([decision of 2026-12-14](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7705518056)). 0044 Proposed until the G07/G08 run ([D1](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7709823220)) | Resolved; 0044 is reassessed after the run |
 | A03 | ADR-0028 Accepted; P2, P3 and principle 2.5 amended in constitution 4.0.0 | Resolved |
 | A04 | The last eight Docstruct computations left the Core ([#1305](https://github.com/A11yDevs/acessilia/issues/1305)); `libs/README.md` limits in-process use to the contract modules | Resolved in the documents; the migration evidence belongs to G02 and G03 |
-| A05 | ADR-0027 keeps its disposition. The Toolbox constitution names REST as the primary transport of 0.3.0, by addendum | Resolved when the Toolbox addendum merges |
+| A05 | ADR-0027 keeps its disposition. The Toolbox constitution names REST as the primary transport of 0.3.0, by addendum | Resolved: [acessilia-toolbox#389](https://github.com/A11yDevs/acessilia-toolbox/pull/389) merged |
 | A06 | 0036 and 0041 Accepted; 0037 stays experimental and 0.3.0 does not require it | Resolved |
 | A07 | The Toolbox constitution cites ADR-0015 | Resolved |
 | A08 | ADR-0002 is not edited. `docs/architecture.md` and `libs/README.md` link ADR-0016 | Resolved |
 | A09 | The overview and the library README separate the core package from the service | Resolved |
 | A10 | Constitution 5.0.1 separates the purpose from the channels | Resolved |
 | A11 | The SDK's i18n module is generic plumbing; each component supplies its own catalogs | Resolved |
-| A12 | Per-criterion disposition across #735, #632, #639, #640 and #804 | **Open** |
+| A12 | Per-criterion disposition across #735, #632, #639, #640 and #804, [published in #735](https://github.com/A11yDevs/acessilia/issues/735#issuecomment-8105062512). The run records times and memory as a reference, with no performance target for 0.3.0 | Resolved; the evidence of the remaining criteria comes from the run |
 | A13 | Historical issues keep their language | Resolved, no action |
 | A14 | The Toolbox constitution's amendment history is enough for 0.3.0; wider harmonization comes later | Deferred |
-| A15 | Guard map to publish in #735 | **Open** |
+| A15 | Guard map [published in #735](https://github.com/A11yDevs/acessilia/issues/735#issuecomment-8105062512), with the four gaps that remain | Resolved; the indirect Docstruct uses stay in #779 (0.4.0) |
 | A16 | `math.recognize@2` served by `pp-formulanet` ([#1245](https://github.com/A11yDevs/acessilia/pull/1245)), with the [envelope approved for 0.3.0](../logical-commitment-pilot.md#the-envelope-approved-for-030) | Decided; the evidence comes from the run |
 | A17 | The core planning manifest has its own contract, on by default since Core 0.3.88 ([#908](https://github.com/A11yDevs/acessilia/issues/908)) | Implemented; the evidence comes from the run |
 | A18 | Reference-only operation, the bootstrap reconsideration and provider competition stay in 0.4.0 (#914, #816, #818) | Deferred |
