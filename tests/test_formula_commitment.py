@@ -633,10 +633,11 @@ def test_the_superseded_plan_stays_superseded_after_a_restart(toolbox):
 
 
 def _resume_from(job, snapshot):
-    from acessilia_core.manifest.models import ProcessingManifest
+    from acessilia_core.manifest.contracts import ManifestOrigin, read_planning_manifest
     from acessilia_core.pipeline.checkpointing import execution_resume
 
-    resume = execution_resume(snapshot, ProcessingManifest.model_validate(snapshot["manifest"]))
+    saved = read_planning_manifest(snapshot["manifest"], origin=ManifestOrigin.CORE_CHECKPOINT)
+    resume = execution_resume(snapshot, saved)
     _, report = job.executor(job.pilot()).execute(job.plan, job.manifest, resume=resume, replan_budget=(0, 3))
     return report
 

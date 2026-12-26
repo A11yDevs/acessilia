@@ -22,6 +22,7 @@ from pddl_support import READ, build_element, build_manifest, build_orchestrator
 from acessilia_core.export import pandoc_exporter
 from acessilia_core.export.messages import MSG_CANONICAL_SCHEMA_FAILED
 from acessilia_core.i18n import t
+from acessilia_core.manifest.contracts import CorePlanningManifest
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.checkpointing import RunCheckpoints
 from acessilia_core.pipeline.formula_conversions import record_conversion
@@ -91,7 +92,9 @@ def test_bootstrap_extraction_neither_generates_nor_requires_a_plan(tmp_path):
         orchestrator._load_or_extract_manifest(ctx, presentation=False, media_configuration={})
     )
 
-    assert extracted is manifest
+    # The extraction itself, under the contract a new job starts with (#908).
+    assert type(extracted) is CorePlanningManifest
+    assert extracted.elements == manifest.elements
     assert orchestrator.information_structural.calls == 1
     assert port.saved == [PHASE_MANIFEST]
     assert PHASE_PLAN not in port.saved

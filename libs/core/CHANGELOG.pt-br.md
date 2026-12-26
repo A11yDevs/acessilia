@@ -2,6 +2,15 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.88 — os jobs novos gravam o manifesto de planejamento próprio do Core (#908)
+
+- `CORE_PLANNING_MANIFEST_WRITES` e `DocumentConfig.core_planning_manifest` são ligados por
+  padrão. Os checkpoints de um job novo guardam `core-planning-manifest:1.0.0`, uma
+  identidade que só o Core publica; por isso, a exceção da ADR-0031 não o cobre mais.
+- Um job já iniciado mantém o seu contrato até terminar. Os arquivos entregues não mudam.
+- Antes de voltar para uma versão anterior à 0.3.68, desligue a opção e deixe os jobs novos
+  terminarem: veja `docs/core-planning-manifest.pt-br.md`.
+
 ## 0.3.87 — as colunas duvidosas de uma tabela sem cabeçalho marcado são avisadas (#1307, #1312)
 
 - O aviso da 0.3.86 só examinava um cabeçalho marcado pela leitura. Quando a leitura não

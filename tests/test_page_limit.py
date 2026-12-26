@@ -24,7 +24,7 @@ from acessilia_core.pipeline.handlers import (
 )
 from acessilia_core.ports import RunPorts
 from tests.core_config_support import core_config
-from tests.pddl_support import build_orchestrator
+from tests.pddl_support import build_element, build_manifest, build_orchestrator
 
 # The Toolbox's ``media.inspect`` document (``artifact/media-inspection@1``,
 # pure-media-inspect 1.1.0) for tests/fixtures/tutorials/java-oo-3pgs.pdf.
@@ -42,7 +42,9 @@ def _limit(max_pages: int):
 
 def _orchestrator_with_pages(count: int):
     orchestrator = build_orchestrator()
-    manifest = SimpleNamespace(pages=[object()] * count)
+    manifest = build_manifest([build_element("p", "paragraph", text="Text.")], [])
+    manifest.pages = [manifest.pages[0].model_copy(update={"page_number": n}) for n in range(1, count + 1)]
+    manifest.summary.page_count = count
     orchestrator.information_structural = SimpleNamespace(
         process=lambda *args, **kwargs: manifest
     )

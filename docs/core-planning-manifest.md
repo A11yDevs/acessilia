@@ -15,8 +15,9 @@ The Toolbox publishes a different schema under the historical identity, the
 exception of [ADR-0031](adr/0031-job-goals-and-plan-selection.md). The Core's own
 contract ends that ambiguity for the jobs that use it.
 
-`CORE_PLANNING_MANIFEST_WRITES` (default `false`) makes **new** jobs write the
-Core's own contract. This version does not turn it on.
+Since Core 0.3.88, **new** jobs write the Core's own contract:
+`CORE_PLANNING_MANIFEST_WRITES` is `true` by default. With `false`, new jobs write the
+historical one and depend on that exception again.
 
 ## When the option counts
 
@@ -44,18 +45,23 @@ A resumed job checks this first, in all its manifest, enrichment, plan and execu
 checkpoints. That includes the ones it would discard, such as an execution of
 another plan. The experimental causal checkpoint keeps its own integrity check.
 
-## Turning it on
+## Upgrading
 
-1. Deploy a version that **reads** both contracts to every process that runs or
-   resumes jobs. Keep the option off.
-2. Check that no process of an older version is left.
-3. Only then set `CORE_PLANNING_MANIFEST_WRITES=true` and restart the processes.
+Every process that runs or resumes jobs must **read** both contracts before any of them
+writes the new one. Core 0.3.68 and newer read both.
 
-In the other order, an older process can pick up a job it cannot read.
+- **From 0.3.68 or newer,** upgrade as usual. A `CORE_PLANNING_MANIFEST_WRITES=false`
+  left in the environment keeps the option off: remove it, or set it to `true`.
+- **From an older version, with more than one process,** set the option to `false` first,
+  upgrade every process, check that no older one is left, and only then remove the
+  setting and restart. In the other order, an older process can pick up a job it cannot
+  read.
 
-Do not turn it on together with the causal profile (`PDDL_PLANNING_PROFILE=causal@1`)
-until a test shows that a causal checkpoint whose manifest has an unknown contract
-suspends the job, instead of restarting it under the `incompatible` policy.
+The option also works with the experimental causal profile
+(`PDDL_PLANNING_PROFILE=causal@1`). A causal checkpoint whose manifest has an unknown or
+a different contract is refused and kept for diagnosis; it is not restarted under the
+`incompatible` policy. The causal stage then falls back to the delivery of
+`obligations@2.4`.
 
 ## Going back
 

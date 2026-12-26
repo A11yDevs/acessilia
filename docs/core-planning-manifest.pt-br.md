@@ -15,8 +15,9 @@ A Toolbox publica um schema diferente com a identidade histórica, que é a exce
 da [ADR-0031](adr/0031-job-goals-and-plan-selection.pt-br.md). O contrato próprio do
 Core acaba com essa ambiguidade para os jobs que o usam.
 
-`CORE_PLANNING_MANIFEST_WRITES` (padrão `false`) faz os jobs **novos** gravarem o
-contrato próprio do Core. Esta versão não liga a opção.
+Desde o Core 0.3.88, os jobs **novos** gravam o contrato próprio do Core:
+`CORE_PLANNING_MANIFEST_WRITES` é `true` por padrão. Com `false`, os jobs novos gravam o
+histórico e voltam a depender daquela exceção.
 
 ## Quando a opção vale
 
@@ -45,18 +46,24 @@ enriquecimento, plano e execução. Isso inclui os que ele descartaria, como a e
 de outro plano. O checkpoint causal, experimental, mantém a própria verificação de
 integridade.
 
-## Como ligar
+## Como atualizar
 
-1. Implante uma versão que **lê** os dois contratos em todos os processos que
-   executam ou retomam jobs. Mantenha a opção desligada.
-2. Confira que não resta nenhum processo de uma versão mais antiga.
-3. Só então defina `CORE_PLANNING_MANIFEST_WRITES=true` e reinicie os processos.
+Todos os processos que executam ou retomam jobs precisam **ler** os dois contratos antes
+que algum deles grave o novo. O Core 0.3.68 e as versões mais novas leem os dois.
 
-Na ordem contrária, um processo antigo pode pegar um job que não consegue ler.
+- **A partir da 0.3.68 ou mais nova,** atualize como de costume. Um
+  `CORE_PLANNING_MANIFEST_WRITES=false` deixado no ambiente mantém a opção desligada:
+  retire-o ou mude para `true`.
+- **A partir de uma versão mais antiga, com mais de um processo,** defina antes a opção
+  como `false`, atualize todos os processos, confira que não resta nenhum antigo e só
+  então retire a definição e reinicie. Na ordem contrária, um processo antigo pode pegar
+  um job que não consegue ler.
 
-Não ligue a opção junto com o perfil causal (`PDDL_PLANNING_PROFILE=causal@1`) enquanto
-não houver um teste de que um checkpoint causal cujo manifesto tem contrato desconhecido
-suspende o job, em vez de reiniciá-lo pela política `incompatible`.
+A opção também funciona com o perfil causal, experimental
+(`PDDL_PLANNING_PROFILE=causal@1`). Um checkpoint causal cujo manifesto tem um contrato
+desconhecido ou diferente é recusado e guardado para diagnóstico; ele não é reiniciado
+pela política `incompatible`. A etapa causal então recorre à entrega do
+`obligations@2.4`.
 
 ## Como voltar
 

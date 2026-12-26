@@ -5,8 +5,8 @@
   exception), so this identity alone does not say who owns a payload.
 - **Current**: ``core-planning-manifest:1.0.0`` (:class:`CorePlanningManifest`),
   with the same shape and an identity only the Core publishes. A job starts
-  with it when ``DocumentConfig.core_planning_manifest`` is on (the default is
-  off), and every job keeps the contract it started with.
+  with it when ``DocumentConfig.core_planning_manifest`` is on, as it is by
+  default, and every job keeps the contract it started with.
 
 The contract is selected from the boundary a payload crosses
 (:class:`ManifestOrigin`) and the identity it declares, before any validation.

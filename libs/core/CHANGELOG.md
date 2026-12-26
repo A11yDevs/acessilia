@@ -2,6 +2,15 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.88 — new jobs write the Core's own planning manifest (#908)
+
+- `CORE_PLANNING_MANIFEST_WRITES` and `DocumentConfig.core_planning_manifest` are on by
+  default. A new job's checkpoints hold `core-planning-manifest:1.0.0`, an identity only
+  the Core publishes, so the exception of ADR-0031 no longer covers it.
+- A job already started keeps its contract until it ends. The delivered files do not change.
+- Before going back to a version older than 0.3.68, turn the option off and let the new
+  jobs end: see `docs/core-planning-manifest.md`.
+
 ## 0.3.87 — the doubtful columns of a table with no marked header are reported (#1307, #1312)
 
 - The warning of 0.3.86 examined only a header marked by the reading. When the reading marks

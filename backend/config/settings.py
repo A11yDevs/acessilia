@@ -718,10 +718,10 @@ class Settings:
     )
 
     # New jobs write their planning manifest as core-planning-manifest:1.0.0
-    # (#908). Every process must already read it: see
-    # docs/core-planning-manifest.md before turning it on.
+    # (#908). Turn it off before going back to a version that does not read it:
+    # see docs/core-planning-manifest.md.
     core_planning_manifest_writes: bool = field(
-        default_factory=lambda: _bool_from_env_alias(("CORE_PLANNING_MANIFEST_WRITES",), False)
+        default_factory=lambda: _bool_from_env_alias(("CORE_PLANNING_MANIFEST_WRITES",), True)
     )
 
     # Interface Settings
