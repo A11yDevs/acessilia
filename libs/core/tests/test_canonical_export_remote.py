@@ -189,6 +189,7 @@ def _set(path, value):
     pytest.param(_set(("provenance", "model_versions", "docstruct"), "0.6.9"), id="docstruct"),
     pytest.param(_set(("provenance", "model_versions", "docstruct"), None), id="no-docstruct"),
     pytest.param(_set(("provenance", "model_versions"), None), id="no-versions"),
+    pytest.param(_set(("provenance", "input_fingerprints"), ["sha256:" + "0" * 64]), id="request"),
     pytest.param(_set(("document", "source", "document_id"), "other"), id="source"),
     pytest.param(_set(("document", "source", "revision"), "other"), id="revision"),
     pytest.param(_set(("document", "source", "digest"), "sha256:" + "0" * 64), id="hash"),
