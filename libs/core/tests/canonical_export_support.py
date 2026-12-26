@@ -112,6 +112,7 @@ def envelope(request: dict[str, Any], content: bytes) -> dict[str, Any]:
         },
         "provenance": {
             "provider_version": "1.0.0",
+            "input_fingerprints": [sdk.document_digest(request)],
             "model_versions": dict(VERSIONS),
             "cache_hit": False,
             "duration_ms": 1,
@@ -142,6 +143,7 @@ def _render_envelope(request: dict[str, Any], content: bytes) -> dict[str, Any]:
         },
         "provenance": {
             "provider_version": "1.1.0",
+            "input_fingerprints": [sdk.document_digest(request)],
             "model_versions": {**VERSIONS, "composition": "canonical-export/2.0.0", "pandoc": "3.9.0.2"},
             "cache_hit": False,
             "duration_ms": 1,
