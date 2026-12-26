@@ -3,6 +3,7 @@
 Inglês: [versão em inglês](0037-causal-planning-profile.md).
 
 - **Status:** Proposta
+- **Disposição:** mantida como Proposta até a 0.4.0, por decisão do mantenedor de 2026-12-14 ([#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7705518056)). É experimental, e o aceite exige o backend Fast Downward e critérios de aceitação. A versão 0.3.0 não depende dela.
 - **Data:** 2026-11-30
 - **Componentes:** core, Toolbox
 - **Issues:** [#934](https://github.com/A11yDevs/acessilia/issues/934), [#640](https://github.com/A11yDevs/acessilia/issues/640), [#735](https://github.com/A11yDevs/acessilia/issues/735), [#619](https://github.com/A11yDevs/acessilia/issues/619), [#1009](https://github.com/A11yDevs/acessilia/issues/1009), [#1010](https://github.com/A11yDevs/acessilia/issues/1010)

@@ -1,17 +1,53 @@
 # G01 disposition ledger: findings A01–A18
 
-> **Draft for maintainer review (#1068 U1).** This ledger records evidence and
-> proposed dispositions. It is not a decision. It changes no ADR status,
-> constitution, contract or plan. Owners, target releases and dispositions
-> marked *proposed* need maintainer confirmation; G01 acceptance stays in
-> [Core #735](https://github.com/A11yDevs/acessilia/issues/735).
+> **Dispositions confirmed by the maintainer on 2026-12-26**
+> ([#1322](https://github.com/A11yDevs/acessilia/pull/1322)).
+> The section below is the current state. The ledger after it is the draft of
+> 2026-12-12, kept as evidence and valid only at the revisions it names. G01
+> acceptance stays in [Core #735](https://github.com/A11yDevs/acessilia/issues/735):
+> confirming this ledger does not declare the gate met.
+
+## Dispositions confirmed on 2026-12-26
+
+Checked at Core `52ffe23a` and Toolbox `8b6096f`, plus the text changes of
+[#1322](https://github.com/A11yDevs/acessilia/pull/1322) and its Toolbox
+counterpart ([acessilia-toolbox#389](https://github.com/A11yDevs/acessilia-toolbox/pull/389)).
+
+| ID | Disposition | State |
+|---|---|---|
+| A01 | Constitution 5.0.0 forbids execution without a valid plan ([#1237](https://github.com/A11yDevs/acessilia/pull/1237)) | Resolved |
+| A02 | ADRs 0028, 0029, 0030 and 0038 Accepted. 0027 Proposed until 2027-03-31, 0037 until 0.4.0, 0042 and 0043 until after 0.3.0 ([decision of 2026-12-14](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7705518056)). 0044 Proposed until the G07/G08 run ([D1](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7709823220)) | Resolved; 0044 is reassessed after the run |
+| A03 | ADR-0028 Accepted; P2, P3 and principle 2.5 amended in constitution 4.0.0 | Resolved |
+| A04 | The last eight Docstruct computations left the Core ([#1305](https://github.com/A11yDevs/acessilia/issues/1305)); `libs/README.md` limits in-process use to the contract modules | Resolved in the documents; the migration evidence belongs to G02 and G03 |
+| A05 | ADR-0027 keeps its disposition. The Toolbox constitution names REST as the primary transport of 0.3.0, by addendum | Resolved when the Toolbox addendum merges |
+| A06 | 0036 and 0041 Accepted; 0037 stays experimental and 0.3.0 does not require it | Resolved |
+| A07 | The Toolbox constitution cites ADR-0015 | Resolved |
+| A08 | ADR-0002 is not edited. `docs/architecture.md` and `libs/README.md` link ADR-0016 | Resolved |
+| A09 | The overview and the library README separate the core package from the service | Resolved |
+| A10 | Constitution 5.0.1 separates the purpose from the channels | Resolved |
+| A11 | The SDK's i18n module is generic plumbing; each component supplies its own catalogs | Resolved |
+| A12 | Per-criterion disposition across #735, #632, #639, #640 and #804 | **Open** |
+| A13 | Historical issues keep their language | Resolved, no action |
+| A14 | The Toolbox constitution's amendment history is enough for 0.3.0; wider harmonization comes later | Deferred |
+| A15 | Guard map to publish in #735 | **Open** |
+| A16 | `math.recognize@2` served by `pp-formulanet` ([#1245](https://github.com/A11yDevs/acessilia/pull/1245)), with the [envelope approved for 0.3.0](../logical-commitment-pilot.md#the-envelope-approved-for-030) | Decided; the evidence comes from the run |
+| A17 | The core planning manifest has its own contract, on by default since Core 0.3.88 ([#908](https://github.com/A11yDevs/acessilia/issues/908)) | Implemented; the evidence comes from the run |
+| A18 | Reference-only operation, the bootstrap reconsideration and provider competition stay in 0.4.0 (#914, #816, #818) | Deferred |
+
+**Exceptions in force for 0.3.0**
+
+| Exception | Reason | Owner | Exit criterion |
+|---|---|---|---|
+| MinerU recognizes formulas before the first plan ([scope](bootstrap-facts-f1a.md#the-closed-list-before-the-first-plan)) | Its `basic` tier has no switch for that step | Architecture & Reliability | MinerU can run without recognizing formulas, or a formula inside a sentence has a region of its own |
+| `block.children` items are not checked by the canonical schema ([scope](../../libs/docstruct/README.md)) | Constraining them now could reject documents exported today | Architecture & Reliability | Release 0.4.0 constrains the items, with a compatibility plan |
+| Host reboot and power loss are outside the durable guarantee ([ADR-0044](../adr/0044-recoverable-identified-operations.md)) | Never demonstrated; the pilot is off by default | Architecture & Reliability | A dedicated qualification on the target storage |
 
 - **Source of findings:** [Core #1068](https://github.com/A11yDevs/acessilia/issues/1068), section "Finding ledger" (A01–A15 from the 2026-12-04 audit, A16–A18 added).
 - **Prior evidence reused:** [G01 evidence index](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7652904435), pinned to Core `b49f73d9` and Toolbox `824210ea`.
 - **Revalidated at:** Core `origin/develop` `732818460dfda0d2cdb1248111d6fc491c950988`, Toolbox `origin/develop` `b382b89ad4c1cdad0dfdd2ae4583df87736d41bb` (2026-12-12). Line numbers are valid only at these revisions.
 - **Action types:** *editorial* (meaning preserved), *normative* (constitution, ADR or contract meaning changes, maintainer approval), *plan* (issue or AEP text), *verification* (named check or evidence), *deferral* (later release, with rationale).
 
-## Ledger
+## Ledger of 2026-12-12
 
 | ID | Category | Source | Proposed owner | Impact | Target | Action type | Current evidence | Disposition / closure criterion |
 |---|---|---|---|---|---|---|---|---|
@@ -64,7 +100,7 @@ Statuses read from each ADR file on Core `develop` `73281846`; the index agrees.
 | [0038](../adr/0038-domain-fragment-contract.md) | Proposed | `planning/domain-fragment@1` contract | A06 |
 | [0041](../adr/0041-pilot-logical-commitment.md) | Accepted, A01–A05 ratified | Atomic logical commitment for a bounded pilot | A01, A06 |
 
-## Open decisions for the maintainer
+## Open decisions for the maintainer, as of 2026-12-12
 
 1. Confirm the proposed owner, target release and action type of each row.
 2. ADR status package: 0027 (A05), 0028 (A03, A04), 0029 (A01), 0030 (A18), 0037/0038 (A06).

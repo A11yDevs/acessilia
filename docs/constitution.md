@@ -2,7 +2,7 @@
 
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](constitution.pt-br.md)
 
-- **Version:** 5.0.0 (2026-12-23). See the [changelog](#9-changelog) for how
+- **Version:** 5.0.1 (2026-12-26). See the [changelog](#9-changelog) for how
   versions are numbered.
 
 ## 1. Purpose
@@ -10,7 +10,7 @@ Deliver document and image conversion to accessible formats through:
 - **Deterministic extraction and planning** (PDDL-based task ordering and validation)
 - **Multiagent AI processing** (Agno-coordinated specialized agents for vision, data, descriptions)
 - High-quality descriptions in US English or Brazilian Portuguese (determined by the user's locale)
-- Simple Telegram-based user experience with progressive degradation on AI failures
+- A simple user experience with progressive degradation on AI failures, through interchangeable channels: Telegram, the web panel and the command line
 
 ## 2. Non-negotiable principles
 1. Source-code alignment: every rule in this constitution must be traceable to real modules.
@@ -255,6 +255,11 @@ Versions follow `MAJOR.MINOR.PATCH`:
 
 The unversioned text before 2026-10-18 counts as **1.0.0**.
 
+- **5.0.1 (2026-12-26):** the purpose names Telegram, the web panel and the command
+  line as channels, instead of presenting Telegram as the purpose (finding A10 of the
+  [G01 ledger](architecture/g01-disposition-ledger.md); maintainer decision recorded in
+  [#1322](https://github.com/A11yDevs/acessilia/pull/1322)).
+  No principle changes.
 - **5.0.0 (2026-12-23):** contract 4.7 and resilience 5.5 forbid execution
   without a valid plan ([#1212](https://github.com/A11yDevs/acessilia/issues/1212),
   DN-01 in [#1068](https://github.com/A11yDevs/acessilia/issues/1068); maintainer
