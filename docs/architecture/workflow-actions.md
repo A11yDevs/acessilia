@@ -331,12 +331,11 @@ the manifest. **The enrichment migration needs no domain change.**
    with a formula: the order before planning.
 
    What M3 restores for a formula found during the plan (#846) is what the
-   step did: its equation label separated and, when the model's text has no
-   LaTeX markup, a reading. LaTeX the model already gave is not read again,
+   step did: a reading when the model's text has no LaTeX markup. Its equation
+   label is separated when the model answers (#1305). LaTeX the model already gave is not read again,
    as before; an independent second reading is research (#852). The step's
    selection and its execution share one policy
-   (`formulas_needing_number_separation`, `formulas_needing_recognition`),
-   so a formula selected only for its label is not read again. Inside the
+   (`formulas_needing_recognition`). Inside the
    step the strategy stays fixed (`math.recognize`, then the vision
    fallback); the plan chooses, orders and accounts the step, not that
    strategy. `math.recognize`'s outage is paid once per obligation: a

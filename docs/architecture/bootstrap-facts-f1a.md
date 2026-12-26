@@ -64,8 +64,8 @@ the rescue of a lost block restores an element (RV-06).
   in the document. Anything else is `ToolboxProviderOutputInvalid`.
 - **The secondary extraction's file.** `secondary-<sha>.json` keeps its format.
   The answer's replaced primary elements must be the ones the Core sent.
-- **`separate_equation_number`,** which the enrichment still applies to the
-  formulas it reads.
+- **The equation number of a formula the vision model reads,** which
+  `document.visual.context@1` separates since #1305.
 
 ## The closed list before the first plan
 

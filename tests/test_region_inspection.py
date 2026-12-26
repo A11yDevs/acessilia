@@ -258,6 +258,19 @@ def test_the_region_handler_replaces_a_failed_description(inspection, kind):
     assert "vision_failure_detail" not in updated.metadata
 
 
+def test_an_inspected_formula_leaves_its_number_apart(inspection):
+    manifest, _, vision = inspection
+    vision.response = VisionOutput(kind="formula", formula_latex=r"x=y\tag{4}", language="und", confidence=0.9)
+
+    inspection_handlers._handle_pymupdf_region_method(
+        manifest, "o-1", config=core_config(), ports=RunPorts.none()
+    )
+
+    updated = next(item for item in manifest.elements if item.id == "unknown")
+    assert (updated.text, updated.metadata["equation_number"]) == ("x=y", "4")
+    assert updated.metadata["latex_markup"] is True
+
+
 @pytest.mark.asyncio
 async def test_a_failed_picture_description_gives_way_to_a_region_inspection(
     inspection, monkeypatch

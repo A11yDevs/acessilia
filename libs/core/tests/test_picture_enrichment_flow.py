@@ -129,6 +129,17 @@ async def test_a_formula_answer_retypes_a_picture() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_formula_answer_leaves_its_number_apart() -> None:
+    manifest = _manifest([build_element("pic", "picture")])
+    Vision.answers = {"pic": VisionOutput(kind="formula", formula_latex=r"x^2 \tag{3}", language="und", confidence=0.6)}
+
+    await _run(manifest)
+
+    pic = manifest.elements[0]
+    assert (pic.type, pic.text, pic.metadata["equation_number"]) == ("formula", "x^2", "3")
+
+
+@pytest.mark.asyncio
 async def test_failures_are_recorded_with_their_reason(fakes) -> None:
     manifest = _manifest([build_element("crop", "picture"), build_element("none", "picture"),
                           build_element("model", "picture")])

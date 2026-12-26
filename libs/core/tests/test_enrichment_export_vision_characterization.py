@@ -400,28 +400,3 @@ class TestFormulaEnrichmentAndVisionRetryCharacterization:
         assert unavail_reading.latex == ""
         assert enrichment.recognizer.available is False
         assert f1.metadata["formula_recognition_failure"] == "recognizer_unavailable"
-
-    @pytest.mark.asyncio
-    async def test_enrich_formula_latex_separates_equation_numbers_on_non_renderable_media(
-        self, tmp_path: Path
-    ) -> None:
-        f_el = build_element("element-f1", "formula", text=r"x = y \tag{3}").model_copy(
-            update={"page_number": 1}
-        )
-        manifest = build_manifest([f_el], [])
-        manifest.source.media_type = (
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        )
-
-        await formula_enrichment._enrich_formula_latex(
-            manifest,
-            tmp_path / "doc.docx",
-            mode="medio",
-            document=document_config(),
-            vision=vision_config(),
-            toolbox=toolbox_config(),
-            models=model_config(),
-            region_cache=None,
-        )
-        assert f_el.text == "x = y"
-        assert f_el.metadata["equation_number"] == "3"

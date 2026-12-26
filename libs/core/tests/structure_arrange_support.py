@@ -31,7 +31,6 @@ from slide_structure_reference import (
 )
 
 from acessilia_core.manifest import builder
-from acessilia_core.manifest.builder import separate_equation_number
 from acessilia_core.manifest.detectors import oriented_bbox
 from acessilia_core.manifest.models import (
     ManifestElement,
@@ -58,6 +57,8 @@ from docstruct.fusion.payload import normalize_element_ids, route_pages
 from docstruct.geometry import ReadingItem, order_reading_items, reading_role
 from docstruct.manifest import document_invariant_findings
 from docstruct.sections import find_heading_gaps
+from docstruct.text.equations import preserve_equation_number
+from docstruct.text.latex import has_latex_markup
 
 #: The defaults of ``DocumentConfig``'s slide options.
 SLIDE_VISUAL_COVERAGE = 0.5
@@ -135,6 +136,16 @@ def _models(
     return pages, elements
 
 
+def _separate_equation_number(element: ManifestElement) -> None:
+    """As ``operations/structure_arrange.py`` does for each extracted formula."""
+    if element.type != "formula" or not element.text:
+        return
+    original = element.text
+    element.text = preserve_equation_number(original, element.metadata)
+    if element.text != original and has_latex_markup(original) and not has_latex_markup(element.text):
+        element.metadata["latex_markup"] = True
+
+
 def fake_structure_arrange(request: dict[str, Any]) -> dict[str, Any]:
     """One ``structure-arrange@1`` result, computed by the stand-in."""
     if request.get("contract") != CONTRACT:
@@ -145,7 +156,7 @@ def fake_structure_arrange(request: dict[str, Any]) -> dict[str, Any]:
         structure, routing = _route(structure, request["page_routing"])
     pages, elements = _models(normalize_element_ids(structure))
     for element in elements:
-        separate_equation_number(element)
+        _separate_equation_number(element)
     slides = request["presentation"]
     if slides is not None:
         elements = split_across_slides(pages, elements)

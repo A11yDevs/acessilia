@@ -35,6 +35,8 @@ from acessilia_sdk.toolbox.clients import ToolboxVisualContextClient
 from acessilia_sdk.toolbox.errors import ToolboxProviderUnavailable
 from docstruct.fusion.repetition import collapse, token_norm
 from docstruct.geometry.boxes import OrientedBox
+from docstruct.text.equations import split_equation_number
+from docstruct.text.latex import bare_latex, latex_text_agreement
 from docstruct.visual_text import (
     analyze_visual_text_ownership,
     collect_picture_context,
@@ -223,10 +225,21 @@ def _deduplicate_description(request: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _check_formula_reading(request: Mapping[str, Any]) -> dict[str, Any]:
+    latex, number = split_equation_number(bare_latex(request["latex"]))
+    text_layer = (request["text_layer"] or "").strip()
+    return {
+        "latex": latex,
+        "equation_number": number,
+        "text_layer_agreement": latex_text_agreement(latex, text_layer) if latex and text_layer else None,
+    }
+
+
 #: One answer per operation, without the envelope fields.
 OPERATIONS = {
     "analyze_ownership": _analyze_ownership,
     "deduplicate_description": _deduplicate_description,
+    "check_formula_reading": _check_formula_reading,
 }
 
 

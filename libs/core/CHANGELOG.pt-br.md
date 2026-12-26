@@ -2,6 +2,19 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.92 — a Toolbox confere as fórmulas lidas pelo modelo de visão (#1305)
+
+- O `document.visual.context@1` (`check_formula_reading`) separa o número da equação de uma
+  fórmula lida pelo modelo de visão e a compara com a camada de texto. O Core fazia as duas
+  coisas com o Docstruct. O limite e a escolha da leitura continuam no Core.
+- O número sai do LaTeX assim que o modelo responde, também numa imagem ou região lida como
+  fórmula. O passo de fórmulas não tem mais alvos só para separar um número: a extração já
+  separa os dela (`document.structure.arrange@1`).
+- Se a Toolbox não responder, uma fórmula com camada de texto fica com ela e registra
+  `recognizer_unavailable`, não uma recusa. Sem camada de texto, a leitura fica como veio.
+- Um job em andamento pode manter um número dentro do LaTeX; as exportações ainda o reconhecem.
+- **Atualize a Toolbox antes**: uma versão anterior não conhece a operação.
+
 ## 0.3.91 — a Toolbox acrescenta os marcadores de objeto (#1305)
 
 - Com `OBJECT_MARKERS_ENABLED` ou o `object_markers` do job, as quatro exportações pedem à

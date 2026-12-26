@@ -57,6 +57,8 @@ MAX_DESCRIPTION = 100_000
 
 #: The characters one request may carry when it asks for the repetition collapse.
 MAX_COLLAPSE_CHARS = 6_000
+#: The characters of a formula's LaTeX, and of its text layer.
+MAX_FORMULA_CHARS = 100_000
 MAX_ELEMENT_TEXT = 1_000_000
 
 #: The published answer vocabulary (``visual-context-result@1``).
@@ -354,6 +356,18 @@ def collapse_request(text: str) -> dict[str, Any]:
         "described": True,
         "classified_as_logo": None,
         "collapse_repetition": True,
+    }
+
+
+def formula_reading_request(latex: str, text_layer: str | None) -> dict[str, Any]:
+    """The ``check_formula_reading`` request of one formula the vision model read (#1305)."""
+    if max(len(latex), len(text_layer or "")) > MAX_FORMULA_CHARS:
+        raise VisualContextRequestTooLarge(f"formula reading ({len(latex)} characters)", ())
+    return {
+        "contract": CONTRACT,
+        "operation": "check_formula_reading",
+        "latex": latex,
+        "text_layer": text_layer,
     }
 
 

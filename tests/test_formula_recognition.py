@@ -207,7 +207,8 @@ async def test_recognition_separates_equation_number(monkeypatch, cropped, suffi
 
 @pytest.mark.asyncio
 async def test_source_equation_number_survives_unlabelled_recognition(monkeypatch, cropped):
-    manifest = _formula_manifest("x = a / b (7)")
+    manifest = _formula_manifest("x = a / b")
+    manifest.elements[0].metadata["equation_number"] = "7"
     install_formula_recognizer(
         monkeypatch,
         lambda image, **kwargs: [{"latex": r"x=\frac{a}{b}"}],
@@ -235,52 +236,21 @@ async def test_vision_equation_number_is_preserved(monkeypatch, cropped):
 
 
 @pytest.mark.asyncio
-async def test_existing_latex_separates_label_without_recognition(monkeypatch):
-    manifest = _formula_manifest(r"x=\frac{a}{b}\tag{3}")
+@pytest.mark.parametrize("metadata", [{}, {"latex_markup": True}])
+async def test_existing_latex_is_not_recognized(monkeypatch, metadata):
+    """The extraction separated the label (``document.structure.arrange@1``);
+    ``latex_markup`` keeps that ``x=y\\tag{1}`` came as LaTeX."""
+    text = "x=y" if metadata else r"x=\frac{a}{b}"
+    manifest = _formula_manifest(text)
+    manifest.elements[0].metadata.update(metadata, equation_number="1")
 
     def unexpected(*args, **kwargs):
         pytest.fail("Existing LaTeX must not invoke recognition")
 
     install_formula_recognizer(monkeypatch, unexpected)
     await formula_stage._enrich_formula_latex(manifest, Path("/tmp/doc.pdf"), mode="medio", document=document_config(), vision=vision_config(), toolbox=toolbox_config(), models=model_config(), region_cache=None)
-    assert manifest.elements[0].text == r"x=\frac{a}{b}"
-    assert manifest.elements[0].metadata["equation_number"] == "3"
-
-
-@pytest.mark.asyncio
-async def test_a_latex_label_alone_still_marks_the_formula_as_latex(monkeypatch):
-    """``x=y\\tag{1}`` came as LaTeX; without its label nothing else is a
-    command, but the extractor's LaTeX is kept and no recognition is paid."""
-    from types import SimpleNamespace
-
-    from acessilia_core.manifest.builder import separate_equation_number
-
-    element = SimpleNamespace(type="formula", text=r"x=y\tag{1}", metadata={})
-    separate_equation_number(element)
-    assert (element.text, element.metadata) == (
-        "x=y", {"equation_number": "1", "latex_markup": True}
-    )
-
-    manifest = _formula_manifest(r"x=y\tag{1}")
-
-    def unexpected(*args, **kwargs):
-        pytest.fail("Existing LaTeX must not invoke recognition")
-
-    install_formula_recognizer(monkeypatch, unexpected)
-    await formula_stage._enrich_formula_latex(manifest, Path("/tmp/doc.pdf"), mode="medio", document=document_config(), vision=vision_config(), toolbox=toolbox_config(), models=model_config(), region_cache=None)
-    assert manifest.elements[0].text == "x=y"
+    assert manifest.elements[0].text == text
     assert manifest.elements[0].metadata["equation_number"] == "1"
-
-
-@pytest.mark.asyncio
-async def test_a_plain_text_label_does_not_mark_the_formula_as_latex():
-    from types import SimpleNamespace
-
-    from acessilia_core.manifest.builder import separate_equation_number
-
-    element = SimpleNamespace(type="formula", text="x = y (1)", metadata={})
-    separate_equation_number(element)
-    assert (element.text, element.metadata) == ("x = y", {"equation_number": "1"})
 
 
 @pytest.mark.asyncio
@@ -666,6 +636,28 @@ async def test_without_an_agreeing_recognition_the_text_layer_stays(monkeypatch,
     recognition = element.metadata["formula_recognition"]
     assert recognition["method"] == "text-layer"
     assert set(recognition["rejected"]) == {"math.recognize", "vision"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", [TEXT_LAYER, ""])
+async def test_a_vision_reading_the_toolbox_could_not_compare(monkeypatch, cropped, text):
+    """Without the comparison the text layer stays, and nothing is recorded as
+    refused; without a text layer there is nothing to compare (#1305)."""
+    async def no_answer(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(formula_stage, "check_formula_reading", no_answer)
+    manifest = _formula_manifest(text)
+    _recognizer(monkeypatch, MISREAD) if text else install_formula_recognizer(monkeypatch, lambda image, **kwargs: [])
+    FakeVision.output = VisionOutput(kind="formula", formula_latex=FAITHFUL, language="und", confidence=0.8)
+
+    await formula_stage._enrich_formula_latex(manifest, Path("/tmp/doc.pdf"), mode="medio", document=document_config(), vision=vision_config(), toolbox=toolbox_config(), models=model_config(), region_cache=None)
+
+    element = manifest.elements[0]
+    assert element.text == (text or FAITHFUL)
+    if text:
+        assert element.metadata["formula_recognition_failure"] == "recognizer_unavailable"
+        assert "vision" not in element.metadata.get("formula_recognition", {}).get("rejected", {})
 
 
 @pytest.mark.asyncio

@@ -64,9 +64,8 @@ from acessilia_core.manifest.builder import (
     TYPE_BOUND_V23_KINDS,
     formula_has_latex,
     reconcile_reclassified_element_processing_needs,
-    separate_equation_number,
 )
-from acessilia_core.manifest.derived import record_derived, record_visual_ownership
+from acessilia_core.manifest.derived import record_visual_ownership
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import element_crop_page, saved_crop_path
 from acessilia_core.pipeline.enrichment.formula_recording import (
@@ -80,19 +79,16 @@ from acessilia_core.pipeline.formula_crop import FormulaCrop
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_formula_crop
 from acessilia_core.ports import RegionCache
+from acessilia_core.toolbox.formula_reading import check_formula_reading
 from acessilia_core.toolbox.toolbox_math_tools import toolbox_recognize_formula
-from acessilia_sdk.toolbox.clients.math import (
-    RECOGNIZE_LEGITIMATE_ABSENCE,
-    MathRecognition,
-)
+from acessilia_sdk.toolbox.clients.math import RECOGNIZE_LEGITIMATE_ABSENCE
 from acessilia_sdk.toolbox.clients.pdf import RENDER_MEDIA_TYPES
 from acessilia_sdk.toolbox.errors import (
     ToolboxOperationCancelled,
     ToolboxProviderExecutionFailed,
     ToolboxProviderOutputInvalid,
 )
-from docstruct.text.equations import preserve_equation_number, split_equation_number
-from docstruct.text.latex import bare_latex as normalize_latex, latex_text_agreement
+from docstruct.text.latex import bare_latex as normalize_latex
 
 
 def _formula_recognition_crop(
@@ -362,48 +358,11 @@ def formulas_to_classify(manifest: ProcessingManifest) -> list[str]:
     return [element.id for element in formulas_needing_classification(manifest)]
 
 
-def _separate_equation_numbers(
-    manifest: ProcessingManifest, targets: frozenset[str] | None = None
-) -> int:
-    """Move trailing equation labels into ``metadata.equation_number`` in place.
-
-    Only ``targets`` when given. Returns how many labels moved."""
-    moved = 0
-    for element in manifest.elements:
-        if targets is not None and element.id not in targets:
-            continue
-        before = element.text
-        separate_equation_number(element)
-        if element.text != before:
-            moved += 1
-            # The number now lives in metadata: record it for the revision this
-            # step leaves, so the step boundary does not drop it as unrecorded
-            # (#982).
-            record_derived(element, "equation_number")
-    return moved
-
-
-def _has_separable_number(element: ManifestElement) -> bool:
-    """Whether ``separate_equation_number`` would move a label of ``element``."""
-    probe = element.model_copy(update={"metadata": dict(element.metadata)})
-    separate_equation_number(probe)
-    return probe.text != element.text
-
-
-def formulas_needing_number_separation(manifest: ProcessingManifest) -> list[ManifestElement]:
-    """The formulas with an equation label still to separate."""
-    return [
-        element for element in manifest.elements
-        if element.type == "formula" and _has_separable_number(element)
-    ]
-
-
 def formulas_needing_recognition(manifest: ProcessingManifest) -> list[ManifestElement]:
     """The formulas to recognize: in a source that can be rendered, the ones
     without LaTeX (``_formulas_needing_latex``) that no recognition has
     recorded yet. The obligation's selection and the step's execution share
-    it (#851 review), so a formula selected only to separate its label is
-    never recognized again, nor its recognition record overwritten."""
+    it (#851 review), so a recognition record is never overwritten."""
     if manifest.source.media_type not in RENDER_MEDIA_TYPES:
         return []
     return [
@@ -413,22 +372,14 @@ def formulas_needing_recognition(manifest: ProcessingManifest) -> list[ManifestE
 
 
 def formulas_to_recognize(manifest: ProcessingManifest) -> list[str]:
-    """The formulas the formula LaTeX step still has work on, in document order:
-    a label to separate (``formulas_needing_number_separation``) or a reading
-    to make (``formulas_needing_recognition``).
+    """The formulas the formula LaTeX step still has work on, in document order.
 
-    A formula the vision model found while the plan ran (a picture it read
-    as a formula) is one of them when it has either, so it gets what the step
-    before planning gave it until 0.3.14 (#846): its label separated and, when
-    the model's text has no LaTeX markup, a reading. One whose model LaTeX
-    has markup is not read again: a second, independent reading of LaTeX the
-    model already gave is not what the step did, and is #852.
+    A formula the vision model found while the plan ran (a picture it read as a
+    formula) is one of them when the model's text has no LaTeX markup (#846).
+    One whose model LaTeX has markup is not read again: a second, independent
+    reading of LaTeX the model already gave is #852.
     """
-    work = {
-        element.id
-        for element in (*formulas_needing_number_separation(manifest), *formulas_needing_recognition(manifest))
-    }
-    return [element.id for element in manifest.elements if element.id in work]
+    return [element.id for element in formulas_needing_recognition(manifest)]
 
 
 def _formulas_needing_latex(manifest: ProcessingManifest) -> list[ManifestElement]:
@@ -448,6 +399,7 @@ class _VisionReading:
     latex: str
     confidence: Any
     reclassified: bool
+    equation_number: str | None = None
 
 
 def _recognize_provider(toolbox: ToolboxConfig) -> str:
@@ -479,15 +431,12 @@ async def _enrich_formula_latex(
     """Give LaTeX to formulas the extractor delivered without it; returns how
     many were recognized.
 
-    Runs ``_separate_equation_numbers`` first, then delegates recognition of
-    renderable candidates to :class:`_FormulaEnrichment` (which documents the
-    ``metadata["formula_recognition"]`` contract and the text-layer gating,
-    outage, breaker, and concurrency semantics). ``targets`` keeps both to an
+    Delegates recognition of renderable candidates to
+    :class:`_FormulaEnrichment` (which documents the ``metadata["formula_recognition"]`` contract and the text-layer gating,
+    outage, breaker, and concurrency semantics). ``targets`` keeps it to an
     obligation's formulas (``None``: the whole document).
     """
-    _separate_equation_numbers(manifest, targets)
-    # The same selection as the obligation's, after the labels are separated
-    # (a label written as LaTeX marks the formula as LaTeX). Without a page to
+    # The same selection as the obligation's. Without a page to
     # render there is no crop to recognize: DOCX/PPTX formulas stay as the
     # extractor delivered them instead of paying one failed render per formula.
     formulas = [
@@ -731,11 +680,22 @@ class _FormulaEnrichment:
             return _VisionReading(latex="", confidence=None, reclassified=True)
         if output.kind == "formula":
             reading = normalize_latex(output.formula_latex or "")
-            latex = gate.accept(
-                "vision", reading, _local_agreement(reading, gate.text_layer)
+            checked = await check_formula_reading(
+                reading, gate.text_layer or None, toolbox=self.toolbox
             )
+            if checked is None:
+                if not gate.text_layer:
+                    return _VisionReading(
+                        latex=reading, confidence=output.confidence, reclassified=False
+                    )
+                # Nothing refused the reading: another run may compare it.
+                element.metadata["formula_recognition_failure"] = "recognizer_unavailable"
+                return _VisionReading(latex="", confidence=None, reclassified=False)
             return _VisionReading(
-                latex=latex, confidence=output.confidence, reclassified=False
+                latex=gate.accept("vision", checked.latex, checked.agreement),
+                confidence=output.confidence,
+                reclassified=False,
+                equation_number=checked.equation_number,
             )
         return _VisionReading(latex="", confidence=None, reclassified=False)
 
@@ -790,8 +750,9 @@ class _FormulaEnrichment:
                 reading.confidence,
                 reading.rank,
             )
-            # Only a reading the capability produced carries its equation
-            # number and provenance; the fallback's reading is this process's.
+            # Only a reading the capability produced carries its provenance;
+            # the fallback's brings the equation number of its own check.
+            equation_number = None
             recognition = reading.recognition if method == "math.recognize" else None
             if not latex:
                 method = "vision"
@@ -802,8 +763,9 @@ class _FormulaEnrichment:
                 if vision_reading.reclassified:
                     return False
                 latex, confidence = vision_reading.latex, vision_reading.confidence
+                equation_number = vision_reading.equation_number
 
-        return _record_reading(
+        return _record_formula_recognition(
             element,
             latex=latex,
             method=method,
@@ -813,59 +775,8 @@ class _FormulaEnrichment:
             gate=gate,
             page_number=page_number,
             recognition=recognition,
+            equation_number=equation_number,
         )
-
-
-def _local_agreement(latex: str, text_layer: str) -> float | None:
-    """How well ``latex`` matches ``text_layer``: the shared comparison, run here.
-
-    Only the fallback's reading needs it: ``math.recognize@2`` scores its own
-    candidates and reports the score. ``None`` means there was nothing to
-    compare (no text layer, or no visible symbol on either side), which the
-    gate refuses when it has text-layer text to account for.
-
-    The equation number is separated first, as the gate did while it ran this
-    comparison for every reading: a fallback reading that carries a tag is
-    still a reading of the text layer's expression, and comparing the whole
-    string would lower its score below the threshold (#1131 review).
-    """
-    if not latex or not text_layer:
-        return None
-    expression, _ = split_equation_number(latex)
-    return latex_text_agreement(expression, text_layer)
-
-
-def _record_reading(
-    element: ManifestElement,
-    *,
-    latex: str,
-    method: str,
-    confidence: Any,
-    rank: int,
-    original_text: str,
-    gate: _TextLayerGate,
-    page_number: int,
-    recognition: MathRecognition | None = None,
-) -> bool:
-    """Record a reading, separating the fallback's own equation label first.
-
-    The vision model is in this process, so the label in its LaTeX is separated
-    here, with the shared comparison this module already pins (``docstruct``);
-    ``math.recognize@2`` separates its own and reports it with the reading.
-    """
-    if recognition is None:
-        latex = preserve_equation_number(latex, element.metadata)
-    return _record_formula_recognition(
-        element,
-        latex=latex,
-        method=method,
-        confidence=confidence,
-        rank=rank,
-        original_text=original_text,
-        gate=gate,
-        page_number=page_number,
-        recognition=recognition,
-    )
 
 
 async def _formula_by_vision(

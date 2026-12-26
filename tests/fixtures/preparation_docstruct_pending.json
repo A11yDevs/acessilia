@@ -3,7 +3,6 @@
   {"function": "docstruct.placeholders.is_mostly_visual", "caller": "acessilia_core.pipeline.enrichment.pictures", "task": "12E"},
   {"function": "docstruct.placeholders.is_placeholder_visual", "caller": "acessilia_core.pipeline.enrichment.pictures", "task": "12E"},
   {"function": "docstruct.placeholders.is_unstructured_page_placeholder", "caller": "acessilia_core.manifest.builder", "task": "12E"},
-  {"function": "docstruct.text.equations.preserve_equation_number", "caller": "acessilia_core.manifest.builder", "task": "12E"},
   {"function": "docstruct.text.latex.has_latex_markup", "caller": "acessilia_core.manifest.builder", "task": "12E"},
   {"function": "docstruct.visual_text.is_document_artifact", "caller": "acessilia_core.pipeline.enrichment.pictures", "task": "12E"},
   {"function": "docstruct.visual_text.is_scene_artifact", "caller": "acessilia_core.pipeline.enrichment.pictures", "task": "12E"}

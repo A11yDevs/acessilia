@@ -33,6 +33,7 @@ from acessilia_core.manifest.derived import (
     record_visual_ownership,
 )
 from acessilia_core.manifest.models import Artifact, ManifestElement, ProcessingManifest
+from acessilia_core.pipeline.enrichment.formula_recording import separate_read_number
 from acessilia_core.pipeline.handlers.common import (
     _missing_obligation,
     _target_elements,
@@ -41,6 +42,7 @@ from acessilia_core.pipeline.handlers.common import (
 )
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_render
 from acessilia_core.ports import RegionCache, RunPorts, region_cache_for
+from acessilia_core.toolbox.formula_reading import FormulaReading, check_formula_reading
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.errors import (
     ToolboxOperationCancelled,
@@ -154,6 +156,8 @@ class _InspectedRegion:
     rectangle: list[float]
     output: VisionOutput
     text: str
+    #: The check of the model's LaTeX, for a formula.
+    reading: FormulaReading | None = None
 
 
 @dataclass(frozen=True)
@@ -240,6 +244,11 @@ def _inspect_region_target(
     )
     if not text.strip():
         raise ValueError(f"Region inspection returned empty content for {element.id}")
+    reading = (
+        run_sync(check_formula_reading(text, None, toolbox=config.toolbox))
+        if output.kind == "formula"
+        else None
+    )
     return _InspectedRegion(
         element=element,
         image=image,
@@ -247,6 +256,7 @@ def _inspect_region_target(
         rectangle=rectangle,
         output=output,
         text=text,
+        reading=reading,
     )
 
 
@@ -308,6 +318,7 @@ def _persist_region_inspection(
     replacement.raw_label = replacement.type
     replacement.page_number = item.page_number
     invalidate_derived_results(replacement, before=before)
+    separate_read_number(replacement, item.reading)
     # The ownership this inspection just wrote belongs to the image it read
     # (#982): record it so the step boundary keeps it.
     record_visual_ownership(replacement)

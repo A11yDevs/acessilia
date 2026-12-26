@@ -46,17 +46,18 @@ from acessilia_core.pipeline.enrichment.formula_evidence import (
 )
 from acessilia_core.pipeline.enrichment.formula_recording import (
     _first_agreeing_candidate,
+    _record_formula_recognition,
 )
 from acessilia_core.pipeline.enrichment.formulas import (
     _formula_by_vision,
-    _local_agreement,
     _reclassify_formula_picture,
     _recognize_provider,
-    _record_reading,
     _TextLayerGate,
     normalize_latex,
 )
+from acessilia_core.toolbox.formula_reading import FormulaReading, check_formula_reading
 from acessilia_core.toolbox.toolbox_math_tools import toolbox_recognize_formula
+from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox import ToolboxProviderExecutionFailed
 from acessilia_sdk.toolbox.clients.math import (
     RECOGNIZE_LEGITIMATE_ABSENCE,
@@ -111,13 +112,14 @@ def _accept(
     page: int,
     source_sha256: str,
     recognition: MathRecognition | None = None,
+    equation_number: str | None = None,
 ) -> None:
     """Fold an accepted reading (latex, method, confidence, rank): the legacy record, the LaTeX evidence,
     and a new content.
 
     ``recognition`` is the ``math.recognize@2`` answer the reading came from, so
     the record keeps the equation number and the provenance the capability
-    reported.
+    reported. ``equation_number`` is the one separated from the vision model's.
     """
     latex, method, confidence, rank = reading
     original_text = element.text or ""
@@ -128,10 +130,10 @@ def _accept(
     # when the text did not change. It happens before the reading is recorded,
     # so the invalidation cannot take the #982 keys the reading writes.
     invalidate_derived_results(element)
-    _record_reading(
+    _record_formula_recognition(
         element, latex=latex, method=method, confidence=confidence, rank=rank,
         original_text=original_text, gate=gate, page_number=page,
-        recognition=recognition,
+        recognition=recognition, equation_number=equation_number,
     )
     if source_number is not None:
         # preserve_equation_number's rule: the source's label wins.
@@ -208,6 +210,7 @@ def fold_vision_formula_reading(
     page_number: int,
     output: VisionOutput,
     *,
+    toolbox: ToolboxConfig,
     agreement_min: float,
 ) -> CropReading:
     """The vision model's answer about a formula crop, folded into ``element``.
@@ -218,7 +221,8 @@ def fold_vision_formula_reading(
     (``unanswered``, nothing recorded). LaTeX the text layer refuses is a
     refusal for good (``refused``): the formula keeps its text layer, recorded
     as a ``text-layer`` recognition with every refused reading, and leaves the
-    pilot's goals for human review.
+    pilot's goals for human review. When the Toolbox could not compare the
+    reading with the text layer, it is no answer either.
     """
     if output.kind == "description" and output.description.strip() and not output.classification_uncertain:
         _reclassify_formula_picture(manifest, element, output, image_bytes, source="recognition_fallback")
@@ -228,11 +232,17 @@ def fold_vision_formula_reading(
         return "unanswered"
     gate = _TextLayerGate(normalize_latex(element.text or ""), agreement_min)
     reading = normalize_latex(output.formula_latex or "")
-    latex = gate.accept(
-        "vision", reading, _local_agreement(reading, gate.text_layer)
-    )
+    checked = run_sync(check_formula_reading(reading, gate.text_layer or None, toolbox=toolbox))
+    if checked is None:
+        if gate.text_layer:
+            return "unanswered"
+        checked = FormulaReading(reading, None, None)
+    latex = gate.accept("vision", checked.latex, checked.agreement)
     if latex:
-        _accept(element, gate, (latex, "vision", output.confidence, 1), page_number, manifest.source.sha256)
+        _accept(
+            element, gate, (latex, "vision", output.confidence, 1), page_number, manifest.source.sha256,
+            equation_number=checked.equation_number,
+        )
         return "recognized"
     rejected: dict[str, Any] = {}
     for refusals in reading_refusals(element, manifest.source.sha256).values():
@@ -256,8 +266,6 @@ def vision_formula_reader(
     failed. Runs the model call through ``run_sync``: an async caller runs the
     loop in a worker thread (``run_blocking``).
     """
-    from acessilia_sdk.runtime import run_sync
-
     def read(image_bytes: bytes, page_number: int) -> VisionOutput | None:
         if breaker.open:
             raise ReaderUnavailable("the vision provider's breaker is open")

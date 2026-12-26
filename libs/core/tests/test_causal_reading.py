@@ -25,6 +25,7 @@ from reading_support import (
     vision,
     with_crop,
 )
+from visual_context_support import unavailable
 
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
 from acessilia_core.execution.causal_actions import (
@@ -362,6 +363,16 @@ def test_a_vision_reading_without_markup_is_latex(tmp_path):
     handlers = registry(tmp_path, reader=lambda image, page: vision(latex="x + y"))
     assert call(handlers, "vision.formula@1", manifest).status == "succeeded"
     assert _facts(manifest) == {"has-latex"}
+
+
+def test_a_vision_reading_the_toolbox_could_not_compare_is_no_answer(tmp_path, visual_context):
+    visual_context.fail_with = unavailable()
+    manifest = build_manifest([cropped(tmp_path)], [])
+    before = manifest.elements[0].model_copy(deep=True)
+    outcome = call(registry(tmp_path, reader=lambda image, page: vision()), "vision.formula@1", manifest)
+    assert outcome.status not in ("succeeded", "declined")
+    assert manifest.elements[0].text == before.text
+    assert "formula_recognition" not in manifest.elements[0].metadata
 
 
 def test_a_vision_reading_after_a_math_refusal_keeps_every_refused_reading(tmp_path):

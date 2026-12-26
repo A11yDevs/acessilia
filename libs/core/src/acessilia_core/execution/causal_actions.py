@@ -53,7 +53,7 @@ from typing import Literal
 
 from acessilia_core.agents.model_calls import ModelCallClosed
 from acessilia_core.agents.output_schemas import VisionOutput
-from acessilia_core.config import CoreConfig
+from acessilia_core.config import CoreConfig, ToolboxConfig
 from acessilia_core.hashing import file_sha256
 from acessilia_core.logger import logger
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
@@ -339,7 +339,7 @@ def _reader(
 
 
 def _vision_reading(
-    reader: FormulaVisionReader, agreement_min: float
+    reader: FormulaVisionReader, toolbox: ToolboxConfig, agreement_min: float
 ) -> Callable[[ProcessingManifest, ManifestElement, bytes, int], CropReading]:
     """The vision reader folded into the formula; a shutdown of the runner interrupts the job."""
 
@@ -350,7 +350,9 @@ def _vision_reading(
             raise CausalCallInterrupted(f"the model runner closed: {exc}") from exc
         if output is None:
             return "unanswered"
-        return fold_vision_formula_reading(manifest, element, image, page, output, agreement_min=agreement_min)
+        return fold_vision_formula_reading(
+            manifest, element, image, page, output, toolbox=toolbox, agreement_min=agreement_min
+        )
 
     return read
 
@@ -389,6 +391,6 @@ def formula_action_registry(
         )
         if vision is not None:
             handlers["vision.formula@1"] = _reader(
-                _vision_reading(vision, agreement_min), "LaTeX by vision", source.data_dir
+                _vision_reading(vision, config.toolbox, agreement_min), "LaTeX by vision", source.data_dir
             )
     return CausalActionRegistry(handlers)

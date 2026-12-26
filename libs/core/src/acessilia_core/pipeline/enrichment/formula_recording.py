@@ -30,6 +30,7 @@ from acessilia_core.i18n.log_messages import (
     LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES,
 )
 from acessilia_core.logger import logger
+from acessilia_core.manifest.builder import formula_has_latex
 from acessilia_core.manifest.derived import (
     content_revision,
     invalidate_derived_results,
@@ -37,6 +38,7 @@ from acessilia_core.manifest.derived import (
 )
 from acessilia_core.manifest.models import ManifestElement
 from acessilia_core.pipeline.formula_crop import FormulaCrop
+from acessilia_core.toolbox.formula_reading import FormulaReading
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.toolbox.clients.math import MathRecognition, RecognitionCandidate
 
@@ -49,6 +51,29 @@ from acessilia_sdk.toolbox.clients.math import MathRecognition, RecognitionCandi
 _PRINTABLE_EQUATION_NUMBER = re.compile(r"(?:[A-Za-z]\.)?[0-9]+(?:\.[0-9]+)*[A-Za-z]?")
 
 
+def _printable(number: str | None) -> str | None:
+    """``number`` when it has the shape of an equation identifier."""
+    return number if number and _PRINTABLE_EQUATION_NUMBER.fullmatch(number) else None
+
+
+def separate_read_number(element: ManifestElement, reading: FormulaReading | None) -> None:
+    """Move the equation number of LaTeX the vision model just gave ``element``.
+
+    ``reading`` is the check of that LaTeX; without it, or without a number, the
+    text stays as it is. A label written as LaTeX (``x=y\\tag{1}``) proves the
+    model gave LaTeX: ``metadata.latex_markup`` keeps that once it is gone.
+    """
+    number = _printable(reading.equation_number) if reading is not None else None
+    if reading is None or number is None:
+        return
+    was_latex = formula_has_latex(element)
+    element.text = reading.latex
+    if was_latex and not formula_has_latex(element):
+        element.metadata["latex_markup"] = True
+    element.metadata.setdefault("equation_number", number)
+    record_derived(element, "equation_number")
+
+
 class _TextLayerGate:
     """Whether a recognition agrees with a formula's text layer, and what was refused.
 
@@ -58,15 +83,14 @@ class _TextLayerGate:
     run's threshold (``DocumentConfig.formula_text_agreement_min``) to the
     score the capability reported.
 
-    A reading the Toolbox did not score -- the vision fallback's -- is compared
-    here (``formulas._local_agreement``), with the same shared ``docstruct``
-    comparison the capability uses, so both readings are judged by one rule.
+    The vision fallback's reading is scored by ``document.visual.context@1``
+    (``toolbox.formula_reading``) with the same shared comparison, so both
+    readings are judged by one rule (#1305).
 
     ``None`` is not a score: it means the capability observed nothing to
     compare -- no visible symbol on either side, or no hint sent. With
     text-layer text present and no score the reading has no evidence that it
-    read the same formula, so it is refused exactly as a disagreeing one, as
-    it was while the comparison ran here.
+    read the same formula, so it is refused exactly as a disagreeing one.
 
     ``rejected`` maps each refused method (``math.recognize#2``) to its
     agreement, ``None`` for no evidence; ``agreement`` is the score of the
@@ -84,8 +108,7 @@ class _TextLayerGate:
 
         ``score`` is the reading's agreement with the text layer:
         ``math.recognize@2``'s own ``text_layer_agreement`` for its candidates,
-        and the comparison this process runs (``formulas._local_agreement``)
-        for the fallback's reading, which no capability scored for it.
+        and ``check_formula_reading``'s for the fallback's reading.
         """
         if not latex or not self.text_layer:
             return latex
@@ -128,6 +151,7 @@ def _record_formula_recognition(
     gate: _TextLayerGate,
     page_number: int,
     recognition: MathRecognition | None = None,
+    equation_number: str | None = None,
 ) -> bool:
     """Fold a formula's recognition into it, or record why there is none; True when filled.
 
@@ -136,7 +160,8 @@ def _record_formula_recognition(
     ``recognition`` is ``math.recognize@2``'s own answer, when the reading came
     from it: the equation number it separated and the provenance that produced
     it come from there, so the core neither splits an equation number nor
-    derives a provider identity of its own. The source label still wins over
+    derives a provider identity of its own. ``equation_number`` is the one
+    separated from the vision model's reading. The source label still wins over
     the recognized one (``preserve_equation_number``'s rule): a number the
     extractor already delivered is not overwritten by OCR output.
 
@@ -164,10 +189,8 @@ def _record_formula_recognition(
     if gate.rejected:
         record["rejected"] = gate.rejected
     if recognition is None:
-        # A reading the Toolbox did not produce carries its label in its own
-        # LaTeX: the caller separated it before recording.
         element.text = latex
-        recognized_number = None
+        recognized_number = _printable(equation_number)
     else:
         recognized_number = _record_recognition_provenance(
             element, record, recognition, latex=latex, rank=rank,

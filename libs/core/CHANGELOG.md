@@ -2,6 +2,19 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.92 — the Toolbox checks the formulas the vision model reads (#1305)
+
+- `document.visual.context@1` (`check_formula_reading`) separates the equation number of a
+  formula the vision model read and compares it with the text layer. The Core did both with
+  Docstruct. The threshold and the choice of the reading stay in the Core.
+- The number leaves the LaTeX as soon as the model answers, also for a picture or a region
+  read as a formula. The formula step no longer has targets only to separate a number: the
+  extraction already separates its own (`document.structure.arrange@1`).
+- If the Toolbox does not answer, a formula with a text layer keeps it and records
+  `recognizer_unavailable`, not a refusal. Without a text layer, the reading is kept as it came.
+- A job in progress may keep a number inside the LaTeX; the exports still recognize it.
+- **Update the Toolbox first**: an older one does not know the operation.
+
 ## 0.3.91 — the Toolbox adds the object markers (#1305)
 
 - With `OBJECT_MARKERS_ENABLED` or the job's `object_markers`, the four exports ask the
