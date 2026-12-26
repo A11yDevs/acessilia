@@ -3,6 +3,7 @@
 Inglês: [versão em inglês](0044-recoverable-identified-operations.md).
 
 - **Status:** Proposta (Proposed — ratificação humana registrada apenas para o escopo do piloto single-host; identificador não alocado; apenas Draft PR — sem merge, sem status Accepted)
+- **Disposição:** mantida como Proposta até a corrida integrada de G07/G08, por decisão do mantenedor de 2026-12-14 ([#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7709823220)), que também alocou o identificador. O aceite é reavaliado logo após a corrida. Em 2026-12-26, o mantenedor decidiu que o reinício do servidor e a queda de energia, nunca demonstrados, são um limite declarado da 0.3.0: ficam fora da garantia, e o aceite para o piloto single-host não espera esse teste ([#PRNUM](https://github.com/A11yDevs/acessilia/pull/PRNUM)).
 - **Data:** 2026-12-06
 - **Componentes:** core, SDK, Toolbox
 - **Escopo:** Uma operação durável representativa na 0.3.0 (piloto single-host)

@@ -3,6 +3,7 @@
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](0044-recoverable-identified-operations.pt-br.md)
 
 - **Status:** Proposed (human ratification recorded for the single-host pilot scope only; identifier unallocated; Draft PR only — no merge, no Accepted status)
+- **Disposition:** kept Proposed until the integrated G07/G08 run, by maintainer decision of 2026-12-14 ([#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7709823220)), which also allocated the identifier. Acceptance is reassessed right after the run. On 2026-12-26 the maintainer decided that host reboot and power loss, which were never demonstrated, are a declared limit of 0.3.0: they stay outside the guarantee, and acceptance for the single-host pilot does not wait for that test ([#PRNUM](https://github.com/A11yDevs/acessilia/pull/PRNUM)).
 - **Date:** 2026-12-06
 - **Components:** core, SDK, Toolbox
 - **Scope:** One representative durable operation in 0.3.0 (single-host pilot)

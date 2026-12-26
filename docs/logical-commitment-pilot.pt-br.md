@@ -174,6 +174,24 @@ obrigação de até 66 fórmulas cabe em sete dias. Uma maior é recusada com
 A retomada refaz a conta para as fórmulas ainda sem decisão, com o tempo que resta na
 janela. Por isso, pode recusar um job que foi aceito quando começou.
 
+## Os limites aprovados para a 0.3.0
+
+A AEP-0002 e a AEP-0003 foram aceitas com quatro pontos para decidir depois. O
+mantenedor os aprovou em 2026-12-26, como esta página os descreve
+([#PRNUM](https://github.com/A11yDevs/acessilia/pull/PRNUM)):
+
+| Ponto | Aprovado para a 0.3.0 |
+| --- | --- |
+| Significado do resultado | Um reconhecimento aceito grava uma decisão, um efeito e um progresso da sua fórmula, em uma transação |
+| Combinação suportada | Um servidor, `obligations@2.4` e `math.recognize@2` servida pelo `pp-formulanet` |
+| Limites numéricos | Janela de sete dias e a conta da seção anterior: até 66 fórmulas em uma obrigação com os valores padrão |
+| Ligar e voltar atrás | Só para jobs novos, desligado por padrão, não para produção. Um job inscrito mantém o modo até terminar e não é retomado de um banco restaurado |
+
+O reinício do servidor e a queda de energia ficam fora da garantia
+([ADR-0044](adr/0044-recoverable-identified-operations.pt-br.md)). Esta aprovação não liga
+nada nem declara critério cumprido. Mudar um valor daqui exige nova decisão e repete a
+corrida integrada, se ela já tiver começado.
+
 ## Outros efeitos
 
 - O job não lê nem grava o cache do documento inteiro, porque um acerto de cache

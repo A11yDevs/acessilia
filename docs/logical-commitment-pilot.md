@@ -168,6 +168,24 @@ of up to 66 formulas fits in seven days. A larger one is refused with
 A resumption repeats the account for the formulas still undecided, against the time
 left in the window. It may therefore refuse a job that was accepted when it started.
 
+## The envelope approved for 0.3.0
+
+AEP-0002 and AEP-0003 were accepted with four points left for a later decision. The
+maintainer approved them on 2026-12-26 as this page describes them
+([#PRNUM](https://github.com/A11yDevs/acessilia/pull/PRNUM)):
+
+| Point | Approved for 0.3.0 |
+| --- | --- |
+| Output semantics | An accepted recognition records one decision, one effect and one progress for its formula, in one transaction |
+| Supported combination | One host, `obligations@2.4`, and `math.recognize@2` served by `pp-formulanet` |
+| Numerical bounds | A seven-day window, and the account of the previous section: up to 66 formulas in an obligation with the defaults |
+| Rollout and rollback | New jobs only, off by default, not for production. An enrolled job keeps its mode until it ends, and does not resume from a restored database |
+
+Host reboot and power loss are outside the guarantee
+([ADR-0044](adr/0044-recoverable-identified-operations.md)). This approval turns nothing
+on and declares no gate met. A change to a value here needs a new decision, and repeats
+the integrated run if that run has started.
+
 ## Other effects
 
 - The job neither reads nor writes the whole-document cache, because a cache hit
