@@ -192,7 +192,7 @@ def test_supported_docstruct_versions_are_accepted_and_recorded(item, docstruct)
     assert fc.fusion_candidate_evidence(verified)["binding"]["versions"]["docstruct"] == docstruct
 
 
-@pytest.mark.parametrize("docstruct", ["0.5.0", "0.6.2", "0.6.8", "0.6", "", None, []])
+@pytest.mark.parametrize("docstruct", ["0.5.0", "0.6.2", "0.6.9", "0.6", "", None, []])
 def test_other_docstruct_versions_are_refused(docstruct):
     request, encoded = exchange_for(DUAL_CASE, docstruct=docstruct)
     with pytest.raises(fc.FusionCandidateError, match="Unsupported Docstruct runtime version"):
