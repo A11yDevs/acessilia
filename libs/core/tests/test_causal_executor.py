@@ -6,6 +6,7 @@ import pytest
 from causal_support import SearchPlanner
 from core_config_support import default_core_config
 from pddl_support import build_element, build_manifest
+from visual_context_support import PROPAGATED
 
 from acessilia_core.execution.causal_actions import (
     ActionOutcome,
@@ -135,6 +136,21 @@ def test_a_step_that_does_not_succeed_stops_the_run(handler, status):
     execution = execute_causal_plan(manifest, plan, problem, _registry(**{"math.verbalize@2": handler}))
     assert execution.outcome == "replan-required" and execution.failed_step.status == status
     assert "deliver-formula" not in [step.action for step in execution.steps]
+
+
+@pytest.mark.parametrize("error", PROPAGATED)
+def test_a_toolbox_error_that_must_reach_the_caller_is_no_step(error):
+    """RV-01 (#1320): it was recorded as a defect, which ended the job for good."""
+    def handler(manifest, ids):
+        raise error
+
+    manifest = _manifest()
+    plan, problem = _planned(manifest)
+    steps = []
+    with pytest.raises(type(error)) as raised:
+        execute_causal_plan(manifest, plan, problem, _registry(**{"math.verbalize@2": handler}), on_step=steps.append)
+    assert raised.value is error
+    assert "math.verbalize@2" not in [step.binding for step in steps]
 
 
 def test_a_binding_without_a_handler_is_unavailable():

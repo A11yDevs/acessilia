@@ -26,7 +26,14 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 - Each check is journaled and its decision recorded for its element, and it follows
   `TOOLBOX_VERIFY_AUTHORITY`. A failed check leaves the usual retryable marker.
 - If the Toolbox does not answer, a formula with a text layer keeps it and records
-  `recognizer_unavailable`, not a refusal. Without a text layer, the reading is kept as it came.
+  `recognizer_unavailable`, not a refusal: a resumed job reads it again, even when
+  `math.recognize` had been refused before. Without a text layer, the reading is kept as it
+  came. A formula over 100,000 characters, or one the Toolbox refuses, is not tried again.
+- An authority, cancellation, timeout, recovery or contract error of a call inside the region
+  inspection or the causal pilot now reaches the caller. The inspection turned most of them
+  into a failed method, and the pilot into a defect that fell back to the 2.4 delivery.
+- **A synchronous wait that ends before its operation suspends the job for recovery, in every
+  method.** The executor counted it as a failed method and could plan another one.
 - A job in progress may keep a number inside the LaTeX; the exports still recognize it.
 - **Update the Toolbox first**: an older one does not know the operation.
 

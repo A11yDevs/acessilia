@@ -243,6 +243,14 @@ def _docstruct_capabilities_are_answered():
         yield
 
 
+@pytest.fixture
+def visual_context(monkeypatch):
+    """The recorded ``document.visual.context@1``, for a test that makes it fail or reads its request."""
+    from visual_context_support import VisualContextRecorder
+
+    return VisualContextRecorder().install(monkeypatch)
+
+
 @pytest.fixture(autouse=True)
 def model_calls():
     """Each test explicitly owns execution, independently of its event loops."""

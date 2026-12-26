@@ -11,7 +11,7 @@ from acessilia_core.agents.agno_support import require_workflow_classes
 from acessilia_core.execution.binding import validate_binding
 from acessilia_core.execution.failure_classes import (
     deferred_failure_kind,
-    uncertain_outcome,
+    recovery_suspension,
 )
 from acessilia_core.execution.messages import (
     EXE_COMPLETED_OBLIGATIONS_UNSATISFIED,
@@ -711,8 +711,8 @@ class ExecutorAgent:
             # its identity; a rejected model call (#828) or a pre-submission
             # unavailability is retried within the failure budget, with what
             # the handler added before selected for the replan (#594).
-            if uncertain_outcome(exc):
-                raise ToolboxRecoveryRequired("uncertain_outcome") from exc
+            if (suspension := recovery_suspension(exc)) is not None:
+                raise suspension from exc
             if (kind := deferred_failure_kind(exc)) is not None:
                 self._select_discovered(state, known)
                 obligation.status = "pending"
