@@ -145,3 +145,117 @@ def test_a_header_that_labels_a_row_is_not_repeated():
     table = {"header": [_row("a1", "a2")], "body": [_row("b1", "b2"), _row("c1")]}
 
     assert linearize_table_for_text({"table_ast": table}) == ["Row 1: a1: b1; a2: b2", "Row 2: c1"]
+
+
+#: The reading of #1307: uneven rows padded into one grid of five columns.
+PADDED = {
+    "header": [_row("Stage", "Owner", "", "", "Deadline")],
+    "body": [_row("Collect", "", "Team A", "", "2 days"), _row("Analyse", "Team B", "", "5 days", "")],
+}
+
+
+def _doubtful(table_ast):
+    findings = audit_canonical_document(_table(table_ast))
+    assert findings["BLOCKER"] == []
+    return [msgid for msgid, _ in findings["WARNING"]].count(MSG_TABLE_AST_WIDTH_INCONSISTENT)
+
+
+def test_text_under_a_column_without_a_header_is_one_warning():
+    assert _doubtful(PADDED) == 1
+
+
+@pytest.mark.parametrize("table", [
+    pytest.param({"header": [_row("", "2024", "2025")], "body": [_row("Sul", "1", "2")]}, id="row-labels"),
+    pytest.param({"header": [_row("", "", "")], "body": [_row("a", "b", "c")]}, id="no-header-text"),
+    pytest.param({"header": [_row("a", "", "c")], "body": [_row("1", "", "3")]}, id="empty-column"),
+    pytest.param(
+        {"header": [_row("a", "", "c")], "body": [_row({"text": "1", "colspan": 2}, "3")]}, id="span"
+    ),
+    pytest.param(
+        {"header": [_row("a", {"text": "b", "colspan": 2})], "body": [_row("1", "2", "3")]},
+        id="spanning-header",
+    ),
+    pytest.param({"body": [_row("a", "", "c"), _row("1", "2", "3")]}, id="no-header"),
+])
+def test_an_unnamed_column_with_a_good_reason_has_no_warning(table):
+    assert _doubtful(table) == 0
+
+
+def _at(text, column):
+    return {"text": text, "metadata": {"column_index": column}}
+
+
+GROUPS = _row({"text": "G", "colspan": 2}, "X")
+
+
+@pytest.mark.parametrize(("table", "warnings"), [
+    # A level that names the column is enough, whichever it is.
+    pytest.param({"header": [GROUPS, _row("a", "b", "")], "body": [_row("1", "2", "3")]}, 0, id="two-levels"),
+    pytest.param(
+        {
+            "header": [_row({"text": "N", "rowspan": 2}, {"text": "V", "colspan": 2}), _row("x", "y")],
+            "body": [_row("1", "2", "3")],
+        }, 0, id="header-rowspan",
+    ),
+    pytest.param(
+        {"header": [_row("G", "", "X"), _row("a", "", "")], "body": [_row("1", "2", "3")]}, 1,
+        id="unnamed-in-both-levels",
+    ),
+    pytest.param(
+        {
+            "header": [_row("a", "", "c")],
+            "body": [_row("1", {"text": "2", "rowspan": 2}, "3"), _row("4", "6")],
+        }, 1, id="body-rowspan",
+    ),
+    pytest.param(
+        {"header": [_row(_at("a", 0), _at("c", 2))], "body": [_row(_at("1", 0), _at("3", 2))]}, 0,
+        id="positions-that-agree",
+    ),
+    # Both rows have two cells, so only the positions tell them apart.
+    pytest.param(
+        {"header": [_row(_at("a", 0), _at("c", 2))], "body": [_row(_at("1", 0), _at("2", 1))]}, 1,
+        id="positions-that-differ",
+    ),
+])
+def test_spans_levels_and_positions_decide_which_column_is_unnamed(table, warnings):
+    assert _doubtful(table) == warnings
+
+
+@pytest.mark.parametrize("section", ["header", "body"])
+@pytest.mark.parametrize("cell", [
+    None, 3, {}, {"text": None}, {"text": "x", "metadata": None}, {"text": "x", "colspan": 0},
+    {"text": "x", "colspan": "2"}, {"text": "x", "colspan": 5000}, {"text": "x", "rowspan": 99999},
+    _at("x", -1), _at("x", "1"),
+], ids=repr)
+def test_the_audit_reports_a_malformed_table_instead_of_failing(section, cell):
+    table = {"header": [_row("a", "b")], "body": [_row("1", "2")]}
+    table[section] = [{"cells": [{"text": "a"}, cell]}]
+
+    audit_canonical_document(_document(type="table", table_ast=table))
+
+
+@pytest.mark.parametrize("table", [
+    {"header": ["x"], "body": [_row("1")]},
+    {"header": {"a": 1}, "body": [_row("1")]},
+    {"header": [_row("a")], "body": [{"cells": None}]},
+    {"header": [_row("a")], "body": [_row("1")] * 10001},
+], ids=["row-text", "header-object", "no-cells", "too-many-rows"])
+def test_the_audit_survives_malformed_rows(table):
+    audit_canonical_document(_document(type="table", table_ast=table))
+
+
+@pytest.mark.parametrize(("language", "caption", "expected"), [
+    ("pt-BR", "Prazos", ["Tabela: Prazos", "Linha 1: a: 1", "Rodapé: fim"]),
+    ("pt_br", "Tabela 1. Prazos", ["Tabela 1. Prazos", "Linha 1: a: 1", "Rodapé: fim"]),
+    ("pt", "Quadro 2: Prazos", ["Quadro 2: Prazos", "Linha 1: a: 1", "Rodapé: fim"]),
+    ("en", "Table 1. Dates", ["Table 1. Dates", "Row 1: a: 1", "Footer: fim"]),
+    ("en-US", "Dates", ["Table: Dates", "Row 1: a: 1", "Footer: fim"]),
+    (None, "Tablets sold", ["Table: Tablets sold", "Row 1: a: 1", "Footer: fim"]),
+])
+def test_the_labels_of_a_table_in_txt(language, caption, expected):
+    document = _table({
+        "caption": caption, "header": [_row("a")], "body": [_row("1")], "footer": [_row("fim")]
+    })
+    document["language"] = language
+
+    assert document_to_txt_lines(document)[-3:] == expected

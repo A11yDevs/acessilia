@@ -94,6 +94,9 @@ of them failed the whole job at the TXT, after the plan had accepted it.
   cell in the TXT, the HTML and the AST of DOCX and PDF/UA. The TXT did lose a
   header when no row below it has a cell under every column of it, also in tables the
   audit had always accepted. Each row of such a header is now a line before the rows.
+- From Docstruct 0.6.7 the first warning also covers a header that names only some of the
+  columns the body fills ([#1307](https://github.com/A11yDevs/acessilia/issues/1307)):
+  there the reading padded uneven rows into one grid, so every row has the same width.
 - What decides is whether the content can be delivered without losing text:
 
   | What the audit finds | Result |

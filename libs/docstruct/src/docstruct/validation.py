@@ -14,7 +14,11 @@ from typing import Any, cast
 from docstruct.profiles import OUTPUT_PROFILES
 from docstruct.schemas import accessible_document_schema
 from docstruct.sections import explicit_section_title
-from docstruct.tables.ast import effective_section_row_widths, row_header_column_count
+from docstruct.tables.ast import (
+    effective_section_row_widths,
+    row_header_column_count,
+    text_without_header,
+)
 from docstruct.text.sanitize import contains_markdown_artifacts, contains_prompt_leak
 
 SchemaValidator = Callable[[Any, dict[str, Any]], None]
@@ -366,7 +370,8 @@ def _reading_findings(block: dict[str, Any]) -> list[FindingTuple]:
 
     Neither stops an export. Code without indentation is legitimate (imports, a
     list of commands), and the text of a table whose rows span different widths
-    reaches every format.
+    reaches every format. A header that names only some of the columns the body
+    fills is reported as a header of another width: its empty cells are padding.
     """
     block_id = block.get("id")
     if block.get("type") == "code" and _indentation_lost(str(block.get("text") or "")):
@@ -389,6 +394,15 @@ def _reading_findings(block: dict[str, Any]) -> list[FindingTuple]:
             )
             for row_index, width in enumerate(widths)
             if width != widths[0]
+        )
+    if not findings and text_without_header(table_ast):
+        findings.append(
+            Finding(
+                MSG_TABLE_AST_WIDTH_INCONSISTENT,
+                section_name="header",
+                block_id=block_id,
+                row_index=0,
+            )
         )
     return findings
 

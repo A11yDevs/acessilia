@@ -92,6 +92,10 @@ Bastava um deles para o job inteiro falhar no TXT, depois de o plano o ter aceit
   cabeçalho quando nenhuma linha abaixo tem célula em todas as colunas dele, também em
   tabelas que a auditoria sempre aceitou. Cada linha desse cabeçalho passa a ser uma linha
   antes das demais.
+- A partir do Docstruct 0.6.7 o primeiro aviso também cobre um cabeçalho que dá nome só a
+  parte das colunas que o corpo preenche
+  ([#1307](https://github.com/A11yDevs/acessilia/issues/1307)): nesse caso a leitura
+  completou linhas desiguais até uma grade só, e todas têm a mesma largura.
 - O que decide é se o conteúdo pode ser entregue sem perder texto:
 
   | O que a auditoria encontra | Resultado |

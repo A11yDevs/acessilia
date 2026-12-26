@@ -2,6 +2,17 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.86 — a table read into doubtful columns is reported (#1307, #1310, #869)
+
+- A table whose text falls under a column with no header, after the first named one, is
+  delivered with the warning that tables with uneven rows already had. Its sentence now
+  says that rows and columns do not line up, which covers both cases.
+- The Core accepts Docstruct 0.6.7. With it, the TXT and the MP3 of a Portuguese document
+  label a table in Portuguese ("Tabela:", "Linha 1:"), not in English, and a caption that
+  starts with its own label ("Tabela 1. ...") gets no other.
+- It must be running before the Toolbox moves to Docstruct 0.6.7. The warning does not
+  depend on the Toolbox; the text of the TXT and the MP3 does.
+
 ## 0.3.85 — a caption read as its own element belongs to its table (#1308)
 
 - The Core accepts composition `canonical-prepare/1.1.0` of the Toolbox beside 1.0.0. It

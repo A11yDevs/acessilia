@@ -258,7 +258,10 @@ def test_handler_adopts_the_verified_candidate_and_records_distinct_evidence(
 
 @pytest.mark.parametrize(
     ("docstruct", "accepted"),
-    [("0.6.4", ("0.6.3",)), ("0.6.5", ("0.6.3", "0.6.4")), ("0.6.6", ("0.6.3", "0.6.4", "0.6.5"))],
+    [
+        ("0.6.4", ("0.6.3",)), ("0.6.5", ("0.6.3", "0.6.4")), ("0.6.6", ("0.6.3", "0.6.4", "0.6.5")),
+        ("0.6.7", ("0.6.3", "0.6.4", "0.6.5", "0.6.6")),
+    ],
 )
 def test_a_core_without_the_producer_version_refuses_the_retained_candidate(
     tmp_path, monkeypatch, docstruct, accepted

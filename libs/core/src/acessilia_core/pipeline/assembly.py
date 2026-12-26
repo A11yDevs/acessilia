@@ -71,6 +71,7 @@ SUPPORTED_ASSEMBLY_VERSIONS = (
     ("1.0.0", "canonical-prepare/1.0.0", "0.6.6"),
     # Puts the caption the extraction ties to a table into its ``table_ast`` (#1308).
     ("1.0.0", "canonical-prepare/1.1.0", "0.6.6"),
+    ("1.0.0", "canonical-prepare/1.1.0", "0.6.7"),
 )
 #: The Toolbox gets a fixed document id, so equal content is one cache entry.
 _DOCUMENT_ID = "document"

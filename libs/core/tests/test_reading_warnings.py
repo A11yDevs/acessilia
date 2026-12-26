@@ -65,13 +65,30 @@ def _misread():
     )
 
 
+def test_a_table_read_into_a_grid_with_unnamed_columns_is_reported():
+    """The case of #1307: every row has five cells, two of them under no header."""
+    def row(*texts, **extra):
+        return {"cells": [{"text": text, **extra} for text in texts]}
+
+    tree = {
+        "header": [row("Stage", "Owner", "", "", "Deadline", header=True, scope="col")],
+        "body": [row("Collect", "", "Team A", "", "2 days"), row("Analyse", "Team B", "", "Team C 5 days", "Urgent")],
+    }
+    table = _element("t1", "table", 2, 1, metadata={"table_ast": tree})
+
+    assert delivered(_run(table)).document["technical_warnings"] == [
+        "1 table was delivered as read, but its rows and columns do not line up: a cell may be under "
+        "the wrong column. Check page 2 of the original."
+    ]
+
+
 def test_the_document_says_what_to_check_and_where():
     warnings = delivered(_misread()).document["technical_warnings"]
 
     assert warnings == [
         (
-            "2 tables were delivered as read, with rows of different widths: a cell may be under the "
-            "wrong column. Check pages 3, 31 of the original."
+            "2 tables were delivered as read, but their rows and columns do not line up: a cell may be "
+            "under the wrong column. Check pages 3, 31 of the original."
         ),
         (
             "1 code block was delivered without indentation, which may have been lost in reading. "
@@ -164,7 +181,7 @@ def test_the_file_is_exported_with_every_cell(tmp_path, format_name):
 @pytest.mark.parametrize("format_name", ["txt", "html", "docx", "pdf_ua"])
 @pytest.mark.parametrize(
     ("composition", "docstruct"),
-    [("1.0.0", "0.6.4"), ("1.0.0", "0.6.5"), ("1.0.0", "0.6.6"), ("1.1.0", "0.6.6")],
+    [("1.0.0", "0.6.4"), ("1.0.0", "0.6.5"), ("1.0.0", "0.6.6"), ("1.1.0", "0.6.6"), ("1.1.0", "0.6.7")],
 )
 def test_the_core_accepts_a_toolbox_before_and_after_the_update(
     tmp_path, monkeypatch, composition, docstruct, format_name
