@@ -54,6 +54,11 @@
     "class": "operational",
     "lifecycle": "legacy"
   },
+  "salvage": {
+    "kind": "support",
+    "class": "operational",
+    "lifecycle": "legacy"
+  },
   "vision_agent": {
     "kind": "agent",
     "class": "operational",

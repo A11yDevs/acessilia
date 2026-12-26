@@ -32,8 +32,9 @@ downscale plan).
   each job, task 12A-3 moved the Pandoc AST of DOCX and PDF/UA to
   `document.export.docx@2` and `document.export.pdf_ua@2`, task 12B-3 moved
   the document of plain text to `document.canonical.prepare@1`, and the split of a verse block takes
-  its boxes from `document.structure.repair@1` (#1305), **25 files** import
-  **20 docstruct modules**, and **19 files** import computation. The counts below
+  its boxes from `document.structure.repair@1` and a salvaged description its repetition cut
+  from `document.visual.context@1` (#1305), **24 files** import
+  **19 docstruct modules**, and **18 files** import computation. The counts below
   are the earlier ones.
 - 43 files import 50 docstruct modules.
 - **37 files** import computation (algorithm or operation), measured after
@@ -60,7 +61,7 @@ downscale plan).
 | validation | 1 | Checks of a document against a schema or rules | Transitional, pinned: schema validation stays near the interoperability layer; the document audit becomes a capability |
 | policy | 0 | Decision rules the core uses to coordinate | None left: the strategic part is in the core (ADR-0029); the algorithms' parameters stay with the Toolbox |
 | operation | 4 | Compositions: canonical assembly, export rendering | A composite Toolbox capability, backing a planned action |
-| algorithm | 13 | Structural algorithms over document content, and the types internal to them | An atomic Toolbox capability, migrated with the plan method or agent that uses it |
+| algorithm | 12 | Structural algorithms over document content, and the types internal to them | An atomic Toolbox capability, migrated with the plan method or agent that uses it |
 
 Every class but contract is pinned: each importer and each name it imports
 is listed, and the list only shrinks.
@@ -168,7 +169,7 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 
 | Part of the core | Files | What moves |
 |---|---|---|
-| Operational agents (`agents/*`) | fusion, vision, prompt tools, output schemas | Fusion, reading order, repetition guard. They move with the agents classified as operational (#735, the agents row) |
+| Operational agents (`agents/*`) | fusion, vision, prompt tools, output schemas | Fusion, reading order. The repetition cut is a `document.visual.context@1` call since #1305. They move with the agents classified as operational (#735, the agents row) |
 | Plan-method handlers (`pipeline/handlers/*`) | text, content, formula, structure, order, rescue, unicode repair, inspection, fusion, judge | One capability per method, the per-method migration of ADR-0028 |
 | Enrichment (`pipeline/enrichment/*`) | common, formulas, inline math, pictures, tables | Image clipping, formula and inline math, picture context, table recovery. These are also the semantic stages ADR-0029 plans |
 | Delivered document | `pipeline/canonical_builder`, `pipeline/delivery`, `pipeline/elements`, `pipeline/formula_conversions`, `pipeline/obligations` | The assembly of a run's document is a `document.canonical.prepare@1` call since AEP-0002 task 12B. So is the document built from plain text, for scripts, since task 12B-3. Left: the joined text of the pages, and the document's variables during the plan |
@@ -188,7 +189,6 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.export.markers` | operation | `wrap_object_markers` | `export/markers` |
 | `docstruct.export.page_text` | operation | `pages_text` | `pipeline/payload` |
 | `docstruct.data_uri` | algorithm | `decode_data_uri` | `pipeline/enrichment/common` |
-| `docstruct.fusion.repetition` | algorithm | `collapse` | `agents/vision_agent` |
 | `docstruct.geometry` | algorithm | `OrientedBox` | `manifest/detectors/types`, `pipeline/elements` (`pipeline/secondary` dropped `OrientedBox` with its box pairing, #1130) |
 | `docstruct.geometry.boxes` | algorithm | `PageBox`, `best_effort_clip` | `pipeline/enrichment/common`, `pipeline/toolbox` (`pipeline/enrichment/inline_math` dropped `holds_point` when inline math marking moved to `document.math.mark_inline@1`, #1132; `pipeline/handlers/unicode_repair` dropped `downward_edges` when its negation-overlay host-finding moved to `document.text.repair_unicode@1`, #1118) |
 | `docstruct.placeholders` | algorithm | `UNSTRUCTURED_PAGE_FLAG`, `UNSTRUCTURED_PAGE_LABEL`, `has_meaningful_text`, `is_mostly_visual`, `is_placeholder_visual`, `is_unstructured_page_placeholder` | `manifest/builder`, `pipeline/enrichment/pictures`, `pipeline/handlers/content` |
@@ -223,7 +223,6 @@ The list is a ceiling, not a permission: a new use fails the guard.
 | `export.markers.wrap_object_markers` | `export/markers` | computation | Encloses the objects in the markers the job asked for, before the export request. |
 | `export.page_text.pages_text` | `pipeline/payload` | answer | Joins the text of the assembled pages for the cache entry and for the refusal of an empty document. No delivered file is read from it. |
 | `data_uri.decode_data_uri` | `pipeline/enrichment/common` | request | Decodes the image an extraction embedded, to send it to the vision model. |
-| `fusion.repetition.collapse` | `agents/vision_agent` | computation | Cuts the repetition of a model answer that was truncated, when the Core salvages it. The Toolbox has `document.text.guard_repetition@1`, but it is deprecated. |
 | `geometry.OrientedBox` | `manifest/detectors/types`, `pipeline/elements` | request | Turns a box into page fractions, the unit the requests and the comparisons use. |
 | `geometry.boxes.PageBox` | `pipeline/toolbox` | request | The type of a box, in an annotation only. |
 | `geometry.boxes.best_effort_clip` | `pipeline/enrichment/common`, `pipeline/toolbox` | request | Says whether a box can be sent to `pdf.render` and with which origin. The Toolbox cuts. |
@@ -264,7 +263,6 @@ tracks them. A **computation** without a condition here fails the guard.
 | Function | Leaves when |
 |---|---|
 | `export.markers.wrap_object_markers` | The Toolbox's assembly or export takes the job's choice of markers. |
-| `fusion.repetition.collapse` | A Toolbox operation cuts the repetition of a salvaged answer, or the salvage is retired. The existing capability is deprecated: whether it returns is decided first. |
 | `text.equations.preserve_equation_number` | The extraction returns the number apart from the formula. |
 | `text.equations.split_equation_number` | The same, or the comparison with the text layer leaves. |
 | `text.implicit_products.implicit_product_variables` | `math.convert` and `math.verbalize` take the document's variables. |

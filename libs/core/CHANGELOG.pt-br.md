@@ -2,6 +2,14 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.90 — a Toolbox corta a repetição de uma descrição aproveitada (#1305)
+
+- Quando todas as tentativas do modelo de visão deixam uma descrição cortada, o Core aproveita
+  a parte que chegou. O `document.visual.context@1` agora corta a repetição dela; o Core o
+  fazia com o Docstruct. O `document.text.guard_repetition@1` continua depreciado.
+- Se a Toolbox não responder, essa descrição não é aproveitada: a imagem é registrada como não
+  descrita, como quando não há nada a aproveitar.
+
 ## 0.3.89 — a Toolbox divide a caixa de um bloco de versos separado (#1305)
 
 - Quando um bloco de versos ou de registros é separado, cada parte usa a caixa que o

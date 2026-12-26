@@ -2,6 +2,14 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.90 — the Toolbox cuts the repetition of a salvaged description (#1305)
+
+- When every try of the vision model leaves a description cut off, the Core keeps the part
+  that arrived. `document.visual.context@1` now cuts its repetition; the Core did it with
+  Docstruct. `document.text.guard_repetition@1` stays deprecated.
+- If the Toolbox does not answer, that description is not salvaged: the picture is recorded
+  as not described, as when there is nothing to salvage.
+
 ## 0.3.89 — the Toolbox divides the box of a split verse block (#1305)
 
 - When a verse or record block is split, each part takes the box that
