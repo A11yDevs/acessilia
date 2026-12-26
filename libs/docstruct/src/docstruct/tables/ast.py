@@ -518,6 +518,12 @@ def _row_is_blank(row: dict[str, Any]) -> bool:
     return not any(_row_texts(row))
 
 
+def _readable_cells(row: Any) -> list[dict[str, Any]]:
+    """The cells of ``row`` that can be placed, whatever a malformed row holds."""
+    cells = row.get("cells") if isinstance(row, dict) else None
+    return [cell for cell in cells if isinstance(cell, dict)] if isinstance(cells, list) else []
+
+
 def _project_section_rows(
     rows: list[dict[str, Any]],
 ) -> list[tuple[int, int]]:
@@ -537,12 +543,8 @@ def _project_section_rows(
             if remaining > 1
         }
 
-        cells = (row.get("cells") or []) if isinstance(row, dict) else []
         cursor = 0
-        for cell in cells:
-            if not isinstance(cell, dict):
-                continue
-
+        for cell in _readable_cells(row):
             colspan_value = cell.get("colspan")
             colspan = (
                 colspan_value
