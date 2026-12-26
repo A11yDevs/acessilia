@@ -9,7 +9,10 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   diz que conversões eles mudam; o Core refaz essas (ADR-0036).
 - O MathML e a fala entregues usam o mesmo LaTeX marcado de antes. Uma fórmula com produto
   implícito custa mais uma chamada para cada um. Se essa chamada falhar, a fórmula fica com o
-  LaTeX e o documento recebe o aviso que já existia.
+  LaTeX e o documento recebe o aviso que já existia. O documento também é pedido duas vezes,
+  como já acontecia com fórmulas no meio do texto.
+- As páginas que o cache guarda agora levam as conversões que a montagem refez, então uma
+  entrega a partir do cache não as repete.
 - Não é preciso atualizar a Toolbox. Um checkpoint com conversões feitas sob outras variáveis
   continua sendo lido.
 - Este era o último dos oito cálculos com o Docstruct aceitos como exceção na 0.3.0: não resta

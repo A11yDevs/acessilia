@@ -9,7 +9,10 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   products and says which conversions they change; the Core makes those again (ADR-0036).
 - The delivered MathML and speech use the same marked LaTeX as before. A formula with an
   implicit product costs one more call for each. If that call fails, the formula keeps its
-  LaTeX and the document gets the warning it already had.
+  LaTeX and the document gets the warning it already had. The document is also asked for
+  twice, as already happened with inline formulas.
+- The pages the cache keeps now carry the conversions the assembly made again, so a delivery
+  from the cache does not repeat them.
 - No Toolbox update is needed. A checkpoint with conversions made under other variables is
   still read.
 - This was the last of the eight computations with Docstruct accepted as an exception for

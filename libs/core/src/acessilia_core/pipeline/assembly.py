@@ -49,6 +49,7 @@ from acessilia_core.pipeline.assembly_wire import (
     section_metadata,
 )
 from acessilia_core.pipeline.formula_conversions import (
+    CONVERSION_KINDS,
     drop_conversions,
     recorded_conversions,
 )
@@ -157,6 +158,7 @@ def assemble_manifest(
     if stale or conversions:
         last = call(projection, conversions=conversions)
         _check_same_reading(first, last, same_elements=not stale)
+        _keep_in_pages(last["pages"], stale, first["math"]["expressions"], conversions)
     _check_every_element(last, projection)
     _log_left_out(last, manifest)
     return _completed(last, last["pages"], projection)
@@ -344,6 +346,28 @@ def _converted(
         if "speech" in lacking and (speech := speak(latex)):
             entry["speech"] = speech
     return [entry for entry in found.values() if "mathml" in entry or "speech" in entry]
+
+
+def _keep_in_pages(
+    pages: Iterable[dict[str, Any]],
+    stale: set[tuple[str, str]],
+    expressions: Iterable[dict[str, Any]],
+    conversions: Iterable[dict[str, Any]],
+) -> None:
+    """Give the pages the conversions made again, in place of the ones dropped.
+
+    The pages are what the processing cache keeps: without them, every delivery
+    from the cache would convert the same formulas again (#1305).
+    """
+    made = {item["latex"]: item for item in conversions if item["display"]}
+    latex = {item["block_id"]: item["latex"] for item in expressions if item["display"]}
+    for page in pages:
+        for metadata in block_metadata(page["blocks"]):
+            owner = metadata.get("manifest_element_id")
+            entry = made.get(latex.get(owner), {})
+            for key, kind in CONVERSION_KINDS.items():
+                if (owner, kind) in stale and kind in entry:
+                    metadata[key] = entry[kind]
 
 
 # -- Acceptance ---------------------------------------------------------------

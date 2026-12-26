@@ -136,9 +136,9 @@ class DocumentStep:
     #: uncovered element joins the step with.
     pending: Callable[[ProcessingManifest], list[str]]
     #: Obligation kinds that wait for the step's required obligations whatever
-    #: their targets: the step's result is evidence they read across the
-    #: document, not on their own elements (M4b: the formula conversions wait
-    #: for the prose's inline math, whose variables may change them). These information waits
+    #: their targets. M4b: the formula conversions wait for the prose's inline
+    #: math. They read nothing of it since #1305, and the wait only keeps the
+    #: plan's order (``INLINE_MATH``). These waits
     #: apply to ordinary obligations; document steps declare ``predecessors``.
     waiting_kinds: frozenset[str] = frozenset()
     #: The pending elements whose earlier result the run invalidated: a

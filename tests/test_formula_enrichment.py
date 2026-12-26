@@ -1003,13 +1003,11 @@ def test_canonical_build_skips_math_v2_rpc_and_warnings_for_empty_after_strip():
 ])
 def test_the_assembly_redoes_what_the_variable_sources_mark(toolbox_math, kind, handler, capability):
     from copy import deepcopy
-    from pathlib import Path
-    from types import SimpleNamespace
 
-    from assembly_support import delivered_payload
+    from assembly_support import delivered
 
     from acessilia_core.manifest.models import ManifestElement
-
+    from acessilia_core.pipeline.delivery import ExecutedRun
 
     evidence = r'$h \neq 0$'
     metadata = {}
@@ -1042,14 +1040,7 @@ def test_the_assembly_redoes_what_the_variable_sources_mark(toolbox_math, kind, 
     assert toolbox_math[capability] == ['h(1+h)']
     assert manifest.elements[1:] == before.elements[1:]
 
-    payload = delivered_payload(
-        file_path=Path('/tmp/f.pdf'), manifest=manifest,
-        plan=SimpleNamespace(plan_id='p', planner='internal', expected_total_cost=0),
-        planner_backend='internal',
-        execution_report=SimpleNamespace(status='completed', execution_id='e'),
-        comparison=None,
-    )
-    build_canonical_document(payload, title='t', toolbox=toolbox_config())
+    delivered(ExecutedRun(manifest=manifest, payload={}))
     marked = kind not in {'described_picture', 'code'}
     again = [latex for latex in toolbox_math[capability][1:] if '(1+h)' in latex]
     assert again == (['h' + IT + '(1+h)'] if marked else [])

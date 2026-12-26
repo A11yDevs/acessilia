@@ -218,7 +218,7 @@ def _provenance_holds(element: ManifestElement, entry: dict[str, Any], *, strict
 
 
 #: The name ``document.canonical.prepare`` gives each recorded conversion.
-_CONVERSION_KINDS = {"mathml": "mathml", "verbalization": "speech"}
+CONVERSION_KINDS = {"mathml": "mathml", "verbalization": "speech"}
 
 
 def recorded_conversions(manifest: ProcessingManifest) -> list[dict[str, Any]]:
@@ -233,7 +233,7 @@ def recorded_conversions(manifest: ProcessingManifest) -> list[dict[str, Any]]:
         context = element.metadata.get(FORMULA_CONVERSION_CONTEXT)
         if element.type != "formula" or not (element.text or "").strip() or not isinstance(context, dict):
             continue
-        for key, kind in _CONVERSION_KINDS.items():
+        for key, kind in CONVERSION_KINDS.items():
             variables = _recorded_variables(context, key)
             if variables is not None and _still_this_core(context, key, element.metadata.get(key)):
                 found.append({"element_id": element.id, "kind": kind, "variables": sorted(variables)})
@@ -250,16 +250,17 @@ def drop_conversions(manifest: ProcessingManifest, stale: set[tuple[str, str]]) 
         context = element.metadata.get(FORMULA_CONVERSION_CONTEXT)
         if element.type != "formula" or not isinstance(context, dict):
             continue
-        for key, kind in _CONVERSION_KINDS.items():
+        for key, kind in CONVERSION_KINDS.items():
             if (element.id, kind) in stale:
                 element.metadata.pop(key, None)
             if not _still_this_core(context, key, element.metadata.get(key)):
                 context.pop(key, None)
-        if not context.keys() & _CONVERSION_KINDS.keys():
+        if not context.keys() & CONVERSION_KINDS.keys():
             element.metadata.pop(FORMULA_CONVERSION_CONTEXT, None)
 
 
 __all__ = [
+    "CONVERSION_KINDS",
     "carries_inline_math",
     "conversion_digest",
     "conversion_is_current",
