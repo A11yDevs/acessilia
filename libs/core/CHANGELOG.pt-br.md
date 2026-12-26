@@ -2,6 +2,66 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.87 — as colunas duvidosas de uma tabela sem cabeçalho marcado são avisadas (#1307, #1312)
+
+- O aviso da 0.3.86 só examinava um cabeçalho marcado pela leitura. Quando a leitura não
+  marca nenhum, as exportações usam a primeira linha como cabeçalho, e agora o aviso também.
+- Uma célula do cabeçalho que se estende até o corpo tem o mesmo aviso: a linha abaixo dela
+  é entregue sob as colunas erradas.
+- O Core aceita o Docstruct 0.6.8. Com ele, uma legenda sem espaço depois dos dois-pontos do
+  rótulo ("Tabela:Chuva") não ganha outro rótulo no TXT e no MP3.
+- Precisa estar em execução antes de a Toolbox passar ao Docstruct 0.6.8. O aviso não
+  depende da Toolbox; o texto do TXT e do MP3 depende.
+
+## 0.3.86 — uma tabela lida em colunas duvidosas é avisada (#1307, #1310, #869)
+
+- Uma tabela cujo texto cai sob uma coluna sem cabeçalho, depois da primeira com nome, é
+  entregue com o aviso que as tabelas de linhas desiguais já tinham. A frase agora diz que
+  as linhas e as colunas não se alinham, o que vale para os dois casos.
+- O Core aceita o Docstruct 0.6.7. Com ele, o TXT e o MP3 de um documento em português
+  dizem "Tabela:", "Linha 1:" e "Rodapé:" em vez das palavras em inglês, e uma legenda que
+  já começa com o próprio rótulo ("Tabela 1. ...") não ganha outro.
+- Precisa estar em execução antes de a Toolbox passar ao Docstruct 0.6.7. O aviso não
+  depende da Toolbox; o texto do TXT e do MP3 depende.
+
+## 0.3.85 — uma legenda lida como elemento próprio pertence à sua tabela (#1308)
+
+- O Core aceita a composição `canonical-prepare/1.1.0` da Toolbox, além da 1.0.0. Ela põe
+  em `table_ast.caption` a legenda que a extração liga a uma tabela; antes ela era um
+  parágrafo ao lado da tabela, que nenhum leitor de tela anuncia junto com ela.
+- Precisa estar em execução antes de a Toolbox passar a essa composição. Até lá, nada
+  muda nos arquivos entregues.
+
+## 0.3.84 — o MP3 é falado pelo Piper (ADR-0045)
+
+- O provedor padrão de `audio.synthesize` é o `piper-tts`, que roda no servidor. Era o
+  `edge-tts`, que envia o texto à Microsoft e agora vem desligado na Toolbox.
+- `ExportConfig.tts_voice` pode ser vazio: a Toolbox usa então a voz padrão do provedor.
+  `TTS_VOICE` é vazia por padrão; era uma voz que só o `edge-tts` tem.
+- Uma implantação cujo `.env` define `TOOLBOX_AUDIO_PROVIDER=edge-tts` ou
+  `TTS_VOICE=pt-BR-FranciscaNeural` precisa remover as duas linhas.
+- Requer uma Toolbox cujo `piper-tts` responda MP3 (acessilia-toolbox#367). Com uma
+  anterior, o job informa que o MP3 está indisponível.
+
+## 0.3.83 — a legenda da tabela chega ao DOCX e ao PDF/UA (#1302)
+
+- docstruct 0.6.6: a legenda em `table_ast.caption` vai para os blocos da legenda do
+  Pandoc, que é o que os geradores de DOCX e LaTeX imprimem. Ela estava só na legenda
+  curta, e esses dois arquivos a perdiam. TXT e HTML não mudam.
+- O Core aceita a Toolbox com o Docstruct 0.6.6, além do 0.6.5 e dos anteriores. Ele
+  precisa estar em execução antes de a Toolbox passar para o 0.6.6.
+
+## 0.3.82 — saem do Core os usos do Docstruct sem função (AEP-0002, tarefa 12E)
+
+- **Removidos:** `formula_tools.wrap_latex` e os nomes depreciados do módulo, e
+  `ToolboxMathEnricher.normalize`, que ninguém chamava; `bare_latex` e
+  `ensure_math_delimiters` estão em `docstruct.text.latex`.
+- O `ToolboxMathEnricher` deixa de ser um `MathEnricher` do Docstruct.
+- O limiar do juiz de página (0,5, sem mudança) e o prompt de cada classe de região são
+  do próprio Core.
+- Cada uso do Docstruct que ficou tem seu motivo em
+  `docs/architecture/docstruct-import-inventory.pt-br.md`.
+
 ## 0.3.81 — o Core não monta mais nenhum documento (AEP-0002, tarefa 12B-3)
 
 - Novo: `pipeline.delivery.deliver_text` e `pipeline.assembly.assemble_text` dão o

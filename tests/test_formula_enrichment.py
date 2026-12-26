@@ -95,7 +95,7 @@ def test_enrichment_skips_non_math_without_changing_document(monkeypatch):
     def unexpected(*args):
         pytest.fail("Non-math blocks must not invoke formula helpers")
 
-    for name in ("normalize_latex", "latex_to_mathml", "verbalize_latex"):
+    for name in ("latex_to_mathml", "verbalize_latex"):
         monkeypatch.setattr(canonical_builder, name, unexpected)
     sections = [{"blocks": [{"type": "paragraph", "text": "Texto"}],
                  "children": [{"blocks": [{"type": "code", "text": "x=1"}]}]}]

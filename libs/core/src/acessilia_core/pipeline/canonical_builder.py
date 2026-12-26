@@ -1,7 +1,7 @@
 """The document's formulas, converted by the Toolbox, and its sanitization.
 
 The document is built by the Toolbox (``pipeline.assembly``). The sanitization
-was migrated to docstruct.canonical. LaTeX is enriched through the Toolbox
+is ``docstruct.canonical``'s. LaTeX is enriched through the Toolbox
 (``math.convert`` for MathML, ``math.verbalize`` for the spoken text, see
 ADR-0007). There is no local fallback: when a capability is unavailable the
 formulas keep their LaTeX and the document says so in ``technical_warnings``,
@@ -29,11 +29,7 @@ from acessilia_core.toolbox.toolbox_math_tools import (
 )
 from acessilia_sdk.toolbox.capabilities import provider_default
 from acessilia_sdk.toolbox.config import MATH_TRANSFORM_PROVIDER_KEY
-from docstruct.canonical import (
-    MathEnricher,
-    sanitize_canonical_document as _lib_sanitize,
-)
-from docstruct.text.latex import bare_latex as normalize_latex
+from docstruct.canonical import sanitize_canonical_document as _lib_sanitize
 
 
 def latex_to_mathml(latex: str, toolbox: ToolboxConfig) -> str:
@@ -46,14 +42,11 @@ def verbalize_latex(latex: str, toolbox: ToolboxConfig) -> str:
     return toolbox_verbalize_latex(latex, toolbox=toolbox).strip()
 
 
-class ToolboxMathEnricher(MathEnricher):
-    """Backend enricher: MathML and speech from the Toolbox capabilities.
+class ToolboxMathEnricher:
+    """The conversions of a document's formulas (``assembly.FormulaConverter``).
 
-    Opts into ``handles_wire_preparation = True`` (#1128): ``math.convert@2``
-    and ``math.verbalize@2`` perform outer-delimiter stripping (``bare_latex``)
-    and named-operator preparation on the Toolbox side, so ``normalize`` is used
-    strictly for canonical display / ``no-conversion`` parity (ADR-0026) and
-    never stripped a second time before wire calls.
+    The LaTeX goes as it is: ``math.convert@2`` and ``math.verbalize@2`` strip
+    the outer delimiters and prepare the named operators (#1128).
 
     The first unavailability of a capability stops its calls for the rest of
     the document, so an outage costs one timeout rather than one per formula,
@@ -70,8 +63,6 @@ class ToolboxMathEnricher(MathEnricher):
     ``ToolboxError``, so anything else is a bug and deliberately fails the build.
     """
 
-    handles_wire_preparation: bool = True
-
     def __init__(self, toolbox: ToolboxConfig) -> None:
         self.toolbox = toolbox
         self.unavailable: dict[str, str] = {}
@@ -79,9 +70,6 @@ class ToolboxMathEnricher(MathEnricher):
         #: One call per formula, however often the document repeats it, on its
         #: own or inside a sentence.
         self._answers: dict[tuple[str, str], str] = {}
-
-    def normalize(self, latex: str) -> str:
-        return normalize_latex(latex)
 
     def to_mathml(self, latex: str) -> str:
         # Module-level lookup so tests can monkeypatch

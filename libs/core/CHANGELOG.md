@@ -2,6 +2,65 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.87 — the doubtful columns of a table with no marked header are reported (#1307, #1312)
+
+- The warning of 0.3.86 examined only a header marked by the reading. When the reading marks
+  none, the exports take the first row as the header, and now the warning does too.
+- A header cell that spans down into the body has the same warning: the row below it is
+  delivered under the wrong columns.
+- The Core accepts Docstruct 0.6.8. With it, a caption whose label has no space after the
+  colon ("Tabela:Chuva") gets no second label in the TXT and the MP3.
+- It must be running before the Toolbox moves to Docstruct 0.6.8. The warning does not
+  depend on the Toolbox; the text of the TXT and the MP3 does.
+
+## 0.3.86 — a table read into doubtful columns is reported (#1307, #1310, #869)
+
+- A table whose text falls under a column with no header, after the first named one, is
+  delivered with the warning that tables with uneven rows already had. Its sentence now
+  says that rows and columns do not line up, which covers both cases.
+- The Core accepts Docstruct 0.6.7. With it, the TXT and the MP3 of a Portuguese document
+  label a table in Portuguese ("Tabela:", "Linha 1:"), not in English, and a caption that
+  starts with its own label ("Tabela 1. ...") gets no other.
+- It must be running before the Toolbox moves to Docstruct 0.6.7. The warning does not
+  depend on the Toolbox; the text of the TXT and the MP3 does.
+
+## 0.3.85 — a caption read as its own element belongs to its table (#1308)
+
+- The Core accepts composition `canonical-prepare/1.1.0` of the Toolbox beside 1.0.0. It
+  puts the caption that the extraction ties to a table into `table_ast.caption`; it was a
+  paragraph beside the table, which no screen reader announces with it.
+- It must be running before the Toolbox moves to that composition. Until then nothing
+  changes in the delivered files.
+
+## 0.3.84 — the MP3 is spoken by Piper (ADR-0045)
+
+- The default provider of `audio.synthesize` is `piper-tts`, which runs on the server.
+  It was `edge-tts`, which sends the text to Microsoft and is now off in the Toolbox.
+- `ExportConfig.tts_voice` may be empty: the Toolbox then uses the provider's default
+  voice. `TTS_VOICE` is empty by default; it was a voice only `edge-tts` has.
+- A deployment whose `.env` sets `TOOLBOX_AUDIO_PROVIDER=edge-tts` or
+  `TTS_VOICE=pt-BR-FranciscaNeural` must remove both lines.
+- Needs a Toolbox whose `piper-tts` answers MP3 (acessilia-toolbox#367). With an older
+  one the job reports the MP3 as unavailable.
+
+## 0.3.83 — a table's caption reaches DOCX and PDF/UA (#1302)
+
+- docstruct 0.6.6: the caption in `table_ast.caption` goes to the Pandoc caption's
+  blocks, which the DOCX and LaTeX writers print. It was only in the short caption, so
+  those two files lost it. TXT and HTML do not change.
+- The Core accepts the Toolbox with Docstruct 0.6.6 beside 0.6.5 and the earlier ones.
+  It must be running before the Toolbox moves to 0.6.6.
+
+## 0.3.82 — Docstruct uses without a function leave the Core (AEP-0002, task 12E)
+
+- **Removed:** `formula_tools.wrap_latex` and its deprecated names, and
+  `ToolboxMathEnricher.normalize`, which nothing called; `bare_latex` and
+  `ensure_math_delimiters` are in `docstruct.text.latex`.
+- `ToolboxMathEnricher` is no longer a Docstruct `MathEnricher`.
+- The page judge's threshold (0.5, unchanged) and the prompt of each region class are
+  the Core's own.
+- Every Docstruct use left has its reason in `docs/architecture/docstruct-import-inventory.md`.
+
 ## 0.3.81 — the Core has no document builder left (AEP-0002, task 12B-3)
 
 - New: `pipeline.delivery.deliver_text` and `pipeline.assembly.assemble_text` give the

@@ -65,6 +65,19 @@ async def test_synthesize_sends_the_text_and_downloads_the_stored_mp3(respx_mock
 
 
 @pytest.mark.asyncio
+async def test_synthesize_without_a_voice_names_none(respx_mock, client, tmp_path):
+    """The provider's default voice applies."""
+    execute = respx_mock.post(EXECUTE_URL).mock(return_value=httpx.Response(200, json=envelope()))
+    respx_mock.get(f"{BASE_URL}/v1/artifacts/{MP3_ID}").mock(
+        return_value=httpx.Response(200, content=MP3)
+    )
+
+    await client.synthesize("Hello.", tmp_path / "doc.mp3")
+
+    assert b'{"language": "pt-BR"}' in execute.calls.last.request.content
+
+
+@pytest.mark.asyncio
 async def test_synthesize_forwards_the_language_and_remote_cache_setting(
     respx_mock, client, tmp_path
 ):

@@ -75,7 +75,7 @@ def _handle_vlm_pairwise_judge_method(
     confirmation. A page whose prefilter answer is ``missing-transcription`` is
     skipped as it always was, and ``agree``/``no-comparable-text`` are recorded
     as the agreement they are. Of docstruct's two-threshold rule
-    (``decide_pair``) only the ``p_new > DEFAULT_NEW_THR`` branch applies: there
+    (``decide_pair``) only the ``p_new > PREFER_OTHER_THRESHOLD`` branch applies: there
     is no previous judge to consult here. A confirmed page satisfies the
     obligation; a preferred alternative is recorded in ``page_judgement`` but
     not swapped in (that would reopen the manifest mid-plan), so the method

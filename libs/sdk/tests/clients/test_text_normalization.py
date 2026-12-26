@@ -195,7 +195,7 @@ def runtime_response(batch, provider_version, docstruct, norm_fix):
 
 @pytest.mark.parametrize(
     "provider_version,docstruct",
-    [("1.0.0", "0.5.8"), ("1.1.1", "0.6.3"), ("1.1.1", "0.6.4"), ("1.1.1", "0.6.5")],
+    [("1.0.0", "0.5.8"), ("1.1.1", "0.6.3"), ("1.1.1", "0.6.4"), ("1.1.1", "0.6.5"), ("1.1.1", "0.6.6"), ("1.1.1", "0.6.7"), ("1.1.1", "0.6.8")],
 )
 def test_supported_runtimes_are_accepted_and_recorded(provider_version, docstruct):
     batch = normalization_batches([TextTarget("a", "text")])[0]
@@ -218,7 +218,7 @@ def test_supported_runtimes_are_accepted_and_recorded(provider_version, docstruc
         ("1.1.1", "0.6.4", "0.6.3"),
         ("1.1.0", "0.6.3", "0.6.3"),
         ("1.1.1", "0.6.0", "0.6.0"),
-        ("1.1.1", "0.6.6", "0.6.6"),
+        ("1.1.1", "0.6.9", "0.6.9"),
         ("", "0.6.4", "0.6.4"),
         (None, "0.6.4", "0.6.4"),
         ("1.1.1", "", ""),

@@ -59,6 +59,7 @@ ones here instead of restating them.
 | [0042](0042-benchmark-adapter-compatibility.md) | Temporary compatibility for the pinned Benchmark adapter | Proposed |
 | [0043](0043-dataset-reference-contract.md) | Dataset reference contract ownership and migration | Proposed |
 | [0044](0044-recoverable-identified-operations.md) | Recoverable Identified Operations | Proposed ([#1083](https://github.com/A11yDevs/acessilia/pull/1083)) |
+| [0045](0045-text-to-speech-provider.md) | Piper speaks the documents; edge-tts is a secondary provider, off by default | Accepted |
 
 ## Process
 

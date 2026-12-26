@@ -55,6 +55,13 @@ do schema (E1.2a), descontinuação de tipos públicos (E1.3), walker/migração
 (E1.6/E1.7), catálogo de formatos (E1.9), rótulos (E1.8) e verbosidade (E1.11)
 não são implementados aqui.
 
+## Mudanças deliberadas desde a linha de base
+
+- **Legenda da tabela (#1302, docstruct 0.6.6).** Em `blocks/pandoc-docx.json` e
+  `blocks/pandoc-pdf-ua.json` a legenda passou da legenda curta do Pandoc para os blocos
+  da legenda. A forma do 0.5.0 nunca chegava ao DOCX nem ao PDF. A captura abaixo difere
+  dos arquivos versionados só nesse ponto.
+
 ## Executar o gate de paridade
 
 Na raiz do repositório, no ambiente de desenvolvimento travado pelo lock:

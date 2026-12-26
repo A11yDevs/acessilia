@@ -13,6 +13,16 @@ from typing import Any
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.pipeline.canonical_builder import ToolboxMathEnricher
 from docstruct import canonical
+from docstruct.text.latex import bare_latex
+
+
+class _Enricher(ToolboxMathEnricher):
+    """The Core's conversions, as Docstruct's enrichment asks for them."""
+
+    handles_wire_preparation = True
+
+    def normalize(self, latex: str) -> str:
+        return bare_latex(latex)
 
 
 def build_canonical_document(
@@ -31,7 +41,7 @@ def build_canonical_document(
     if "math_enricher" not in kwargs:
         if toolbox is None:
             raise TypeError("building a canonical document needs the run's ToolboxConfig")
-        kwargs["math_enricher"] = ToolboxMathEnricher(toolbox)
+        kwargs["math_enricher"] = _Enricher(toolbox)
     enricher = kwargs["math_enricher"]
     document = canonical.build_canonical_document(*args, **kwargs)
     document["source"].pop("path", None)
@@ -44,7 +54,7 @@ def build_canonical_document(
 
 def enrich_math_blocks(sections: list[dict[str, Any]], toolbox: ToolboxConfig) -> None:
     """Enrich ``sections`` in place, without the enricher's warnings."""
-    canonical._enrich_math_blocks(sections, ToolboxMathEnricher(toolbox))
+    canonical._enrich_math_blocks(sections, _Enricher(toolbox))
 
 
 def plain_document(text: str, title: str = "Document") -> dict[str, Any]:

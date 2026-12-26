@@ -58,7 +58,6 @@ from acessilia_core.logger import logger
 from acessilia_core.ports import RegionCache
 from acessilia_core.toolbox.vision_payload import downscale_image
 from docstruct.fusion.repetition import collapse
-from docstruct.regions.classify import region_prompt_key
 
 #: Tries per region or page. Sampled models sometimes fall into a repetition
 #: loop (the same LaTeX token over and over in a formula) until max_tokens cuts
@@ -96,6 +95,14 @@ _CHEMISTRY_CLASSIFICATIONS = frozenset(
     {"embedded_image", "full_page_image", "full_page_fallback", "formula_candidate"}
 )
 
+#: The prompt of each region class. A class missing here is read as scanned text.
+_DEFAULT_REGION_PROMPT = "regiao_texto_escaneado"
+_REGION_PROMPT_KEYS = {
+    "embedded_image": "regiao_imagem",
+    "table": "regiao_tabela",
+    "formula": "regiao_formula",
+}
+
 #: Appended to the prompt of a retry. Each try is a fresh Agent with no
 #: history, so it is phrased as a plain instruction, not as feedback on an
 #: answer the model never saw; and it asks for no padding rather than for
@@ -128,7 +135,7 @@ def _build_region_prompt(
             base, total_pages, page_num, is_pdf=classification == "full_page_fallback"
         )
     else:
-        region_prompt = load_region_prompt(region_prompt_key(classification))
+        region_prompt = load_region_prompt(_REGION_PROMPT_KEYS.get(classification, _DEFAULT_REGION_PROMPT))
         prompt = region_prompt if region_prompt else system_prompt
 
     if not custom_prompt and classification in _CHEMISTRY_CLASSIFICATIONS:

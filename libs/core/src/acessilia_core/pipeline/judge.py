@@ -36,6 +36,9 @@ from acessilia_core.pipeline.secondary import (
 from acessilia_core.pipeline.toolbox import _render_client, _source_artifact_id
 from acessilia_sdk.toolbox.clients.pdf import check_renderable
 
+#: The judge's probability above which the other candidate's page replaces the
+#: chosen one. The judge measures; when to swap is the Core's decision (ADR-0028).
+PREFER_OTHER_THRESHOLD = 0.5
 #: Resolution of the page image sent to the judge.
 _JUDGE_PAGE_DPI = 144
 #: Longest side, in pixels, of that image: two candidates plus the image must
@@ -181,7 +184,7 @@ def _judge_one_page(
 ) -> tuple[dict[str, Any] | None, MethodResult | None]:
     """Render a page, ask the judge, and read its answer: ``(judgement, failure)``.
 
-    The judgement prefers ``other`` when ``pB > DEFAULT_NEW_THR``. A page
+    The judgement prefers ``other`` when ``pB > PREFER_OTHER_THRESHOLD``. A page
     that cannot be rendered, a refused or failed call, and an answer without a
     valid ``pB`` are failures of the method.
     """
@@ -193,7 +196,6 @@ def _judge_one_page(
         ToolboxProviderOutputInvalid,
     )
     from acessilia_sdk.toolbox.clients.adjudicate import page_judgement_probability
-    from docstruct.fusion.judge import DEFAULT_NEW_THR
 
     source_path = Path(manifest.source.path)
     try:
@@ -260,7 +262,7 @@ def _judge_one_page(
         )
     return {
         "content": content,
-        "choice": other if p_b > DEFAULT_NEW_THR else content,
+        "choice": other if p_b > PREFER_OTHER_THRESHOLD else content,
         "pB": p_b,
         "pB_ab": answer.get("pB_ab"),
         "pA_ba": answer.get("pA_ba"),

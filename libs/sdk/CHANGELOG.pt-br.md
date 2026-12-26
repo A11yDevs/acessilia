@@ -7,6 +7,15 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
 ## Não lançado
 
+- **Alterado** O provedor padrão de `audio.synthesize` é o `piper-tts` (ADR-0045);
+  era o `edge-tts`. `ToolboxAudioClient.synthesize` aceita ficar sem `voice` para usar a
+  voz padrão do provedor.
+- **Alterado** `read_normalization` também aceita `docstruct-text` 1.1.1 com o
+  Docstruct 0.6.8, cujo `norm_fix` é o mesmo do 0.6.7 (#1307).
+- **Alterado** `read_normalization` também aceita `docstruct-text` 1.1.1 com o
+  Docstruct 0.6.7, cujo `norm_fix` é o mesmo do 0.6.6 (#1307).
+- **Alterado** `read_normalization` também aceita `docstruct-text` 1.1.1 com o
+  Docstruct 0.6.6, cujo `norm_fix` é o mesmo do 0.6.5 (#1302).
 - **Alterado** `read_normalization` também aceita `docstruct-text` 1.1.1 com o
   Docstruct 0.6.5, cujo `norm_fix` é o mesmo do 0.6.4 (#1282).
 - **Removido** `acessilia_sdk.operations` (`formula`, `page_judge` e `fusion`,

@@ -30,9 +30,7 @@ DOCSTRUCT = ROOT / "libs" / "docstruct" / "src" / "docstruct"
 ADAPTER = "compatibility_adapter"
 
 BRIDGES = {
-    "libs/core/src/acessilia_core/pipeline/canonical_builder.py": ADAPTER,
     "libs/core/src/acessilia_core/pipeline/validators.py": ADAPTER,
-    "libs/core/src/acessilia_core/formula_tools.py": ADAPTER,
 }
 
 #: A bridge says so in its docstring; this keeps the registry complete.

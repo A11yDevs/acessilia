@@ -59,6 +59,7 @@ ADRs apontam para os daqui em vez de repeti-los.
 | [0042](0042-benchmark-adapter-compatibility.pt-br.md) | Compatibilidade temporária para o adaptador fixado do Benchmark | Proposta |
 | [0043](0043-dataset-reference-contract.pt-br.md) | Propriedade e migração do contrato de referências do Dataset | Proposta |
 | [0044](0044-recoverable-identified-operations.pt-br.md) | Operações Identificadas Recuperáveis | Proposta ([#1083](https://github.com/A11yDevs/acessilia/pull/1083)) |
+| [0045](0045-text-to-speech-provider.pt-br.md) | O Piper fala os documentos; o edge-tts é um provedor secundário, desligado por padrão | Aceito |
 
 ## Processo
 

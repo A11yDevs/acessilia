@@ -173,6 +173,31 @@ def _multi_formula_document() -> dict:
     }
 
 
+def _captions(caption: str | None) -> list:
+    """The Pandoc caption of one table, for each target."""
+    table = {"body": [{"cells": [{"text": "a"}]}], **({} if caption is None else {"caption": caption})}
+    document = {
+        "schema_version": "1.0.0", "id": "d", "title": "T", "language": "en",
+        "sections": [{
+            "id": "s", "title": "S", "level": 1, "children": [],
+            "blocks": [{"id": "t", "type": "table", "table_ast": table}],
+        }],
+    }
+    trees = [build_pandoc_ast(document, target_format=target) for target in ("docx", "pdf_ua")]
+    return [block["c"][1] for tree in trees for block in tree["blocks"] if block["t"] == "Table"]
+
+
+def test_the_table_caption_is_in_the_blocks_that_the_writers_print():
+    """Pandoc's DOCX and LaTeX writers do not print a caption that is only the short one (#1302)."""
+    words = [{"t": "Str", "c": "Rainfall"}, {"t": "Space"}, {"t": "Str", "c": "2026"}]
+    assert _captions("Rainfall 2026") == [[None, [{"t": "Plain", "c": words}]]] * 2
+
+
+@pytest.mark.parametrize("caption", [None, "", "  "])
+def test_a_table_without_a_caption_gets_none(caption):
+    assert _captions(caption) == [[None, []]] * 2
+
+
 def test_math_nodes_walks_preorder_and_treats_math_as_terminal():
     first = {"t": "Math", "c": ["InlineMath", "x", []]}
     nested = {"t": "Math", "c": ["InlineMath", "y", []]}
