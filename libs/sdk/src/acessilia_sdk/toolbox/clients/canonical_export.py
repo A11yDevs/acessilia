@@ -171,6 +171,7 @@ class ToolboxCanonicalExportClient(CanonicalDocumentClient):
         revision: str,
         lang: str,
         labels: Mapping[str, str] | None = None,
+        object_markers: Mapping[str, str] | None = None,
         use_remote_cache: bool | None = None,
     ) -> dict[str, Any]:
         """Render ``document`` and write the verified file to ``output_path``.
@@ -180,6 +181,9 @@ class ToolboxCanonicalExportClient(CanonicalDocumentClient):
         ``labels`` localizes the text the HTML page adds
         (``table_of_contents``, ``image_description``, ``table_region``); without
         it the page carries English labels, and TXT accepts none.
+        ``object_markers`` gives the word (``image``, ``table``, ``math``) of the
+        markers that enclose each object; without it nothing is marked. A Toolbox
+        that does not know the option refuses the request.
 
         Returns the response envelope. Its ``document`` follows
         ``artifact/canonical-export-result@1`` and its ``provenance`` reports
@@ -195,6 +199,8 @@ class ToolboxCanonicalExportClient(CanonicalDocumentClient):
         options: dict[str, Any] = {"lang": lang}
         if labels is not None:
             options["labels"] = dict(labels)
+        if object_markers is not None:
+            options["object_markers"] = dict(object_markers)
         return await self._export_document(
             document,
             output_path,

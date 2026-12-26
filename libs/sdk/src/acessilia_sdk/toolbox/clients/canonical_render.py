@@ -46,6 +46,7 @@ class CanonicalRenderClient(CanonicalDocumentClient):
         revision: str,
         lang: str,
         max_attempts: int,
+        object_markers: Mapping[str, str] | None,
         use_remote_cache: bool | None,
     ) -> dict[str, Any]:
         if not 0 <= max_attempts <= MAX_RECOVERY_ATTEMPTS:
@@ -56,6 +57,9 @@ class CanonicalRenderClient(CanonicalDocumentClient):
         recovery: dict[str, Any] = {"policy": "none"}
         if max_attempts:
             recovery = {"policy": "degrade_math", "max_attempts": max_attempts}
+        options: dict[str, Any] = {"lang": lang}
+        if object_markers is not None:
+            options["object_markers"] = dict(object_markers)
         return await self._export_document(
             document,
             output_path,
@@ -68,7 +72,7 @@ class CanonicalRenderClient(CanonicalDocumentClient):
                 self.magic,
             ),
             revision=revision,
-            options={"lang": lang},
+            options=options,
             recovery=recovery,
             max_request_bytes=MAX_REQUEST_BYTES,
             use_remote_cache=use_remote_cache,

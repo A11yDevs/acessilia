@@ -2,6 +2,15 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.91 — a Toolbox acrescenta os marcadores de objeto (#1305)
+
+- Com `OBJECT_MARKERS_ENABLED` ou o `object_markers` do job, as quatro exportações pedem à
+  Toolbox que envolva cada imagem, tabela e fórmula em marcadores. O Core o fazia antes da
+  chamada. Os arquivos entregues não mudam, exceto que um objeto omitido pelo formato não
+  deixa mais os marcadores para trás.
+- **Atualize a Toolbox antes**: uma versão anterior recusa uma exportação com marcadores. As
+  exportações sem eles enviam o mesmo pedido de antes.
+
 ## 0.3.90 — a Toolbox corta a repetição de uma descrição aproveitada (#1305)
 
 - Quando todas as tentativas do modelo de visão deixam uma descrição cortada, o Core aproveita

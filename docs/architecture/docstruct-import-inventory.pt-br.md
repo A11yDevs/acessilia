@@ -33,8 +33,9 @@ plano de redução ao SDK).
   `document.export.docx@2` e `document.export.pdf_ua@2` e a tarefa 12B-3 levou o
   documento de texto simples para `document.canonical.prepare@1`, e a divisão de
   um bloco de versos usa as caixas de `document.structure.repair@1` e a descrição aproveitada
-  tem a repetição cortada pelo `document.visual.context@1` (#1305), **24 arquivos**
-  importam **19 módulos** do Docstruct, e **18 arquivos** importam computação. As contagens
+  tem a repetição cortada pelo `document.visual.context@1`, e as exportações acrescentam os
+  marcadores de objeto (#1305), **23 arquivos**
+  importam **18 módulos** do Docstruct, e **17 arquivos** importam computação. As contagens
   abaixo são as anteriores.
 - 43 arquivos importam 50 módulos do Docstruct.
 - **37 arquivos** importam computação (algoritmo ou operação), medidos depois
@@ -60,7 +61,7 @@ plano de redução ao SDK).
 | contrato | 2 | Modelos, mensagens e schemas de interoperabilidade | Importável em qualquer lugar, até a ADR de contratos decidir onde ficam |
 | validação | 1 | Verificação de um documento contra um schema ou regras | Transitória, fixada: a validação de schema fica perto da camada de interoperabilidade; a auditoria do documento vira capacidade |
 | política | 0 | Regras de decisão que o Core usa para coordenar | Não resta nenhuma: a parte estratégica está no Core (ADR-0029); os parâmetros dos algoritmos ficam com a Toolbox |
-| operação | 4 | Composições: montagem canônica, renderização de exportação | Uma capacidade composta da Toolbox, por trás de uma ação planejada |
+| operação | 3 | Composições: montagem canônica, renderização de exportação | Uma capacidade composta da Toolbox, por trás de uma ação planejada |
 | algoritmo | 12 | Algoritmos estruturais sobre o conteúdo do documento e os tipos internos a eles | Uma capacidade atômica da Toolbox, migrada com o método do plano ou o agente que a usa |
 
 Toda classe, exceto contrato, é fixada: cada importador e cada nome que ele
@@ -179,7 +180,7 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | Handlers dos métodos do plano (`pipeline/handlers/*`) | text, content, formula, structure, order, rescue, unicode repair, inspection, fusion, judge | Uma capacidade por método, a migração por método da ADR-0028 |
 | Enriquecimento (`pipeline/enrichment/*`) | common, formulas, inline math, pictures, tables | Recorte de imagem, fórmulas e matemática inline, contexto de figuras, recuperação de tabelas. São também os estágios semânticos que a ADR-0029 planeja |
 | Documento entregue | `pipeline/canonical_builder`, `pipeline/delivery`, `pipeline/elements`, `pipeline/formula_conversions`, `pipeline/obligations` | A montagem do documento de uma execução é uma chamada a `document.canonical.prepare@1` desde a tarefa 12B da AEP-0002. A do documento construído de texto simples, para scripts, também, desde a tarefa 12B-3. Restam: o texto reunido das páginas e as variáveis do documento durante o plano |
-| Exportação acessível (`export/*`) | exporters, exportador Pandoc, markers, catalog | O filtro de auditoria e os marcadores, aplicados antes da exportação. TXT e HTML são chamadas a `document.export.canonical@1`; DOCX e PDF/UA, a `document.export.docx@2` e `document.export.pdf_ua@2` |
+| Exportação acessível (`export/*`) | exporters, exportador Pandoc, catalog | O filtro de auditoria, aplicado antes da exportação. Os marcadores de objeto são uma opção das exportações desde a #1305. TXT e HTML são chamadas a `document.export.canonical@1`; DOCX e PDF/UA, a `document.export.docx@2` e `document.export.pdf_ua@2` |
 | Construção do manifesto (`manifest/*`) | builder, detectores de layout e texto | Campos de fórmula e marcas de página sem estrutura durante a construção do manifesto; o roteamento de páginas, as identidades, a ordem de leitura, os slides e as lacunas de título são uma chamada `document.structure.arrange@1` desde a #804; as detecções de layout (ordem XY-cut, junção da cauda, versos, números de linha marginais) e o reparo de títulos são chamadas a `document.structure.repair@1` desde a #1119 |
 | Coordenação e fronteira | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Recorte de regiões e o limiar do juiz; a fusão é `document.fusion.candidate@1` e o roteamento de páginas faz parte de `document.structure.arrange@1` |
 | Shims de compatibilidade | `pipeline/validators` | Traduz os achados de `docstruct.validation`. O `formula_tools` não usa mais nenhum nome do Docstruct desde a tarefa 12E |
@@ -192,7 +193,6 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.validation` | validação | módulo, `audit_canonical_document`, `validate_against_schema` | `export/pandoc_exporter`, `pipeline/validators` |
 | `docstruct.canonical` | operação | `sanitize_canonical_document` | `pipeline/canonical_builder` (o `ToolboxMathEnricher` não deriva mais de `MathEnricher`, porque quem faz o enriquecimento é a Toolbox) |
 | `docstruct.export.filters` | operação | `strip_internal_audit_blocks` | `export/pandoc_exporter` |
-| `docstruct.export.markers` | operação | `wrap_object_markers` | `export/markers` |
 | `docstruct.export.page_text` | operação | `pages_text` | `pipeline/payload` |
 | `docstruct.data_uri` | algoritmo | `decode_data_uri` | `pipeline/enrichment/common` |
 | `docstruct.geometry` | algoritmo | `OrientedBox` | `manifest/detectors/types`, `pipeline/elements` (`pipeline/secondary` deixou de importar `OrientedBox` com o pareamento de caixas, #1130) |
@@ -226,7 +226,6 @@ A lista é um teto, não uma permissão: um uso novo falha na guarda.
 |---|---|---|---|
 | `canonical.sanitize_canonical_document` | `export/pandoc_exporter`, through `pipeline/canonical_builder` | pedido | Normaliza o documento antes da conferência do Core e do pedido de exportação. A Toolbox aplica a mesma regra, e repeti-la não muda nada. |
 | `export.filters.strip_internal_audit_blocks` | `export/pandoc_exporter` | conferência | Dá à conferência do perfil os blocos que o formato terá. O arquivo vem da Toolbox, que filtra de novo. |
-| `export.markers.wrap_object_markers` | `export/markers` | computação | Envolve os objetos nos marcadores que o job pediu, antes do pedido de exportação. |
 | `export.page_text.pages_text` | `pipeline/payload` | resposta | Junta o texto das páginas montadas para a entrada de cache e para recusar um documento vazio. Nenhum arquivo entregue sai dele. |
 | `data_uri.decode_data_uri` | `pipeline/enrichment/common` | pedido | Decodifica a imagem que a extração embutiu, para enviá-la ao modelo de visão. |
 | `geometry.OrientedBox` | `manifest/detectors/types`, `pipeline/elements` | pedido | Converte uma caixa em frações da página, a unidade dos pedidos e das comparações. |
@@ -268,7 +267,6 @@ as acompanha. Uma **computação** sem condição aqui reprova na guarda.
 
 | Função | Sai quando |
 |---|---|
-| `export.markers.wrap_object_markers` | A montagem ou a exportação da Toolbox recebe a escolha de marcadores do job. |
 | `text.equations.preserve_equation_number` | A extração devolve o número separado da fórmula. |
 | `text.equations.split_equation_number` | O mesmo, ou quando sair a comparação com a camada de texto. |
 | `text.implicit_products.implicit_product_variables` | `math.convert` e `math.verbalize` recebem as variáveis do documento. |

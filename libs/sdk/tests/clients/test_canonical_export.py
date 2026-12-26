@@ -123,6 +123,16 @@ async def test_the_request_binds_the_document_and_the_file_is_written(
     ]
 
 
+@pytest.mark.asyncio
+async def test_the_object_markers_go_as_an_option(client, toolbox, tmp_path):
+    words = {"image": "Bild", "table": "Tabelle", "math": "Formel"}
+
+    await _export(client, tmp_path / "doc.txt", object_markers=words)
+
+    options = _sent(toolbox.execute)["authorization"]["options"]
+    assert options == {"lang": "de", "object_markers": words}
+
+
 @pytest.mark.parametrize(
     ("path", "value"),
     [

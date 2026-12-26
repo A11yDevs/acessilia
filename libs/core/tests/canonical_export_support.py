@@ -32,6 +32,7 @@ from acessilia_sdk.toolbox.clients.pdf_ua import PDF_MEDIA_TYPE
 from docstruct.canonical import sanitize_canonical_document
 from docstruct.export.filters import strip_internal_audit_blocks
 from docstruct.export.html import HtmlLabels, document_to_html
+from docstruct.export.markers import wrap_object_markers
 from docstruct.export.pandoc_ast import build_pandoc_ast, count_math_nodes
 from docstruct.export.txt import document_to_txt_lines
 
@@ -61,6 +62,9 @@ def rendered(request: dict[str, Any]) -> bytes:
     document = strip_internal_audit_blocks(
         sanitize_canonical_document(request["document"]), profile
     )
+    markers = request["authorization"]["options"].get("object_markers")
+    if markers is not None:
+        document = wrap_object_markers(document, markers)
     if request["format"] in RENDERED_FORMATS:
         ast = build_pandoc_ast(document, target_format=request["format"])
         return RENDERED_FORMATS[request["format"]][2] + json.dumps(ast).encode("utf-8")

@@ -37,6 +37,7 @@ class ToolboxPdfUaClient(CanonicalRenderClient):
         revision: str,
         lang: str,
         max_attempts: int = 0,
+        object_markers: Mapping[str, str] | None = None,
         use_remote_cache: bool | None = None,
     ) -> dict[str, Any]:
         """Render ``document`` and write the verified file to ``output_path``.
@@ -54,6 +55,7 @@ class ToolboxPdfUaClient(CanonicalRenderClient):
             revision=revision,
             lang=lang,
             max_attempts=max_attempts,
+            object_markers=object_markers,
             use_remote_cache=use_remote_cache,
         )
 

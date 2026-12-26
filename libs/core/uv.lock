@@ -8,7 +8,7 @@ resolution-markers = [
 
 [[package]]
 name = "acessilia-core"
-version = "0.3.90"
+version = "0.3.91"
 source = { editable = "." }
 dependencies = [
     { name = "acessilia-docstruct" },

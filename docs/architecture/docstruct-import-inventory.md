@@ -33,8 +33,8 @@ downscale plan).
   `document.export.docx@2` and `document.export.pdf_ua@2`, task 12B-3 moved
   the document of plain text to `document.canonical.prepare@1`, and the split of a verse block takes
   its boxes from `document.structure.repair@1` and a salvaged description its repetition cut
-  from `document.visual.context@1` (#1305), **24 files** import
-  **19 docstruct modules**, and **18 files** import computation. The counts below
+  from `document.visual.context@1`, and the exports add the object markers (#1305),
+  **23 files** import **18 docstruct modules**, and **17 files** import computation. The counts below
   are the earlier ones.
 - 43 files import 50 docstruct modules.
 - **37 files** import computation (algorithm or operation), measured after
@@ -60,7 +60,7 @@ downscale plan).
 | contract | 2 | Interoperability models, messages and schemas | Importable anywhere, until the contracts ADR decides where they live |
 | validation | 1 | Checks of a document against a schema or rules | Transitional, pinned: schema validation stays near the interoperability layer; the document audit becomes a capability |
 | policy | 0 | Decision rules the core uses to coordinate | None left: the strategic part is in the core (ADR-0029); the algorithms' parameters stay with the Toolbox |
-| operation | 4 | Compositions: canonical assembly, export rendering | A composite Toolbox capability, backing a planned action |
+| operation | 3 | Compositions: canonical assembly, export rendering | A composite Toolbox capability, backing a planned action |
 | algorithm | 12 | Structural algorithms over document content, and the types internal to them | An atomic Toolbox capability, migrated with the plan method or agent that uses it |
 
 Every class but contract is pinned: each importer and each name it imports
@@ -173,7 +173,7 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | Plan-method handlers (`pipeline/handlers/*`) | text, content, formula, structure, order, rescue, unicode repair, inspection, fusion, judge | One capability per method, the per-method migration of ADR-0028 |
 | Enrichment (`pipeline/enrichment/*`) | common, formulas, inline math, pictures, tables | Image clipping, formula and inline math, picture context, table recovery. These are also the semantic stages ADR-0029 plans |
 | Delivered document | `pipeline/canonical_builder`, `pipeline/delivery`, `pipeline/elements`, `pipeline/formula_conversions`, `pipeline/obligations` | The assembly of a run's document is a `document.canonical.prepare@1` call since AEP-0002 task 12B. So is the document built from plain text, for scripts, since task 12B-3. Left: the joined text of the pages, and the document's variables during the plan |
-| Accessible export (`export/*`) | exporters, Pandoc exporter, markers, catalog | The audit filter and the markers, applied before the export. TXT and HTML are `document.export.canonical@1` calls; DOCX and PDF/UA are `document.export.docx@2` and `document.export.pdf_ua@2` calls |
+| Accessible export (`export/*`) | exporters, Pandoc exporter, catalog | The audit filter, applied before the export. The object markers are an option of the exports since #1305. TXT and HTML are `document.export.canonical@1` calls; DOCX and PDF/UA are `document.export.docx@2` and `document.export.pdf_ua@2` calls |
 | Manifest construction (`manifest/*`) | builder, layout and text detectors | Formula fields and the unstructured-page marks while building the manifest; the page routing, ids, reading order, slides and heading gaps are one `document.structure.arrange@1` call since #804; the layout detections (XY-cut order, tail join, verse, marginal line numbers) and the heading repair are `document.structure.repair@1` calls since #1119 |
 | Coordination and boundary | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Region clipping and the judge's threshold; the fusion is `document.fusion.candidate@1` and the page routing is part of `document.structure.arrange@1` |
 | Compatibility shims | `pipeline/validators` | Translates the findings of `docstruct.validation`. `formula_tools` keeps no docstruct name since task 12E |
@@ -186,7 +186,6 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.validation` | validation | module, `audit_canonical_document`, `validate_against_schema` | `export/pandoc_exporter`, `pipeline/validators` |
 | `docstruct.canonical` | operation | `sanitize_canonical_document` | `pipeline/canonical_builder` (`ToolboxMathEnricher` no longer derives from `MathEnricher`, since the Toolbox runs the enrichment) |
 | `docstruct.export.filters` | operation | `strip_internal_audit_blocks` | `export/pandoc_exporter` |
-| `docstruct.export.markers` | operation | `wrap_object_markers` | `export/markers` |
 | `docstruct.export.page_text` | operation | `pages_text` | `pipeline/payload` |
 | `docstruct.data_uri` | algorithm | `decode_data_uri` | `pipeline/enrichment/common` |
 | `docstruct.geometry` | algorithm | `OrientedBox` | `manifest/detectors/types`, `pipeline/elements` (`pipeline/secondary` dropped `OrientedBox` with its box pairing, #1130) |
@@ -220,7 +219,6 @@ The list is a ceiling, not a permission: a new use fails the guard.
 |---|---|---|---|
 | `canonical.sanitize_canonical_document` | `export/pandoc_exporter`, through `pipeline/canonical_builder` | request | Normalizes the document before the Core's check and the export request. The Toolbox applies the same rule and it is idempotent. |
 | `export.filters.strip_internal_audit_blocks` | `export/pandoc_exporter` | check | Gives the profile check the blocks the format will have. The file comes from the Toolbox, which filters again. |
-| `export.markers.wrap_object_markers` | `export/markers` | computation | Encloses the objects in the markers the job asked for, before the export request. |
 | `export.page_text.pages_text` | `pipeline/payload` | answer | Joins the text of the assembled pages for the cache entry and for the refusal of an empty document. No delivered file is read from it. |
 | `data_uri.decode_data_uri` | `pipeline/enrichment/common` | request | Decodes the image an extraction embedded, to send it to the vision model. |
 | `geometry.OrientedBox` | `manifest/detectors/types`, `pipeline/elements` | request | Turns a box into page fractions, the unit the requests and the comparisons use. |
@@ -262,7 +260,6 @@ tracks them. A **computation** without a condition here fails the guard.
 
 | Function | Leaves when |
 |---|---|
-| `export.markers.wrap_object_markers` | The Toolbox's assembly or export takes the job's choice of markers. |
 | `text.equations.preserve_equation_number` | The extraction returns the number apart from the formula. |
 | `text.equations.split_equation_number` | The same, or the comparison with the text layer leaves. |
 | `text.implicit_products.implicit_product_variables` | `math.convert` and `math.verbalize` take the document's variables. |

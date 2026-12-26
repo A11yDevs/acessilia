@@ -26,7 +26,7 @@ from acessilia_core.export import (
     canonical_export as module,
     delivery_operations as module_operations,
 )
-from acessilia_core.export.markers import with_object_markers
+from acessilia_core.export.markers import object_marker_words
 from acessilia_core.export.pandoc_exporter import export_accessible_document
 from acessilia_core.i18n import reset_request_locale, set_request_locale
 from acessilia_sdk.toolbox import (
@@ -75,8 +75,10 @@ def test_the_files_are_the_ones_the_local_renderers_wrote(tmp_path, name, format
     case = REFERENCES[name]
     token = set_request_locale(locale)
     try:
-        document = with_object_markers(case["document"], markers, export_config())
-        output = _export(document, tmp_path / "file", format_name, title="doc")
+        output = _export(
+            case["document"], tmp_path / "file", format_name, title="doc",
+            object_markers=object_marker_words(markers, export_config()),
+        )
     finally:
         reset_request_locale(token)
     expected = case["files"][f"{locale}.{'markers' if markers else 'plain'}.{format_name}"]

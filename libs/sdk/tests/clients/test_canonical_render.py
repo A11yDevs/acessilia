@@ -135,9 +135,12 @@ async def test_the_canonical_document_goes_to_version_2(toolbox, tmp_path):
 async def test_the_recovery_of_a_pdf_is_authorized_by_the_caller(pdf, tmp_path):
     pdf.recovery = dict(RECOVERED)
 
-    result = await pdf.export(tmp_path / "doc.pdf", max_attempts=2)
+    words = {"image": "Bild", "table": "Tabelle", "math": "Formel"}
+    result = await pdf.export(tmp_path / "doc.pdf", max_attempts=2, object_markers=words)
 
-    recovery = json.loads(pdf.sent()["file"])["authorization"]["recovery"]
+    authorization = json.loads(pdf.sent()["file"])["authorization"]
+    assert authorization["options"]["object_markers"] == words
+    recovery = authorization["recovery"]
     assert recovery == {"policy": "degrade_math", "max_attempts": 2}
     assert result["document"]["recovery"] == RECOVERED
 

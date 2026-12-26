@@ -26,14 +26,6 @@
   "docstruct.export.formats": {
     "class": "contract"
   },
-  "docstruct.export.markers": {
-    "class": "operation",
-    "files": {
-      "libs/core/src/acessilia_core/export/markers.py": [
-        "wrap_object_markers"
-      ]
-    }
-  },
   "docstruct.export.page_text": {
     "class": "operation",
     "files": {

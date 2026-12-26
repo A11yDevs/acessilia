@@ -7,6 +7,9 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Added** `ToolboxCanonicalExportClient`, `ToolboxDocxClient` and `ToolboxPdfUaClient`
+  take `object_markers`, the words of the markers around each picture, table and formula
+  (#1305). A Toolbox without the option refuses the request.
 - **Changed** The default provider of `audio.synthesize` is `piper-tts` (ADR-0045);
   it was `edge-tts`. `ToolboxAudioClient.synthesize` takes no `voice` to use the
   provider's default one.

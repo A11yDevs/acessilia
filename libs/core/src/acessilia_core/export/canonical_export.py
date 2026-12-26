@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import os
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
@@ -147,9 +147,14 @@ class _Export(NamedTuple):
     rendered: bool
 
 
-def _export_of(format_name: str, recovery_attempts: int) -> _Export:
+def _export_of(
+    format_name: str, recovery_attempts: int, object_markers: Mapping[str, str] | None
+) -> _Export:
+    # Named only when asked for: a Toolbox without the option refuses it, and an
+    # export without markers keeps the operation it had.
+    markers = {} if object_markers is None else {"object_markers": dict(object_markers)}
     if format_name == "docx":
-        return _Export(ToolboxDocxClient, {}, True)
+        return _Export(ToolboxDocxClient, markers, True)
     if format_name == "pdf_ua":
         attempts = min(max(recovery_attempts, 0), MAX_RECOVERY_ATTEMPTS)
         if recovery_attempts > attempts:
@@ -158,13 +163,13 @@ def _export_of(format_name: str, recovery_attempts: int) -> _Export:
                     configured=recovery_attempts, limit=MAX_RECOVERY_ATTEMPTS
                 )
             )
-        return _Export(ToolboxPdfUaClient, {"max_attempts": attempts}, True)
+        return _Export(ToolboxPdfUaClient, {"max_attempts": attempts, **markers}, True)
     labels = (
         {name: t(message) for name, message in _HTML_LABELS.items()}
         if format_name == "html"
         else None
     )
-    options = {"format_name": cast(CanonicalFormat, format_name), "labels": labels}
+    options = {"format_name": cast(CanonicalFormat, format_name), "labels": labels, **markers}
     return _Export(ToolboxCanonicalExportClient, options, False)
 
 
@@ -192,6 +197,7 @@ def export_canonical(
     recovery_attempts: int = 0,
     check_cancelled: Callable[[], None] | None = None,
     on_receipt: Callable[[str], None] | None = None,
+    object_markers: Mapping[str, str] | None = None,
 ) -> Path:
     """Render the normalized ``document`` on the Toolbox and write it to ``output_path``.
 
@@ -207,6 +213,7 @@ def export_canonical(
         recovery_attempts (int): For "pdf_ua", the renders the Toolbox may spend to show as text only the formulas LaTeX refuses; 0 authorizes none, and a value above the capability's limit counts as the limit, with a warning.
         check_cancelled (Callable[[], None] | None): Checked before the call and before the file is put in place; raising aborts the export.
         on_receipt (Callable[[str], None] | None): Receives the ``artifact_id`` of the receipt, the digest of the export's evidence.
+        object_markers (Mapping[str, str] | None): Word of the markers around each object ("image", "table", "math"), from ``export.markers.object_marker_words``; None marks nothing.
 
     Returns:
         Path: The output_path where the file was written.
@@ -215,7 +222,7 @@ def export_canonical(
         acessilia_sdk.toolbox.errors.ToolboxError: When the Toolbox cannot render or deliver the file, or answers something other than what was asked.
     """
     content = outbound_document(document, format_name)
-    export = _export_of(format_name, recovery_attempts)
+    export = _export_of(format_name, recovery_attempts, object_markers)
     lang = content["language"]
     # The content's own identity, so the Toolbox cache is shared by equal
     # documents and the request itself carries no job, plan or document id.
