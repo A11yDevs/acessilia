@@ -16,11 +16,13 @@ from acessilia_core.agents.model_calls import (
     current_model_calls,
     model_call_scope,
 )
+from acessilia_core.agents.salvage import RegionOwner
 from acessilia_core.blocking import run_blocking
 from acessilia_core.i18n import active_locale, reset_request_locale, set_request_locale
 from acessilia_core.ports import RunPorts
 from backend.services.model_calls import ModelCallExecutor, ModelCallLimits, _Call
 from tests.core_config_support import core_config, model_config, toolbox_config
+from tests.pddl_support import build_manifest
 
 
 async def until(predicate):
@@ -567,6 +569,7 @@ def test_sync_call_returns_while_provider_stays_blocked(monkeypatch, runner, age
     returned = threading.Event()
     results = []
     locales = []
+    owner = RegionOwner(build_manifest([], []), "unknown-1")
 
     def invoke():
         if agent_kind == "data":
@@ -574,7 +577,7 @@ def test_sync_call_returns_while_provider_stays_blocked(monkeypatch, runner, age
         elif agent_kind == "vision":
             results.append(asyncio.run(vision_agent.VisionAgent(region_cache=None, toolbox=toolbox, models=models, model_calls=runner).describe_region(b"image", "embedded_image")))
         elif agent_kind == "region-handler":
-            results.append(_inspect_region(b"image", 1, 1, "medio", region_cache=None, toolbox=toolbox, models=models))
+            results.append(_inspect_region(b"image", 1, 1, "medio", region_cache=None, toolbox=toolbox, models=models, owner=owner))
         else:
             try:
                 _inspect_page(b"image", 1, 1, "medio", region_cache=None, toolbox=toolbox, models=models)

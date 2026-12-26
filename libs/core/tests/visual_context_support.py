@@ -197,7 +197,8 @@ def _deduplicate_description(request: Mapping[str, Any]) -> dict[str, Any]:
     base, cut = request["description"], 0
     if request["collapse_repetition"]:
         sources = [request["scene_text"], request["surrounding_text"]]
-        if len(base) + sum(len(text) for texts in sources for text in texts) > MAX_COLLAPSE_CHARS:
+        in_sources = sum(len(text) for texts in sources for text in texts)
+        if in_sources and len(base) + in_sources > MAX_COLLAPSE_CHARS:
             raise ValueError("input is too large to collapse repetition")
         base, cut = collapse(base, [token_norm(" ".join(texts)).split() for texts in sources], 5, 12)
     base = base.strip()

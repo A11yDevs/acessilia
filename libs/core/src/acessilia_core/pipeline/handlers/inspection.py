@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, cast
 
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
 from acessilia_core.agents.output_schemas import PageInspectionOutput, VisionOutput
+from acessilia_core.agents.salvage import RegionOwner
 from acessilia_core.agents.vision_agent import VisionAgent
 from acessilia_core.config import CoreConfig, ModelConfig, ToolboxConfig
 from acessilia_core.execution.models import MethodResult
@@ -118,6 +119,7 @@ def _inspect_region(
     region_cache: RegionCache | None,
     toolbox: ToolboxConfig,
     models: ModelConfig,
+    owner: RegionOwner,
 ) -> VisionOutput | None:
     async def inspect():
         agent = VisionAgent(
@@ -125,7 +127,7 @@ def _inspect_region(
         )
         return await agent.describe_region(
             image_bytes=image, classification="embedded_image", page_num=number,
-            total_pages=total_pages, mode=mode, full_budget=True,
+            total_pages=total_pages, mode=mode, full_budget=True, owner=owner,
         )
 
     return run_sync(inspect())
@@ -229,6 +231,7 @@ def _inspect_region_target(
         region_cache=region_cache_for(ports, config.vision),
         toolbox=config.toolbox,
         models=config.models,
+        owner=RegionOwner(manifest, element.id, ports),
     )
     if not isinstance(output, VisionOutput):
         raise ValueError(f"Region inspection failed for {element.id}")

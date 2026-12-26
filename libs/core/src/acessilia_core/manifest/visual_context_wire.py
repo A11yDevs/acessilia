@@ -54,9 +54,6 @@ MAX_PAGES = 2_000
 MAX_ELEMENTS = 20_000
 MAX_REQUEST_BYTES = 8 * 1024 * 1024
 MAX_DESCRIPTION = 100_000
-
-#: The characters one request may carry when it asks for the repetition collapse.
-MAX_COLLAPSE_CHARS = 6_000
 MAX_ELEMENT_TEXT = 1_000_000
 
 #: The published answer vocabulary (``visual-context-result@1``).
@@ -336,14 +333,17 @@ def deduplicate_request(
     }
 
 
-def collapse_request(text: str) -> dict[str, Any]:
+def collapse_request(*, element_id: str, text: str) -> dict[str, Any]:
     """A ``deduplicate_description`` request that only cuts ``text``'s repetition.
 
     No adjacent text and no scene text: nothing is deduplicated, and no
-    repetition is excused as the source's own (#1305).
+    repetition is excused as the source's own (#1305). Without them the
+    capability's bound is the description's, so the text goes whole.
     """
-    if len(text) > MAX_COLLAPSE_CHARS:
-        raise VisualContextRequestTooLarge(f"repetition collapse ({len(text)} characters)", ())
+    if len(text) > MAX_DESCRIPTION:
+        raise VisualContextRequestTooLarge(
+            f"element {element_id} cut description ({len(text)} characters)", [element_id]
+        )
     return {
         "contract": CONTRACT,
         "operation": "deduplicate_description",
@@ -479,4 +479,12 @@ def parse_deduplicate(document: Mapping[str, Any]) -> DeduplicateAnswer:
     text = document.get("text")
     if not isinstance(text, str):
         raise _invalid("answered without a text")
+    return DeduplicateAnswer(text=text)
+
+
+def parse_collapsed(document: Mapping[str, Any]) -> DeduplicateAnswer:
+    """The text of a :func:`collapse_request`, cut or not."""
+    text = document.get("text")
+    if not isinstance(text, str) or type(document.get("repetition_collapsed")) is not bool:
+        raise _invalid("answered without a text and whether its repetition was cut")
     return DeduplicateAnswer(text=text)

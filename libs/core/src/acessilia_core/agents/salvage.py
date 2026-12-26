@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 
 from pydantic import ValidationError
 
 from acessilia_core.agents.output_schemas import VisionOutput
+from acessilia_core.capability_records import clear_capability_failure
 from acessilia_core.config import ToolboxConfig
-from acessilia_core.toolbox.repetition import collapse_repetition
+from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.manifest.toolbox_visual_context import (
+    CAPABILITY,
+    collapse_description,
+)
+from acessilia_core.ports import RunPorts
 
 #: Shortest salvaged description kept; a shorter prefix is a fragment, not an
 #: accessible description.
@@ -20,8 +27,39 @@ SALVAGE_MIN_CHARS = 40
 SALVAGE_WARNING = "description recovered from an answer cut off before its end"
 
 
+@dataclass(frozen=True)
+class RegionOwner:
+    """Whose region the model reads: what a call made for it is recorded under.
+
+    The Toolbox call of a salvage is journaled and its decision recorded for
+    ``target_id`` of ``manifest``, like every other call about that element.
+    ``ports`` is ``None`` outside a job: the call then has an ephemeral
+    identity. ``is_element`` is false for a region named by its crop, which no
+    marker on the manifest can point to.
+    """
+
+    manifest: ProcessingManifest
+    target_id: str
+    ports: RunPorts | None = None
+    is_element: bool = True
+
+    def clear_failure(self) -> None:
+        """Drop the marker of an earlier failed salvage: the region has its answer."""
+        if self.is_element:
+            clear_capability_failure(
+                self.manifest,
+                capability=CAPABILITY,
+                operation="deduplicate_description",
+                target_ids=(self.target_id,),
+            )
+
+
+class SalvageRefused(Exception):
+    """The Toolbox did not cut the repetition, so the description is not kept."""
+
+
 async def salvage_truncated_description(
-    error: ValidationError, *, toolbox: ToolboxConfig
+    error: ValidationError, *, owner: RegionOwner, toolbox: ToolboxConfig
 ) -> VisionOutput | None:
     """The description of an answer that every try left cut off.
 
@@ -34,7 +72,9 @@ async def salvage_truncated_description(
     elsewhere (an invalid escape, a stray character) was not cut, and nothing
     says which part of it to trust. Only a ``description`` is salvaged: a cut
     formula is wrong LaTeX, not a shorter one. The Toolbox cuts the repetition:
-    without its answer nothing is salvaged, and the region fails as it would.
+    without its answer nothing is salvaged and ``SalvageRefused`` says why, so
+    the region fails with both causes. An authority, cancellation, timeout,
+    recovery or contract error propagates (ADR-0040).
     """
     raw = _cut_answer(error)
     if raw is None:
@@ -48,17 +88,28 @@ async def salvage_truncated_description(
         return None
     if len(text.strip()) < SALVAGE_MIN_CHARS:
         return None  # cutting the repetition only shortens it
-    collapsed = await collapse_repetition(text, toolbox=toolbox)
-    if collapsed is None:
-        return None
+    outcome = await collapse_description(
+        owner.manifest, element_id=owner.target_id, text=text, toolbox=toolbox, ports=owner.ports
+    )
+    if outcome.answer is None:
+        outcome.settle(owner.manifest, applied="degraded", ports=owner.ports, mark=owner.is_element)
+        raise SalvageRefused(outcome.failure.error_type if outcome.failure else "no answer")
     # The Toolbox strips the ends; the space after the last sentence says it ended.
-    text = collapsed + text[len(text.rstrip()):]
+    text = outcome.answer.text + text[len(text.rstrip()):]
     if not closed:
         # Cut mid-sentence: keep the sentences that ended.
         end = max(text.rfind(mark) for mark in (". ", ".\n", "! ", "? "))
         text = text[: end + 1] if end > 0 else text
     text = text.strip()
-    if len(text) < SALVAGE_MIN_CHARS:
+    kept = len(text) >= SALVAGE_MIN_CHARS
+    outcome.settle(
+        owner.manifest,
+        applied="adopted" if kept else "not_applied",
+        reason=None if kept else "description_too_short",
+        ports=owner.ports,
+        mark=owner.is_element,
+    )
+    if not kept:
         return None
     language = re.search(r'"language"\s*:\s*"([A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*)"', raw)
     return VisionOutput(
