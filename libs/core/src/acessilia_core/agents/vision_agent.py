@@ -3,7 +3,6 @@
 import asyncio
 import functools
 import hashlib
-import json
 import re
 from collections.abc import Sequence
 from typing import Any, Generic, cast
@@ -39,6 +38,10 @@ from acessilia_core.agents.prompt_tools import (
     load_region_prompt,
     load_system_prompt,
 )
+from acessilia_core.agents.salvage import (
+    SALVAGE_WARNING as SALVAGE_WARNING,
+    salvage_truncated_description,
+)
 from acessilia_core.cache_keys import options_cache_key
 from acessilia_core.config import ModelConfig, ToolboxConfig
 from acessilia_core.i18n import active_locale, t
@@ -57,14 +60,13 @@ from acessilia_core.i18n.log_messages import (
 from acessilia_core.logger import logger
 from acessilia_core.ports import RegionCache
 from acessilia_core.toolbox.vision_payload import downscale_image
-from docstruct.fusion.repetition import collapse
 
 #: Tries per region or page. Sampled models sometimes fall into a repetition
 #: loop (the same LaTeX token over and over in a formula) until max_tokens cuts
 #: the JSON off. An image left undescribed is exported with a generic alt text
 #: (``describe-image`` is non-critical); an unstructured page left uninspected
 #: still fails the document (``inspect-unstructured-pages`` is critical).
-#: When every try is cut off, ``_salvage_truncated_description`` recovers the
+#: When every try is cut off, ``salvage_truncated_description`` recovers the
 #: description from the last one if it got that far.
 #:
 #: Only an answer that fails schema validation consumes one of the tries; a
@@ -163,16 +165,17 @@ async def _get_cached_vision_output(
         return None  # stale or incompatible stored payload: describe again
 
 
-def _handle_describe_region_error(
+async def _handle_describe_region_error(
     error: Exception,
     *,
+    toolbox: ToolboxConfig,
     classification: str,
     page_num: int,
     max_tokens: int | None,
     errors: list[str] | None,
 ) -> VisionOutput | None:
     salvaged = (
-        _salvage_truncated_description(error)
+        await salvage_truncated_description(error, toolbox=toolbox)
         if isinstance(error, ValidationError)
         else None
     )
@@ -316,8 +319,8 @@ class VisionAgent:
         except Exception as error:
             if not should_degrade(error):
                 raise
-            return _handle_describe_region_error(
-                error,
+            return await _handle_describe_region_error(
+                error, toolbox=self.toolbox,
                 classification=classification,
                 page_num=page_num,
                 max_tokens=max_tokens,
@@ -813,85 +816,3 @@ def _region_cache_extra(
         prompt_sha256=hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
         **recovery_options,
     )
-
-
-#: Shortest salvaged description kept; a shorter prefix is a fragment, not an
-#: accessible description.
-SALVAGE_MIN_CHARS = 40
-
-#: Recorded in the salvaged answer's warnings, so the evidence says the
-#: description is a recovered prefix and not what the model meant to send.
-SALVAGE_WARNING = "description recovered from an answer cut off before its end"
-
-
-def _salvage_truncated_description(error: ValidationError) -> VisionOutput | None:
-    """The description of an answer that every try left cut off.
-
-    A degenerate answer loops until max_tokens cuts the JSON off, and a retry
-    with the same image usually loops again. The loop is often in a later
-    field: in 006.pdf, page 23 (a periodic table), the description was whole
-    and ``mentioned_elements`` listed element names until the cut. The
-    description is kept with its repetition collapsed, its confidence set to 0
-    and a warning. Only a cut answer is salvaged: JSON that is malformed
-    elsewhere (an invalid escape, a stray character) was not cut, and nothing
-    says which part of it to trust. Only a ``description`` is salvaged: a cut
-    formula is wrong LaTeX, not a shorter one.
-    """
-    raw = next(
-        (
-            item["input"]
-            for item in error.errors()
-            if item["type"] == "json_invalid"
-            and str((item.get("ctx") or {}).get("error", "")).startswith("EOF while parsing")
-            and isinstance(item.get("input"), str)
-        ),
-        None,
-    )
-    if raw is None or not re.search(r'"kind"\s*:\s*"description"', raw):
-        return None
-    start = re.search(r'"description"\s*:\s*"', raw)
-    if start is None:
-        return None
-    try:
-        text, closed = _json_string_prefix(raw[start.end():])
-    except ValueError:
-        return None
-    text, _ = collapse(text, [], reps=5, max_n=12)
-    if not closed:
-        # Cut mid-sentence: keep the sentences that ended.
-        end = max(text.rfind(mark) for mark in (". ", ".\n", "! ", "? "))
-        text = text[: end + 1] if end > 0 else text
-    text = text.strip()
-    if len(text) < SALVAGE_MIN_CHARS:
-        return None
-    language = re.search(r'"language"\s*:\s*"([A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*)"', raw)
-    return VisionOutput(
-        kind="description",
-        description=text,
-        language=language.group(1) if language else "und",
-        confidence=0.0,
-        warnings=[SALVAGE_WARNING],
-    )
-
-
-def _json_string_prefix(rest: str) -> tuple[str, bool]:
-    """Decode the JSON string that ``rest`` starts inside of, up to its end or the cut.
-
-    Returns the text and whether the string was closed. An escape the cut left
-    incomplete is dropped. Raises ``ValueError`` for an invalid escape. The
-    first unescaped quote closes the string: one inside the description would
-    have failed parsing there, not at the end, so the answer is not salvaged.
-    """
-    index = 0
-    while index < len(rest):
-        char = rest[index]
-        if char == '"':
-            return json.loads(f'"{rest[:index]}"', strict=False), True
-        if char == "\\":
-            width = 6 if rest[index + 1 : index + 2] == "u" else 2
-            if index + width > len(rest):
-                break
-            index += width
-            continue
-        index += 1
-    return json.loads(f'"{rest[:index]}"', strict=False), False

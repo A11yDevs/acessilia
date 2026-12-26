@@ -42,14 +42,6 @@
       ]
     }
   },
-  "docstruct.fusion.repetition": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/agents/vision_agent.py": [
-        "collapse"
-      ]
-    }
-  },
   "docstruct.geometry": {
     "class": "algorithm",
     "files": {

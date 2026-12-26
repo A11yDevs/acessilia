@@ -54,6 +54,9 @@ MAX_PAGES = 2_000
 MAX_ELEMENTS = 20_000
 MAX_REQUEST_BYTES = 8 * 1024 * 1024
 MAX_DESCRIPTION = 100_000
+
+#: The characters one request may carry when it asks for the repetition collapse.
+MAX_COLLAPSE_CHARS = 6_000
 MAX_ELEMENT_TEXT = 1_000_000
 
 #: The published answer vocabulary (``visual-context-result@1``).
@@ -312,8 +315,8 @@ def deduplicate_request(
 ) -> dict[str, Any]:
     """One ``deduplicate_description`` request; ``collapse_repetition`` is off.
 
-    The Core never asks for the repetition collapse: turning it on would change
-    the text it produces today (spec §6 of #1135).
+    Turning it on would change the text of every description (spec §6 of
+    #1135). Only a salvaged answer asks for it (:func:`collapse_request`).
     """
     if len(description) > MAX_DESCRIPTION:
         raise VisualContextRequestTooLarge(
@@ -330,6 +333,27 @@ def deduplicate_request(
         "described": True,
         "classified_as_logo": classified_as_logo,
         "collapse_repetition": False,
+    }
+
+
+def collapse_request(text: str) -> dict[str, Any]:
+    """A ``deduplicate_description`` request that only cuts ``text``'s repetition.
+
+    No adjacent text and no scene text: nothing is deduplicated, and no
+    repetition is excused as the source's own (#1305).
+    """
+    if len(text) > MAX_COLLAPSE_CHARS:
+        raise VisualContextRequestTooLarge(f"repetition collapse ({len(text)} characters)", ())
+    return {
+        "contract": CONTRACT,
+        "operation": "deduplicate_description",
+        "description": text,
+        "scene_text": [],
+        "surrounding_text": [],
+        "mentioned_elements": [],
+        "described": True,
+        "classified_as_logo": None,
+        "collapse_repetition": True,
     }
 
 
@@ -445,7 +469,7 @@ def parse_ownership(
 def parse_deduplicate(document: Mapping[str, Any]) -> DeduplicateAnswer:
     """The answer's text, with the ``repetition_collapsed`` contract guard.
 
-    The Core always sends ``collapse_repetition=false``; an answer that reports
+    This request always sends ``collapse_repetition=false``; an answer that reports
     it collapsed the description contradicts the request and is a contract
     violation, never a text to adopt (spec §6, fail closed).
     """

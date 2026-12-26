@@ -1,0 +1,103 @@
+"""The description kept from a vision answer that every try left cut off."""
+
+from __future__ import annotations
+
+import json
+import re
+
+from pydantic import ValidationError
+
+from acessilia_core.agents.output_schemas import VisionOutput
+from acessilia_core.config import ToolboxConfig
+from acessilia_core.toolbox.repetition import collapse_repetition
+
+#: Shortest salvaged description kept; a shorter prefix is a fragment, not an
+#: accessible description.
+SALVAGE_MIN_CHARS = 40
+
+#: Recorded in the salvaged answer's warnings, so the evidence says the
+#: description is a recovered prefix and not what the model meant to send.
+SALVAGE_WARNING = "description recovered from an answer cut off before its end"
+
+
+async def salvage_truncated_description(
+    error: ValidationError, *, toolbox: ToolboxConfig
+) -> VisionOutput | None:
+    """The description of an answer that every try left cut off.
+
+    A degenerate answer loops until max_tokens cuts the JSON off, and a retry
+    with the same image usually loops again. The loop is often in a later
+    field: in 006.pdf, page 23 (a periodic table), the description was whole
+    and ``mentioned_elements`` listed element names until the cut. The
+    description is kept with its repetition collapsed, its confidence set to 0
+    and a warning. Only a cut answer is salvaged: JSON that is malformed
+    elsewhere (an invalid escape, a stray character) was not cut, and nothing
+    says which part of it to trust. Only a ``description`` is salvaged: a cut
+    formula is wrong LaTeX, not a shorter one. The Toolbox cuts the repetition:
+    without its answer nothing is salvaged, and the region fails as it would.
+    """
+    raw = _cut_answer(error)
+    if raw is None:
+        return None
+    start = re.search(r'"description"\s*:\s*"', raw)
+    if start is None:
+        return None
+    try:
+        text, closed = _json_string_prefix(raw[start.end():])
+    except ValueError:
+        return None
+    if len(text.strip()) < SALVAGE_MIN_CHARS:
+        return None  # cutting the repetition only shortens it
+    collapsed = await collapse_repetition(text, toolbox=toolbox)
+    if collapsed is None:
+        return None
+    # The Toolbox strips the ends; the space after the last sentence says it ended.
+    text = collapsed + text[len(text.rstrip()):]
+    if not closed:
+        # Cut mid-sentence: keep the sentences that ended.
+        end = max(text.rfind(mark) for mark in (". ", ".\n", "! ", "? "))
+        text = text[: end + 1] if end > 0 else text
+    text = text.strip()
+    if len(text) < SALVAGE_MIN_CHARS:
+        return None
+    language = re.search(r'"language"\s*:\s*"([A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*)"', raw)
+    return VisionOutput(
+        kind="description",
+        description=text,
+        language=language.group(1) if language else "und",
+        confidence=0.0,
+        warnings=[SALVAGE_WARNING],
+    )
+
+
+def _cut_answer(error: ValidationError) -> str | None:
+    """The raw answer, when it is a description whose JSON was cut off."""
+    for item in error.errors():
+        cause = str((item.get("ctx") or {}).get("error", ""))
+        raw = item.get("input")
+        if item["type"] == "json_invalid" and cause.startswith("EOF while parsing") and isinstance(raw, str):
+            return raw if re.search(r'"kind"\s*:\s*"description"', raw) else None
+    return None
+
+
+def _json_string_prefix(rest: str) -> tuple[str, bool]:
+    """Decode the JSON string that ``rest`` starts inside of, up to its end or the cut.
+
+    Returns the text and whether the string was closed. An escape the cut left
+    incomplete is dropped. Raises ``ValueError`` for an invalid escape. The
+    first unescaped quote closes the string: one inside the description would
+    have failed parsing there, not at the end, so the answer is not salvaged.
+    """
+    index = 0
+    while index < len(rest):
+        char = rest[index]
+        if char == '"':
+            return json.loads(f'"{rest[:index]}"', strict=False), True
+        if char == "\\":
+            width = 6 if rest[index + 1 : index + 2] == "u" else 2
+            if index + width > len(rest):
+                break
+            index += width
+            continue
+        index += 1
+    return json.loads(f'"{rest[:index]}"', strict=False), False

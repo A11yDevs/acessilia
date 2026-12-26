@@ -15,9 +15,9 @@ metadata, the box becomes page fractions, one ownership call runs per page, and
 pictures get their context from the same page's decisions. A test asserting the
 Core's projection compares against these payloads.
 
-``repetition_collapsed`` is ``false`` here exactly because the Core never asks
-for the collapse; a test that needs ``true`` rewrites the answer
-(``mutate``), which is the contract-violation case.
+Only a salvaged answer asks for ``collapse_repetition`` (#1305). For any other
+request, a ``true`` ``repetition_collapsed`` is a contract violation, which a
+test writes with ``mutate``.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from core_config_support import toolbox_config
 
 from acessilia_sdk.toolbox.clients import ToolboxVisualContextClient
 from acessilia_sdk.toolbox.errors import ToolboxProviderUnavailable
+from docstruct.fusion.repetition import collapse, token_norm
 from docstruct.geometry.boxes import OrientedBox
 from docstruct.visual_text import (
     analyze_visual_text_ownership,
@@ -51,6 +52,7 @@ MAX_PAGES = 2_000
 MAX_ELEMENTS = 20_000
 MAX_REQUEST_BYTES = 8 * 1024 * 1024
 MAX_DESCRIPTION = 100_000
+MAX_COLLAPSE_CHARS = 6_000
 
 
 def canonical_json(value: Any) -> str:
@@ -192,9 +194,13 @@ def _squash(text: str) -> str:
 
 
 def _deduplicate_description(request: Mapping[str, Any]) -> dict[str, Any]:
+    base, cut = request["description"], 0
     if request["collapse_repetition"]:
-        raise ValueError("the Core never asks for the repetition collapse in C-10")
-    base = request["description"].strip()
+        sources = [request["scene_text"], request["surrounding_text"]]
+        if len(base) + sum(len(text) for texts in sources for text in texts) > MAX_COLLAPSE_CHARS:
+            raise ValueError("input is too large to collapse repetition")
+        base, cut = collapse(base, [token_norm(" ".join(texts)).split() for texts in sources], 5, 12)
+    base = base.strip()
     text = deduplicate_picture_description(base, request["surrounding_text"])
     return {
         "text": text,
@@ -213,7 +219,7 @@ def _deduplicate_description(request: Mapping[str, Any]) -> dict[str, Any]:
                 described=request["described"],
             )
         ),
-        "repetition_collapsed": False,
+        "repetition_collapsed": cut > 0,
     }
 
 
