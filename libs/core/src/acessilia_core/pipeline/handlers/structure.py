@@ -10,17 +10,19 @@ size limit (decision D4).
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 from typing import Any
 
 from acessilia_core.manifest.models import (
-    BoundingBox,
     ManifestElement,
+    PageDescriptor,
     ProcessingManifest,
     Provenance,
     record_structural_remap,
     remap_ids,
 )
-from docstruct.fusion.verse import split_box_rows
+from acessilia_core.manifest.structure_repair_types import BBox4
+from acessilia_core.pipeline.elements import source_box
 
 
 def replace_elements(
@@ -124,35 +126,29 @@ def unique_element_id(base: str, known: set[str]) -> str:
 
 
 def split_provenance(
-    element: ManifestElement, parts: list[int]
+    element: ManifestElement,
+    boxes: Sequence[BBox4 | None],
+    pages: Sequence[PageDescriptor],
 ) -> list[list[Provenance]]:
-    """Provenance of each split part, with the source box divided by its lines.
+    """Provenance of each split part, with the box the Toolbox gave it.
+
+    ``boxes`` are page fractions, one per part; they go back to the units and
+    the origin of the source box. A part without one keeps the whole source
+    box: the page's size is unknown, so the Toolbox never had it to divide.
 
     The first provenance entry carries the box; the others belong to the same
     source element and stay on the first part. Character offsets are dropped
     because each part now covers a different span.
     """
     if not element.provenance:
-        return [[] for _ in parts]
+        return [[] for _ in boxes]
     base = element.provenance[0]
-    if base.bbox is None:
-        boxes: list[Any] = [None] * len(parts)
-    else:
-        boxes = split_box_rows(
-            (base.bbox.left, base.bbox.top, base.bbox.right, base.bbox.bottom),
-            parts,
-        )
+    page = next((page for page in pages if page.page_number == base.page_number), None)
     split: list[list[Provenance]] = []
     for box in boxes:
         update: dict[str, Any] = {"char_start": None, "char_end": None}
-        if box is not None and base.bbox is not None:
-            update["bbox"] = BoundingBox(
-                left=box[0],
-                top=box[1],
-                right=box[2],
-                bottom=box[3],
-                coord_origin=base.bbox.coord_origin,
-            )
+        if box is not None and base.bbox is not None and page is not None:
+            update["bbox"] = source_box(box, base.bbox, page)
         split.append([base.model_copy(deep=True, update=update)])
     extra = [entry.model_copy(deep=True) for entry in element.provenance[1:]]
     if split and extra:

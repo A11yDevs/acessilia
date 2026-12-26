@@ -36,10 +36,25 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, TypeVar
 
+from acessilia_core.manifest.structure_repair_types import (
+    BBox4 as BBox4,
+    BlockInput as BlockInput,
+    HeadingGap as HeadingGap,
+    HeadingInput as HeadingInput,
+    HeadingUpdate as HeadingUpdate,
+    LineNumbersResult as LineNumbersResult,
+    PageBlocksInput as PageBlocksInput,
+    PageItemsInput as PageItemsInput,
+    PageOrder as PageOrder,
+    TailJoinPagePlan as TailJoinPagePlan,
+    TailPosition as TailPosition,
+    VerseSplitResult as VerseSplitResult,
+)
 from acessilia_sdk.toolbox.errors import ToolboxProviderOutputInvalid
 
 CONTRACT = "structure-repair@1"
@@ -56,7 +71,6 @@ VerseKind = Literal["records", "all"]
 TailPositionMode = Literal["auto", "none"]
 TailMode = Literal["end", "num", "any"]
 TailBotMode = Literal["keep", "hdr"]
-TailPosition = Literal["top", "bot"]
 LimitKind = Literal["items", "bytes"]
 
 #: The published array bound: ``blocks``, ``headings`` and ``pages`` each carry
@@ -80,119 +94,12 @@ TAIL_BOT: TailBotMode = "keep"
 
 T = TypeVar("T")
 
-BBox4 = tuple[float, float, float, float]
-
 
 class StructureRepairRequestTooLarge(ValueError):
     """The Core cannot send this input within the published request bounds."""
 
 
-# ── Typed inputs and results ─────────────────────────────────────────────────
-
-
-@dataclass(frozen=True)
-class BlockInput:
-    """One text block as ``document.structure.repair@1`` receives it.
-
-    ``bbox`` is already normalized to page fractions, the convention every
-    structural algorithm in the capability reads.
-    """
-
-    id: str
-    type: str
-    role: str | None
-    text: str
-    bbox: BBox4 | None
-
-
-@dataclass(frozen=True)
-class HeadingInput:
-    """One title/heading, in reading order, as ``repair_headings`` reads it."""
-
-    id: str
-    type: str
-    hierarchy_level: int
-
-
-@dataclass(frozen=True)
-class HeadingUpdate:
-    """The repaired level of one heading, and whether a title must be demoted."""
-
-    id: str
-    new_level: int
-    demote_title_to_heading: bool
-    changed: bool
-
-
-@dataclass(frozen=True)
-class HeadingGap:
-    """One heading whose level breaks the hierarchy, and the levels around it."""
-
-    element_id: str
-    previous_level: int
-    current_level: int
-
-
-@dataclass(frozen=True)
-class LineNumbersResult:
-    """``extract_line_numbers`` for one block."""
-
-    id: str
-    changed: bool
-    text: str
-    line_numbers: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class VerseSplitResult:
-    """``chunk_verse`` for one block: its chunks, in order."""
-
-    id: str
-    chunks: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class TailJoinPagePlan:
-    """``join_tail``'s plan for one page."""
-
-    page_number: int
-    position: TailPosition | None
-    changed: bool
-    survivor_id: str | None
-    removed_ids: tuple[str, ...]
-    joined_text: str | None
-    before_count: int
-    after_count: int
-
-
-@dataclass(frozen=True)
-class PageOrder:
-    """``xycut_order``'s permutation for one page."""
-
-    page_number: int
-    changed: bool
-    ordered_ids: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class PageBlocksInput:
-    """One page group for ``join_tail``.
-
-    ``target_ids`` is the scope the caller authorizes that page's plan to
-    touch; ``blocks`` is the page's text, in reading order.
-    """
-
-    page_number: int
-    target_ids: tuple[str, ...]
-    blocks: tuple[BlockInput, ...]
-
-
-@dataclass(frozen=True)
-class PageItemsInput:
-    """One page group for ``xycut_order``, in current reading order."""
-
-    page_number: int
-    items: tuple[tuple[str, BBox4], ...]
+# ── Request bounds ───────────────────────────────────────────────────────────
 
 
 @dataclass(frozen=True)
@@ -726,6 +633,24 @@ def parse_extract_line_numbers(
     return tuple(results)
 
 
+def _verse_chunk_box(chunk: dict[str, Any], block: BlockInput) -> BBox4 | None:
+    """The chunk's box, present exactly when the block was sent with one."""
+    box = chunk.get("bbox")
+    if box is None and block.bbox is None:
+        return None
+    if (
+        block.bbox is None
+        or not isinstance(box, list)
+        or len(box) != 4
+        or not all(type(value) in (int, float) and math.isfinite(value) for value in box)
+    ):
+        raise ToolboxProviderOutputInvalid(
+            "The Toolbox structure repair verse chunk answered without the box of its part"
+        )
+    left, top, right, bottom = (float(value) for value in box)
+    return left, top, right, bottom
+
+
 def parse_chunk_verse(
     document: dict[str, Any], blocks: Sequence[BlockInput]
 ) -> tuple[VerseSplitResult, ...]:
@@ -751,6 +676,7 @@ def parse_chunk_verse(
                 chunks=tuple(
                     _checked(chunk, "text", "verse chunk", str) for chunk in chunks
                 ),
+                boxes=tuple(_verse_chunk_box(chunk, block) for chunk in chunks),
             )
         )
     if len({split.id for split in splits}) != len(splits):

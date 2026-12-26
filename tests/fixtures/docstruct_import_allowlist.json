@@ -50,14 +50,6 @@
       ]
     }
   },
-  "docstruct.fusion.verse": {
-    "class": "algorithm",
-    "files": {
-      "libs/core/src/acessilia_core/pipeline/handlers/structure.py": [
-        "split_box_rows"
-      ]
-    }
-  },
   "docstruct.geometry": {
     "class": "algorithm",
     "files": {

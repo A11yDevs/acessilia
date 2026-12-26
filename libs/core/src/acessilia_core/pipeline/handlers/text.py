@@ -16,6 +16,7 @@ step 6); ``handlers/registry.py``'s ``METHOD_HANDLERS`` registers them.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 
@@ -24,11 +25,16 @@ from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import n, t
 from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.detectors.layout import BlockInput, wire_page_numbers
-from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.manifest.models import (
+    ManifestElement,
+    PageDescriptor,
+    ProcessingManifest,
+)
 from acessilia_core.manifest.toolbox_structure_repair import (
     HeadingInput,
     PageBlocksInput,
     TailJoinPagePlan,
+    VerseSplitResult,
     call_operation,
     chunk_verse,
     extract_line_numbers,
@@ -168,25 +174,26 @@ def _handle_extract_line_numbers_method(
 def _split_verse_element(
     element: ManifestElement,
     known_ids: set[str],
-    chunks: list[str],
+    split: VerseSplitResult | None,
+    pages: Sequence[PageDescriptor],
 ) -> list[ManifestElement] | None:
     """``element`` as one manifest element per verse chunk, or ``None``.
 
-    ``chunks`` is what ``document.structure.repair@1``'s ``chunk_verse``
-    operation split the block into (#1119, C-04). The split itself -- the id
-    the first chunk keeps, the suffixed ids, ``split_from``, ``verse`` and the
-    proportional boxes :func:`split_provenance` derives with
-    ``docstruct.fusion.verse.split_box_rows`` -- stays here: it is a manifest
-    mutation, not a document algorithm.
+    ``split`` is what ``document.structure.repair@1``'s ``chunk_verse``
+    operation answered for the block: its chunks and the box of each (#1119,
+    C-04; #1305). The id the first chunk keeps, the suffixed ids,
+    ``split_from`` and ``verse`` stay here: they are a manifest mutation, not
+    a document algorithm.
 
     The first chunk keeps the source id, so obligations and observations that
     point at the element keep working; the other chunks get suffixed ids and
     carry ``split_from``, ``verse`` and their position in the split.
     """
-    if len(chunks) <= 1:
+    if split is None or len(split.chunks) <= 1:
         return None
 
-    provenance = split_provenance(element, [chunk.count("\n") + 1 for chunk in chunks])
+    chunks = split.chunks
+    provenance = split_provenance(element, split.boxes, pages)
     count = len(chunks)
     parts: list[ManifestElement] = []
     for index, chunk in enumerate(chunks):
@@ -241,7 +248,7 @@ def _handle_chunk_verse_method(
             validated=False,
             message=t(MSG_VERSE_NONE),
         )
-    by_id = {split.id: list(split.chunks) for split in splits}
+    by_id = {split.id: split for split in splits}
 
     known_ids = {element.id for element in manifest.elements}
     replacements: dict[str, list[ManifestElement]] = {}
@@ -249,7 +256,7 @@ def _handle_chunk_verse_method(
     split_blocks = 0
     chunks = 0
     for element in elements:
-        parts = _split_verse_element(element, known_ids, by_id.get(element.id, []))
+        parts = _split_verse_element(element, known_ids, by_id.get(element.id), manifest.pages)
         if parts is None:
             continue
         replacements[element.id] = parts

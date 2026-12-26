@@ -9,7 +9,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.manifest.models import (
+    BoundingBox,
+    ManifestElement,
+    PageDescriptor,
+    ProcessingManifest,
+)
 from acessilia_core.pipeline.assembly_messages import TABLE_DETECTED
 from docstruct.geometry import OrientedBox
 from docstruct.tables.structured import table_ast_has_structured_content
@@ -61,6 +66,20 @@ def _element_bbox(
             box.left, box.top, box.right, box.bottom, box.coord_origin
         ).page_fractions(page.width, page.height)
     return None
+
+
+def source_box(
+    box: tuple[float, float, float, float], source: BoundingBox, page: PageDescriptor
+) -> BoundingBox:
+    """``box``, in page fractions, in the units and origin of ``source``.
+
+    The inverse of :func:`_element_bbox`, for a page whose size is known.
+    """
+    width, height = page.width or 0.0, page.height or 0.0
+    left, top, right, bottom = box[0] * width, box[1] * height, box[2] * width, box[3] * height
+    if OrientedBox(source.left, source.top, source.right, source.bottom, source.coord_origin).bottom_left:
+        top, bottom = height - top, height - bottom
+    return BoundingBox(left=left, top=top, right=right, bottom=bottom, coord_origin=source.coord_origin)
 
 
 #: Slack, in PDF points, when finding the element a negation slash lies in.

@@ -46,6 +46,7 @@ from acessilia_core.manifest.structure_repair_wire import (
     chunk_verse_request,
     heading_gap_requests,
     heading_requests,
+    parse_chunk_verse,
     parse_join_tail,
     serialized_bytes,
     verified_document,
@@ -699,6 +700,19 @@ class TestTheAnswerIsVerified:
         record = "\n".join(f"Entry {index} {index}" for index in range(1, 45))
         with pytest.raises(ToolboxProviderOutputInvalid):
             chunk_verse(_blocks(record), toolbox=structure_toolbox())
+
+    @pytest.mark.parametrize(
+        "box", [None, [0.0, 0.0, 1.0], [0.0, 0.0, 1.0, "1"], [0.0, 0.0, 1.0, float("nan")]],
+    )
+    def test_a_verse_chunk_without_the_box_of_its_part_is_refused(self, box) -> None:
+        """The block was sent with a box, so every chunk has its share of it (#1305)."""
+        block = BlockInput(id="el-1", type="text", role=None, text="a\n\nb", bbox=(0.1, 0.1, 0.9, 0.5))
+        fingerprint = block_fingerprint(block)
+        chunks = [{"text": "a", "bbox": [0.1, 0.1, 0.9, 0.3]}, {"text": "b", "bbox": box}]
+        document = {"splits": [{"id": "el-1", "input_fingerprint": fingerprint, "chunks": chunks}]}
+
+        with pytest.raises(ToolboxProviderOutputInvalid, match="box of its part"):
+            parse_chunk_verse(document, [block])
 
     def test_a_position_outside_the_enumeration_is_refused(
         self, structure_repair: StructureRepairRecorder

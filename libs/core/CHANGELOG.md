@@ -2,6 +2,15 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.89 — the Toolbox divides the box of a split verse block (#1305)
+
+- When a verse or record block is split, each part takes the box that
+  `document.structure.repair@1` already returned for it. The Core no longer computes it with
+  Docstruct.
+- When the page's size is unknown, no box is sent to the Toolbox, and each part keeps the
+  whole box of the source. The Core used to divide it.
+- An answer without the box of a part whose block was sent with one is refused.
+
 ## 0.3.88 — new jobs write the Core's own planning manifest (#908)
 
 - `CORE_PLANNING_MANIFEST_WRITES` and `DocumentConfig.core_planning_manifest` are on by
