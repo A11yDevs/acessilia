@@ -396,7 +396,9 @@ def test_fast_downward_pilot_reuses_the_current_result_and_redoes_the_stale_one(
     variable = _pilot_formula(
         "f2", text="a = 3", reading_order=2, mathml="<math/>", verbalization="a igual a 3", **READ
     )
-    # The new variable a changes the LaTeX the speech was made from.
+    # The speech was made from another text. The variable a of f2 makes nothing
+    # stale here: the assembly converts again what it marks (#1305).
+    formula.text = r"a(b+d) = \frac{1}{2}"
     actions = _pilot_plan([formula, variable], tmp_path)
     assert actions is not None
     assert sorted(actions) == ["deliver-formula", "deliver-formula", "verbalize-formula"]
