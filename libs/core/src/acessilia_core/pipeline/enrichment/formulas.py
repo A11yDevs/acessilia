@@ -43,6 +43,7 @@ from typing import Any
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
 from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.agents.provider_breaker import ProviderBreaker
+from acessilia_core.agents.salvage import RegionOwner
 from acessilia_core.agents.vision_agent import VisionAgent
 from acessilia_core.blocking import run_blocking
 from acessilia_core.config import (
@@ -68,7 +69,11 @@ from acessilia_core.manifest.builder import (
 )
 from acessilia_core.manifest.derived import record_derived, record_visual_ownership
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
-from acessilia_core.pipeline.enrichment.common import element_crop_page, saved_crop_path
+from acessilia_core.pipeline.enrichment.common import (
+    element_crop_page,
+    propagating_task_group,
+    saved_crop_path,
+)
 from acessilia_core.pipeline.enrichment.formula_recording import (
     _first_agreeing_candidate,
     _MathReading,
@@ -76,10 +81,11 @@ from acessilia_core.pipeline.enrichment.formula_recording import (
     _record_formula_recognition,
     _TextLayerGate,
 )
+from acessilia_core.pipeline.enrichment.formula_vision import _formula_by_vision
 from acessilia_core.pipeline.formula_crop import FormulaCrop
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_formula_crop
-from acessilia_core.ports import RegionCache
+from acessilia_core.ports import RegionCache, RunPorts
 from acessilia_core.toolbox.toolbox_math_tools import toolbox_recognize_formula
 from acessilia_sdk.toolbox.clients.math import (
     RECOGNIZE_LEGITIMATE_ABSENCE,
@@ -225,6 +231,7 @@ async def _classify_formula_regions(
     toolbox: ToolboxConfig,
     models: ModelConfig,
     region_cache: RegionCache | None,
+    ports: RunPorts | None = None,
     breaker: ProviderBreaker,
     on_progress: Callable[[], Awaitable[None]] | None = None,
     targets: frozenset[str] | None = None,
@@ -271,13 +278,12 @@ async def _classify_formula_regions(
             output = await agent.describe_region(
                 image_bytes=image, classification="formula_candidate",
                 page_num=page, total_pages=len(manifest.pages), mode=mode,
-                full_budget=True, errors=errors,
+                full_budget=True, errors=errors, owner=RegionOwner(manifest, element.id, ports),
             )
         except ModelCallRejected as error:
             if isinstance(error, ModelCallClosed):
                 raise  # shutdown aborts the stage
-            found = str(error) or "model-call admission rejected"
-            return None, None, "admission_rejected", [found]
+            return None, None, "admission_rejected", [str(error) or "model-call admission rejected"]
         breaker.record(isinstance(output, VisionOutput))
         return output, image, "model_failed", errors
 
@@ -313,7 +319,7 @@ async def _classify_formula_regions(
                 async with progress_lock:
                     await on_progress()
 
-    async with asyncio.TaskGroup() as group:
+    async with propagating_task_group() as group:
         for element in candidates:
             group.create_task(classify_and_notify(element))
 
@@ -471,6 +477,7 @@ async def _enrich_formula_latex(
     toolbox: ToolboxConfig,
     models: ModelConfig,
     region_cache: RegionCache | None,
+    ports: RunPorts | None = None,
     status_callback: Callable[[str], Coroutine[Any, Any, None]] | None = None,
     breaker: ProviderBreaker | None = None,
     on_progress: Callable[[], Awaitable[None]] | None = None,
@@ -512,6 +519,7 @@ async def _enrich_formula_latex(
         recognize_provider=_recognize_provider(toolbox),
         toolbox=toolbox,
         agreement_min=document.formula_text_agreement_min,
+        ports=ports,
         on_progress=on_progress,
     )
     return await enrichment.run_batch(formulas)
@@ -568,6 +576,7 @@ class _FormulaEnrichment:
         recognize_provider: str,
         toolbox: ToolboxConfig,
         agreement_min: float,
+        ports: RunPorts | None = None,
         on_progress: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.manifest = manifest
@@ -581,6 +590,7 @@ class _FormulaEnrichment:
         self.recognize_provider = recognize_provider
         self.toolbox = toolbox
         self.agreement_min = agreement_min
+        self.ports = ports
         self.on_progress = on_progress
         self.total_pages = len(manifest.pages)
         self.artifact_id = _source_artifact_id(manifest)
@@ -594,7 +604,7 @@ class _FormulaEnrichment:
         # concurrent folds cannot interleave. The TaskGroup cancels the sibling
         # crops when one of them fails and re-raises as an ExceptionGroup, like the
         # picture descriptions; no task keeps mutating the manifest after it failed.
-        async with asyncio.TaskGroup() as group:
+        async with propagating_task_group() as group:
             tasks = [
                 group.create_task(self.enrich_and_notify(position, element))
                 for position, element in enumerate(formulas, start=1)
@@ -704,7 +714,8 @@ class _FormulaEnrichment:
         blocked = self.breaker.open
         try:
             output = await _formula_by_vision(
-                self.vision, self.breaker, image_bytes, page_number, self.total_pages, self.mode
+                self.vision, self.breaker, image_bytes, page_number, self.total_pages, self.mode,
+                owner=RegionOwner(self.manifest, element.id, self.ports),
             )
         except ModelCallClosed:
             raise  # shutdown aborts the stage
@@ -866,35 +877,3 @@ def _record_reading(
         page_number=page_number,
         recognition=recognition,
     )
-
-
-async def _formula_by_vision(
-    vision: VisionAgent,
-    breaker: ProviderBreaker,
-    image_bytes: bytes,
-    page_number: int,
-    total_pages: int,
-    mode: str,
-) -> VisionOutput | None:
-    """The vision model's reading of a formula crop, or ``None`` without one.
-
-    The pictures and tables share the breaker, and they run around this
-    stage: once the provider is declared down, the formula keeps its
-    text-layer version (the behavior before the fallback) instead of paying
-    two more 600 s deadlines. Only the vision fallback is gated;
-    ``math.recognize`` is probed once per document through its own flag.
-    """
-    if breaker.open:
-        return None
-    output = await vision.describe_region(
-        image_bytes=image_bytes,
-        classification="formula",
-        page_num=page_number,
-        total_pages=total_pages,
-        mode=mode,
-        full_budget=True,
-    )
-    breaker.record(output is not None)
-    return output
-
-

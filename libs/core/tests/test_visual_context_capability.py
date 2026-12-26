@@ -314,7 +314,7 @@ async def test_batches_that_report_different_versions_are_refused(
 
 
 @pytest.mark.asyncio
-async def test_the_core_never_asks_for_the_repetition_collapse(visual_context):
+async def test_a_deduplication_never_asks_for_the_repetition_collapse(visual_context):
     manifest = _manifest([_element("pic-1", "picture", text=None)])
 
     outcome = await deduplicate_description(

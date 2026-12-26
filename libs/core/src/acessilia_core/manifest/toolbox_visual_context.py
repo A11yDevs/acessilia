@@ -33,7 +33,7 @@ counts (RC-1). The Core computes the record's ``input_digest`` before the call
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from typing import Any, Generic, TypeVar
@@ -68,8 +68,10 @@ from acessilia_core.manifest.visual_context_wire import (
     OwnershipDecision,
     PictureContext,
     VisualContextRequestTooLarge,
+    collapse_request,
     deduplicate_request,
     ownership_requests,
+    parse_collapsed,
     parse_deduplicate,
     parse_ownership,
 )
@@ -202,6 +204,7 @@ class VisualContextOutcome(OutcomeMixin, Generic[AnswerT]):
         applied: str,
         reason: str | None = None,
         ports: RunPorts | None = None,
+        mark: bool = True,
     ) -> None:
         """Store the operation's decisions and keep the RC-1 marker in step.
 
@@ -210,12 +213,15 @@ class VisualContextOutcome(OutcomeMixin, Generic[AnswerT]):
         content-free retryable marker, and a successful one clears the marker an
         earlier attempt of the same targets left behind. A transient failure
         keeps the run out of the cache; a deterministic rejection is recorded
-        without blocking it (spec §8.2.1).
+        without blocking it (spec §8.2.1). ``mark=False`` leaves the manifest
+        alone: the target is a region that is no element of it.
         """
         record_decisions(
             None if ports is None else ports.capability_records,
             self.decisions(applied=applied, reason=reason),
         )
+        if not mark:
+            return
         failure = self.failure
         if failure is None:
             identifiers = self._targets(self.batches)
@@ -440,20 +446,66 @@ async def deduplicate_description(
 ) -> VisualContextOutcome[DeduplicateAnswer]:
     """Run ``deduplicate_description`` for one picture, or report why it failed.
 
-    A single request: the operation has no batch to split, and the picture is
-    the unit the record and the marker cover (H3). The caller keeps the raw
-    model description when the outcome is not ``ok`` (spec §8.2, D4).
+    The caller keeps the raw model description when the outcome is not ``ok``
+    (spec §8.2, D4).
     """
-    operation = "deduplicate_description"
-    try:
-        request = deduplicate_request(
+    return await _one_description(
+        manifest,
+        element_id,
+        lambda: deduplicate_request(
             element_id=element_id,
             description=description,
             scene_text=scene_text,
             surrounding_text=surrounding_text,
             mentioned_elements=mentioned_elements,
             classified_as_logo=classified_as_logo,
-        )
+        ),
+        parse_deduplicate,
+        toolbox=toolbox,
+        ports=ports,
+    )
+
+
+async def collapse_description(
+    manifest: ProcessingManifest,
+    *,
+    element_id: str,
+    text: str,
+    toolbox: ToolboxConfig,
+    ports: RunPorts | None = None,
+) -> VisualContextOutcome[DeduplicateAnswer]:
+    """Cut the degenerate repetition of one cut-off description (#1305).
+
+    The same operation as :func:`deduplicate_description`, asked only for the
+    repetition; nothing local replaces it when the outcome is not ``ok``.
+    """
+    return await _one_description(
+        manifest,
+        element_id,
+        lambda: collapse_request(element_id=element_id, text=text),
+        parse_collapsed,
+        toolbox=toolbox,
+        ports=ports,
+    )
+
+
+async def _one_description(
+    manifest: ProcessingManifest,
+    element_id: str,
+    build: Callable[[], dict[str, Any]],
+    parse: Callable[[dict[str, Any]], DeduplicateAnswer],
+    *,
+    toolbox: ToolboxConfig,
+    ports: RunPorts | None,
+) -> VisualContextOutcome[DeduplicateAnswer]:
+    """One ``deduplicate_description`` call, or the failure that describes it.
+
+    A single request: the operation has no batch to split, and the element is
+    the unit the record and the marker cover (H3).
+    """
+    operation = "deduplicate_description"
+    try:
+        request = build()
     except VisualContextRequestTooLarge as exc:
         return VisualContextOutcome(
             operation=operation,
@@ -475,7 +527,7 @@ async def deduplicate_description(
                 toolbox=toolbox,
                 ports=ports,
                 target_id=f"{operation}:{element_id}",
-                parse=parse_deduplicate,
+                parse=parse,
             )
         except PROPAGATING_ERRORS as exc:
             if not outcome_unknown(exc):
@@ -516,6 +568,7 @@ __all__ = [
     "VisualContextOutcome",
     "VisualContextRequestTooLarge",
     "analyze_ownership",
+    "collapse_description",
     "deduplicate_description",
     "deduplicate_request",
     "ownership_requests",
