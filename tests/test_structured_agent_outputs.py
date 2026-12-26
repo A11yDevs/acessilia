@@ -860,7 +860,8 @@ TRUNCATED_IN_THE_DESCRIPTION = (
 
 @pytest.mark.asyncio
 async def test_a_description_cut_off_in_a_later_field_is_salvaged(monkeypatch) -> None:
-    from acessilia_core.agents.vision_agent import REGION_ATTEMPTS, SALVAGE_WARNING
+    from acessilia_core.agents.salvage import SALVAGE_WARNING
+    from acessilia_core.agents.vision_agent import REGION_ATTEMPTS
 
     vision_module, calls = _scripted_vision_agent(
         monkeypatch, [TRUNCATED_IN_A_LATER_FIELD] * REGION_ATTEMPTS

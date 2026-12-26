@@ -38,10 +38,7 @@ from acessilia_core.agents.prompt_tools import (
     load_region_prompt,
     load_system_prompt,
 )
-from acessilia_core.agents.salvage import (
-    SALVAGE_WARNING as SALVAGE_WARNING,
-    salvage_truncated_description,
-)
+from acessilia_core.agents.salvage import salvage_truncated_description
 from acessilia_core.cache_keys import options_cache_key
 from acessilia_core.config import ModelConfig, ToolboxConfig
 from acessilia_core.i18n import active_locale, t
