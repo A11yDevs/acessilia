@@ -6,7 +6,7 @@ import pytest
 from causal_support import SearchPlanner
 from core_config_support import default_core_config
 from pddl_support import build_element, build_manifest
-from visual_context_support import PROPAGATED
+from visual_context_support import propagated_errors
 
 from acessilia_core.execution.causal_actions import (
     ActionOutcome,
@@ -138,7 +138,7 @@ def test_a_step_that_does_not_succeed_stops_the_run(handler, status):
     assert "deliver-formula" not in [step.action for step in execution.steps]
 
 
-@pytest.mark.parametrize("error", PROPAGATED)
+@pytest.mark.parametrize("error", propagated_errors())
 def test_a_toolbox_error_that_must_reach_the_caller_is_no_step(error):
     """RV-01 (#1320): it was recorded as a defect, which ended the job for good."""
     def handler(manifest, ids):
