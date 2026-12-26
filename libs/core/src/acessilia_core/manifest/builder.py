@@ -52,7 +52,6 @@ from docstruct.placeholders import (
     UNSTRUCTURED_PAGE_LABEL as _UNSTRUCTURED_PAGE_LABEL,
     is_unstructured_page_placeholder as _is_placeholder,
 )
-from docstruct.text.equations import preserve_equation_number
 from docstruct.text.latex import has_latex_markup
 
 if TYPE_CHECKING:
@@ -265,26 +264,6 @@ def formula_has_latex(element: ManifestElement, *, flag: bool = True) -> bool:
     alone (the causal profile's strict evidence mode, #1053).
     """
     return has_latex_markup(element.text) or (flag and bool(element.metadata.get("latex_markup")))
-
-
-def separate_equation_number(element: ManifestElement) -> None:
-    """Move a formula's trailing equation label into ``metadata.equation_number``.
-
-    A label written as LaTeX (``x=y\\tag{1}``) proves the extractor already
-    delivered LaTeX, even when nothing else in the expression is a command:
-    ``metadata.latex_markup`` keeps that, so formula recognition still skips
-    it once the label is gone.
-    """
-    if element.type != "formula" or not element.text:
-        return
-    original = element.text
-    element.text = preserve_equation_number(original, element.metadata)
-    if (
-        element.text != original
-        and has_latex_markup(original)
-        and not has_latex_markup(element.text)
-    ):
-        element.metadata["latex_markup"] = True
 
 
 @dataclass(frozen=True)

@@ -340,13 +340,11 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
    uma página com fórmula: a ordem de antes do planejamento.
 
    O que o M3 restaura para uma fórmula encontrada durante o plano (#846) é
-   o que o passo fazia: o rótulo da equação separado e, quando o texto do
-   modelo não tem marcação LaTeX, uma leitura. O LaTeX que o modelo já deu
+   o que o passo fazia: uma leitura, quando o texto do modelo não tem marcação
+   LaTeX. O rótulo da equação é separado quando o modelo responde (#1305). O LaTeX que o modelo já deu
    não é lido de novo, como antes; uma segunda leitura independente é
    pesquisa (#852). A seleção do passo e a sua execução compartilham uma só
-   política (`formulas_needing_number_separation`,
-   `formulas_needing_recognition`), então uma fórmula selecionada só pelo
-   rótulo não é lida de novo. Dentro do passo a estratégia continua fixa
+   política (`formulas_needing_recognition`). Dentro do passo a estratégia continua fixa
    (`math.recognize`, depois a alternativa de visão); o plano escolhe, ordena
    e contabiliza o passo, não essa estratégia. A indisponibilidade do
    `math.recognize` é paga uma vez por obrigação: uma segunda, para fórmulas

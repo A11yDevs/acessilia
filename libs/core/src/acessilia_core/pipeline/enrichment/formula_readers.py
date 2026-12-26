@@ -41,6 +41,10 @@ from acessilia_core.manifest.derived import (
 )
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import FORMULA_READING_REFUSED
+from acessilia_core.pipeline.enrichment.formula_check import (
+    FormulaReading,
+    check_formula_reading,
+)
 from acessilia_core.pipeline.enrichment.formula_evidence import (
     FormulaEvidence,
     record_failure,
@@ -48,17 +52,18 @@ from acessilia_core.pipeline.enrichment.formula_evidence import (
 )
 from acessilia_core.pipeline.enrichment.formula_recording import (
     _first_agreeing_candidate,
+    _record_formula_recognition,
 )
 from acessilia_core.pipeline.enrichment.formula_vision import _formula_by_vision
 from acessilia_core.pipeline.enrichment.formulas import (
-    _local_agreement,
     _reclassify_formula_picture,
     _recognize_provider,
-    _record_reading,
     _TextLayerGate,
     normalize_latex,
 )
+from acessilia_core.ports import RunPorts
 from acessilia_core.toolbox.toolbox_math_tools import toolbox_recognize_formula
+from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox import ToolboxProviderExecutionFailed
 from acessilia_sdk.toolbox.clients.math import (
     RECOGNIZE_LEGITIMATE_ABSENCE,
@@ -113,13 +118,14 @@ def _accept(
     page: int,
     source_sha256: str,
     recognition: MathRecognition | None = None,
+    equation_number: str | None = None,
 ) -> None:
     """Fold an accepted reading (latex, method, confidence, rank): the legacy record, the LaTeX evidence,
     and a new content.
 
     ``recognition`` is the ``math.recognize@2`` answer the reading came from, so
     the record keeps the equation number and the provenance the capability
-    reported.
+    reported. ``equation_number`` is the one separated from the vision model's.
     """
     latex, method, confidence, rank = reading
     original_text = element.text or ""
@@ -130,10 +136,10 @@ def _accept(
     # when the text did not change. It happens before the reading is recorded,
     # so the invalidation cannot take the #982 keys the reading writes.
     invalidate_derived_results(element)
-    _record_reading(
+    _record_formula_recognition(
         element, latex=latex, method=method, confidence=confidence, rank=rank,
         original_text=original_text, gate=gate, page_number=page,
-        recognition=recognition,
+        recognition=recognition, equation_number=equation_number,
     )
     if source_number is not None:
         # preserve_equation_number's rule: the source's label wins.
@@ -141,6 +147,7 @@ def _accept(
         record_derived(element, "equation_number")
     element.metadata["formula_recognition"]["revision"] = content_revision(element)
     element.metadata.pop("formula_recognition_failure", None)
+    element.metadata.pop("formula_recognition_pending", None)
     # A reading may leave the same text, and so the same revision.
     element.metadata.pop(FORMULA_READING_FAILED, None)
 
@@ -210,7 +217,9 @@ def fold_vision_formula_reading(
     page_number: int,
     output: VisionOutput,
     *,
+    toolbox: ToolboxConfig,
     agreement_min: float,
+    ports: RunPorts | None = None,
 ) -> CropReading:
     """The vision model's answer about a formula crop, folded into ``element``.
 
@@ -220,7 +229,8 @@ def fold_vision_formula_reading(
     (``unanswered``, nothing recorded). LaTeX the text layer refuses is a
     refusal for good (``refused``): the formula keeps its text layer, recorded
     as a ``text-layer`` recognition with every refused reading, and leaves the
-    pilot's goals for human review.
+    pilot's goals for human review. When the Toolbox could not compare the
+    reading with the text layer, it is no answer either.
     """
     if output.kind == "description" and output.description.strip() and not output.classification_uncertain:
         _reclassify_formula_picture(manifest, element, output, image_bytes, source="recognition_fallback")
@@ -230,11 +240,19 @@ def fold_vision_formula_reading(
         return "unanswered"
     gate = _TextLayerGate(normalize_latex(element.text or ""), agreement_min)
     reading = normalize_latex(output.formula_latex or "")
-    latex = gate.accept(
-        "vision", reading, _local_agreement(reading, gate.text_layer)
-    )
+    # No marker on the manifest: an action of the pilot writes only its effects.
+    owner = RegionOwner(manifest, element.id, ports, is_element=False)
+    checked = run_sync(check_formula_reading(reading, gate.text_layer or None, owner=owner, toolbox=toolbox))
+    if checked is None:
+        if gate.text_layer:
+            return "unanswered"
+        checked = FormulaReading(reading, None, None)
+    latex = gate.accept("vision", checked.latex, checked.agreement)
     if latex:
-        _accept(element, gate, (latex, "vision", output.confidence, 1), page_number, manifest.source.sha256)
+        _accept(
+            element, gate, (latex, "vision", output.confidence, 1), page_number, manifest.source.sha256,
+            equation_number=checked.equation_number,
+        )
         return "recognized"
     rejected: dict[str, Any] = {}
     for refusals in reading_refusals(element, manifest.source.sha256).values():
@@ -242,6 +260,7 @@ def fold_vision_formula_reading(
     rejected.update(gate.rejected)
     record_refusal(element, "vision.formula", gate.rejected, manifest.source.sha256)
     element.metadata["formula_recognition"] = {"method": "text-layer", "rejected": rejected}
+    element.metadata.pop("formula_recognition_pending", None)
     return "refused"
 
 
@@ -260,8 +279,6 @@ def vision_formula_reader(
     loop in a worker thread (``run_blocking``). ``owner`` names whose region a
     crop is: the reader knows only the crop, so its digest is the region's name.
     """
-    from acessilia_sdk.runtime import run_sync
-
     def read(image_bytes: bytes, page_number: int) -> VisionOutput | None:
         if breaker.open:
             raise ReaderUnavailable("the vision provider's breaker is open")

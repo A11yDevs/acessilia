@@ -19,6 +19,7 @@ from test_causal_catalogue import pilot_snapshot
 from test_causal_checkpoint_store import MemoryCheckpoints
 from test_causal_stage import MATHML, _obligation, _writer
 from test_payload_elements_characterization import _element, _manifest, _plan, _report
+from visual_context_support import PROPAGATED
 
 from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.execution.causal_actions import (
@@ -41,6 +42,8 @@ from acessilia_core.pipeline.causal_runtime import (
 from acessilia_core.pipeline.handlers import formula as formula_handlers
 from acessilia_core.ports import PHASE_CAUSAL, RunPorts
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
+from acessilia_sdk.toolbox.errors import ToolboxOperationWaitTimeout
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 
 LATEX = r"a(b+c) = \frac{1}{2}"
 
@@ -55,7 +58,7 @@ def planner(tmp_path):
 @pytest.fixture
 def stage(monkeypatch):
     """The stage's remote inputs replaced: the catalogue, the planner, the vision model and the handlers."""
-    state = SimpleNamespace(snapshot=pilot_snapshot(default_core_config()), failing=False, made=[])
+    state = SimpleNamespace(snapshot=pilot_snapshot(default_core_config()), failing=False, error=None, made=[])
 
     class Cache:
         last_error = None
@@ -63,11 +66,11 @@ def stage(monkeypatch):
         async def get(self):
             return state.snapshot
 
-    def registry(config, *, source=None, vision=None):
+    def registry(config, *, source=None, vision=None, ports=None):
         convert = _writer("mathml", MATHML, state.made)
-        if state.failing:
+        if state.failing or state.error is not None:
             def convert(manifest, element_ids):
-                raise RuntimeError("a handler defect")
+                raise state.error or RuntimeError("a handler defect")
         return CausalActionRegistry({"math.convert@2": convert,
                                      "math.verbalize@2": _writer("verbalization", "a times b", state.made)})
 
@@ -329,6 +332,25 @@ def test_anything_but_an_expected_failure_propagates(tmp_path, planner, stage, m
     manifest, source = _job(tmp_path)
     with pytest.raises(type(error)):
         _run(manifest, source, tmp_path, planner)
+
+
+@pytest.mark.parametrize("error", PROPAGATED)
+def test_a_toolbox_error_stops_the_job_undecided_and_a_resume_goes_on(tmp_path, planner, stage, error):
+    """RV-01 (#1320): no fallback and no terminal outcome; the pending call is reconciled."""
+    checkpoints = MemoryCheckpoints()
+    manifest, source = _job(tmp_path)
+    before = manifest.model_dump(mode="json")
+    stage.error = error
+    expected = ToolboxRecoveryRequired if isinstance(error, ToolboxOperationWaitTimeout) else type(error)
+    with pytest.raises(expected):
+        _run(manifest, source, tmp_path, planner, checkpoints)
+    assert manifest.model_dump(mode="json") == before
+    kept = JobCausalCheckpointStore(checkpoints).load()
+    assert kept["outcome"] is None and [call["binding"] for call in kept["pending"]] == ["math.convert@2"]
+
+    stage.error = None
+    record = _run(manifest, source, tmp_path, planner, checkpoints)
+    assert (record["outcome"], record["resume"]) == ("completed", "resumed")
 
 
 def _logged_warnings(monkeypatch):

@@ -64,15 +64,18 @@ from acessilia_core.manifest.visual_context_wire import (
     COMPOSITION,
     CONTRACT,
     DeduplicateAnswer,
+    FormulaReading,
     OwnershipAnswer,
     OwnershipDecision,
     PictureContext,
     VisualContextRequestTooLarge,
     collapse_request,
     deduplicate_request,
+    formula_reading_request,
     ownership_requests,
     parse_collapsed,
     parse_deduplicate,
+    parse_formula_reading,
     parse_ownership,
 )
 from acessilia_core.ports import RunPorts, answer_of, failed_call
@@ -119,8 +122,8 @@ class VisualContextFailure:
     operation_id: str | None = None
 
 
-#: The typed answer of an operation: the ownership or the deduplicated text.
-AnswerT = TypeVar("AnswerT", OwnershipAnswer, DeduplicateAnswer)
+#: The typed answer of an operation: the ownership, the deduplicated text or the formula reading.
+AnswerT = TypeVar("AnswerT", OwnershipAnswer, DeduplicateAnswer, FormulaReading)
 
 
 @dataclass(frozen=True)
@@ -449,9 +452,10 @@ async def deduplicate_description(
     The caller keeps the raw model description when the outcome is not ``ok``
     (spec §8.2, D4).
     """
-    return await _one_description(
+    return await _one_answer(
         manifest,
         element_id,
+        "deduplicate_description",
         lambda: deduplicate_request(
             element_id=element_id,
             description=description,
@@ -479,9 +483,10 @@ async def collapse_description(
     The same operation as :func:`deduplicate_description`, asked only for the
     repetition; nothing local replaces it when the outcome is not ``ok``.
     """
-    return await _one_description(
+    return await _one_answer(
         manifest,
         element_id,
+        "deduplicate_description",
         lambda: collapse_request(element_id=element_id, text=text),
         parse_collapsed,
         toolbox=toolbox,
@@ -489,21 +494,46 @@ async def collapse_description(
     )
 
 
-async def _one_description(
+async def read_formula(
+    manifest: ProcessingManifest,
+    *,
+    element_id: str,
+    latex: str,
+    text_layer: str | None,
+    toolbox: ToolboxConfig,
+    ports: RunPorts | None = None,
+) -> VisualContextOutcome[FormulaReading]:
+    """Separate the equation number of one reading and score it (#1305).
+
+    Evidence only: which reading to accept is the caller's decision, and
+    nothing local replaces the answer when the outcome is not ``ok``.
+    """
+    return await _one_answer(
+        manifest,
+        element_id,
+        "check_formula_reading",
+        lambda: formula_reading_request(element_id=element_id, latex=latex, text_layer=text_layer),
+        parse_formula_reading,
+        toolbox=toolbox,
+        ports=ports,
+    )
+
+
+async def _one_answer(
     manifest: ProcessingManifest,
     element_id: str,
+    operation: str,
     build: Callable[[], dict[str, Any]],
-    parse: Callable[[dict[str, Any]], DeduplicateAnswer],
+    parse: Callable[[dict[str, Any]], AnswerT],
     *,
     toolbox: ToolboxConfig,
     ports: RunPorts | None,
-) -> VisualContextOutcome[DeduplicateAnswer]:
-    """One ``deduplicate_description`` call, or the failure that describes it.
+) -> VisualContextOutcome[AnswerT]:
+    """One call about one element, or the failure that describes it.
 
     A single request: the operation has no batch to split, and the element is
     the unit the record and the marker cover (H3).
     """
-    operation = "deduplicate_description"
     try:
         request = build()
     except VisualContextRequestTooLarge as exc:
@@ -574,4 +604,5 @@ __all__ = [
     "ownership_requests",
     "parse_deduplicate",
     "parse_ownership",
+    "read_formula",
 ]

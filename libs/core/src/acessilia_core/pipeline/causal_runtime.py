@@ -35,8 +35,11 @@ run's inputs and decides what a failure means:
   same job saved the causal checkpoint) fails the job: the service runs a
   job in one worker at a time, so it means that exclusivity was broken. A
   shutdown of the model runner (``CausalCallInterrupted``) interrupts the
-  job, as in the 2.4 profile. Any other exception is a defect and
-  propagates; it is never reported as a fallback.
+  job, as in the 2.4 profile. A Toolbox error that must reach the caller
+  (ADR-0040) does too, with its own type; a wait timeout suspends the job
+  for recovery, as the executor does, because the operation may still be
+  running. Any other exception is a defect and propagates; it is never
+  reported as a fallback.
 - **Dry run.** A dry run does not run the stage, nor roll a phase back.
 - **Catalogue identity.** The stage takes its own catalogue decision on
   the snapshot it reads (``causal_catalogue``), recorded with its
@@ -80,6 +83,8 @@ from acessilia_core.planning.profiles import (
     PROFILES,
 )
 from acessilia_core.ports import JobCheckpoints, RunPorts
+from acessilia_sdk.toolbox.errors import ToolboxOperationWaitTimeout
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 
 #: The planning profile a run uses unless it opts in to another.
 DEFAULT_PROFILE = OBLIGATIONS_PROFILE.key
@@ -187,8 +192,10 @@ async def run_causal_formulas(
         result = await run_blocking(
             run_causal_formula_stage, work, config=config, snapshot=snapshot, source_file=source_path,
             data_dir=config.paths.data_dir, planner=CausalPlanningEngine(fast_downward=fast_downward),
-            store=store, vision=vision, incompatible="restart", corrupted="reject",
+            store=store, vision=vision, ports=ports, incompatible="restart", corrupted="reject",
         )
+    except ToolboxOperationWaitTimeout as exc:
+        raise ToolboxRecoveryRequired("operation_wait_timeout", http_status=504) from exc
     except FALLBACKS as exc:
         outcome = "unavailable" if isinstance(exc, CausalCatalogueUnavailable) else "error"
         return _fallback(outcome, type(exc).__name__, str(exc))

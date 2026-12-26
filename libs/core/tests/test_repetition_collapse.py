@@ -5,16 +5,18 @@ from __future__ import annotations
 import ast
 import json
 import re
-from dataclasses import replace
 from pathlib import Path
 
 import httpx
 import pytest
 from core_config_support import core_config, model_config, toolbox_config
 from operations_support import FakeOperations
-from pddl_support import build_element, build_manifest
 from pydantic import ValidationError
-from visual_context_support import fake_visual_context_envelope, unavailable
+from visual_context_support import (
+    fake_visual_context_envelope,
+    region_owner,
+    unavailable,
+)
 
 import acessilia_core
 from acessilia_core.agents import vision_agent
@@ -29,7 +31,6 @@ from acessilia_core.manifest.toolbox_docstruct_capabilities import AUTHORITY_ERR
 from acessilia_core.manifest.toolbox_visual_context import collapse_description
 from acessilia_core.manifest.visual_context_wire import MAX_DESCRIPTION
 from acessilia_core.pipeline.enrichment.common import propagating_task_group
-from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients import ToolboxVisualContextClient
 from acessilia_sdk.toolbox.errors import (
     ToolboxAuthorityUnconfirmed,
@@ -50,17 +51,6 @@ HOST = "http://toolbox-render.test"
 EXECUTE = f"{HOST}/v1/capabilities/document.visual.context:execute"
 
 
-class Records(list):
-    """The run's ``CapabilityRecords`` port, kept in memory."""
-
-    record = list.append
-
-
-def _owner(operations=None, target: str = "pic-1", **fields) -> RegionOwner:
-    ports = replace(RunPorts.none(), operations=operations, capability_records=Records())
-    return RegionOwner(build_manifest([build_element("pic-1", "picture")], []), target, ports, **fields)
-
-
 def _cut_answer(description: str) -> ValidationError:
     """The error of an answer cut off inside ``description``."""
     raw = '{"kind": "description", "description": ' + json.dumps(description)[:-1]
@@ -74,7 +64,7 @@ async def _salvage(owner: RegionOwner, text: str = LOOP, toolbox=TOOLBOX) -> Vis
 
 
 async def _collapsed(text: str) -> str:
-    owner = _owner()
+    owner = region_owner()
     outcome = await collapse_description(
         owner.manifest, element_id="pic-1", text=text, toolbox=TOOLBOX, ports=owner.ports
     )
@@ -121,13 +111,13 @@ async def test_the_request_carries_only_the_text(visual_context) -> None:
 
 @pytest.mark.asyncio
 async def test_a_last_sentence_that_ended_is_kept(visual_context) -> None:
-    salvaged = await _salvage(_owner(), f"{INTRO} It has colours. ")
+    salvaged = await _salvage(region_owner(), f"{INTRO} It has colours. ")
     assert salvaged is not None and salvaged.description == f"{INTRO} It has colours."
 
 
 @pytest.mark.asyncio
 async def test_a_fragment_is_dropped_without_a_call(visual_context) -> None:
-    assert await _salvage(_owner(), "A table.") is None
+    assert await _salvage(region_owner(), "A table.") is None
     assert visual_context.requests == []
 
 
@@ -137,7 +127,7 @@ async def test_a_fragment_is_dropped_without_a_call(visual_context) -> None:
 @pytest.mark.asyncio
 async def test_a_salvage_is_journaled_and_recorded_as_adopted(visual_context) -> None:
     operations = FakeOperations()
-    owner = _owner(operations)
+    owner = region_owner(operations)
 
     assert (await _salvage(owner)).description == INTRO
 
@@ -153,7 +143,7 @@ async def test_a_salvage_is_journaled_and_recorded_as_adopted(visual_context) ->
 async def test_two_elements_with_the_same_text_are_two_operations(visual_context) -> None:
     operations = FakeOperations()
     for target in ("pic-1", "pic-2"):
-        await _salvage(_owner(operations, target))
+        await _salvage(region_owner(operations, target))
 
     first, second = operations.begins
     assert first["kind"] != second["kind"]
@@ -164,7 +154,7 @@ async def test_two_elements_with_the_same_text_are_two_operations(visual_context
 async def test_a_resumed_salvage_asks_under_the_same_operation(visual_context) -> None:
     operations = FakeOperations()
     for _ in range(2):
-        await _salvage(_owner(operations))
+        await _salvage(region_owner(operations))
 
     first, second = operations.begins
     assert first == second
@@ -172,7 +162,7 @@ async def test_a_resumed_salvage_asks_under_the_same_operation(visual_context) -
 
 @pytest.mark.asyncio
 async def test_an_answer_too_short_to_keep_is_recorded_as_not_applied(visual_context) -> None:
-    owner = _owner()
+    owner = region_owner()
     assert await _salvage(owner, "Element. " * 200) is None
     [record] = owner.ports.capability_records
     assert (record["applied"], record["reason"]) == ("not_applied", "description_too_short")
@@ -181,7 +171,7 @@ async def test_an_answer_too_short_to_keep_is_recorded_as_not_applied(visual_con
 @pytest.mark.asyncio
 async def test_without_the_toolbox_the_failure_is_recorded_and_marked(visual_context) -> None:
     visual_context.fail_with = unavailable()
-    owner = _owner()
+    owner = region_owner()
     with pytest.raises(SalvageRefused, match="ToolboxProviderUnavailable"):
         await _salvage(owner)
 
@@ -193,7 +183,7 @@ async def test_without_the_toolbox_the_failure_is_recorded_and_marked(visual_con
 @pytest.mark.asyncio
 async def test_a_region_that_is_no_element_leaves_no_marker(visual_context) -> None:
     visual_context.fail_with = unavailable()
-    owner = _owner(target="crop:abc", is_element=False)
+    owner = region_owner(target="crop:abc", is_element=False)
     with pytest.raises(SalvageRefused):
         await _salvage(owner)
     assert len(owner.ports.capability_records) == 1
@@ -203,7 +193,7 @@ async def test_a_region_that_is_no_element_leaves_no_marker(visual_context) -> N
 @pytest.mark.asyncio
 async def test_a_text_over_the_bound_is_refused_without_a_call(visual_context) -> None:
     with pytest.raises(SalvageRefused, match="TooLarge"):
-        await _salvage(_owner(), "word " * (MAX_DESCRIPTION // 5 + 1))
+        await _salvage(region_owner(), "word " * (MAX_DESCRIPTION // 5 + 1))
     assert visual_context.requests == []
 
 
@@ -215,7 +205,7 @@ async def test_a_text_over_the_bound_is_refused_without_a_call(visual_context) -
 ])
 async def test_a_cancellation_and_a_timeout_propagate(visual_context, error, states) -> None:
     visual_context.fail_with = error
-    owner = _owner()
+    owner = region_owner()
     with pytest.raises(type(error)):
         await _salvage(owner)
     assert [record["applied"] for record in owner.ports.capability_records] == states
@@ -225,7 +215,7 @@ async def test_a_cancellation_and_a_timeout_propagate(visual_context, error, sta
 async def test_an_invalid_answer_propagates(visual_context) -> None:
     visual_context.mutate = lambda document: document.pop("repetition_collapsed")
     with pytest.raises(ToolboxProviderOutputInvalid):
-        await _salvage(_owner())
+        await _salvage(region_owner())
 
 
 @pytest.mark.asyncio
@@ -263,7 +253,7 @@ async def test_a_refused_salvage_names_both_causes_and_a_later_answer_clears_it(
 ) -> None:
     visual_context.fail_with = unavailable()
     whole = VisionOutput(kind="description", description="A table.", language="en", confidence=0.9)
-    agent, owner, errors = _model(monkeypatch, _cut_answer(LOOP), whole), _owner(), []
+    agent, owner, errors = _model(monkeypatch, _cut_answer(LOOP), whole), region_owner(), []
 
     assert await agent.describe_region(b"png", "embedded_image", errors=errors, owner=owner) is None
     assert re.search(r"ValidationError.*the Toolbox failed: ToolboxProviderUnavailable", errors[0])
@@ -308,7 +298,7 @@ async def test_the_authority_is_confirmed_before_the_call(respx_mock, execute, j
     respx_mock.get(f"{HOST}/v1/operations/authority").respond(200, json={"authority_id": "store-1"})
     operations = FakeOperations() if journaled else None
 
-    assert (await _salvage(_owner(operations), toolbox=VERIFIED)).description == INTRO
+    assert (await _salvage(region_owner(operations), toolbox=VERIFIED)).description == INTRO
 
     assert execute.calls.last.request.headers[EXPECTED_AUTHORITY_ID_HEADER] == "store-1"
     if operations is not None:
@@ -319,7 +309,7 @@ async def test_the_authority_is_confirmed_before_the_call(respx_mock, execute, j
 async def test_an_unconfirmed_authority_refuses_before_anything_is_sent(respx_mock, execute) -> None:
     respx_mock.get(f"{HOST}/v1/operations/authority").respond(503)
     operations = FakeOperations()
-    owner = _owner(operations)
+    owner = region_owner(operations)
 
     with pytest.raises(ToolboxAuthorityUnconfirmed):
         await _salvage(owner, toolbox=VERIFIED)
@@ -333,7 +323,7 @@ async def test_an_answer_of_another_authority_is_refused_after_the_call(respx_mo
     """The call was sent, so nothing is decided: the journal keeps it to reconcile."""
     respx_mock.get(f"{HOST}/v1/operations/authority").respond(200, json={"authority_id": "store-2"})
     operations = FakeOperations()
-    owner = _owner(operations)
+    owner = region_owner(operations)
 
     with pytest.raises(AUTHORITY_ERRORS):
         await _salvage(owner, toolbox=VERIFIED)
@@ -345,7 +335,7 @@ async def test_an_answer_of_another_authority_is_refused_after_the_call(respx_mo
 
 @pytest.mark.asyncio
 async def test_without_the_option_no_authority_is_asked(execute) -> None:
-    assert (await _salvage(_owner(FakeOperations()))).description == INTRO
+    assert (await _salvage(region_owner(FakeOperations()))).description == INTRO
     # A probe would have failed: its route is not mocked.
     assert execute.call_count == 1
 

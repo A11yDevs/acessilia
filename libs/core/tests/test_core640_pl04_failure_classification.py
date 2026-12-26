@@ -58,6 +58,7 @@ from acessilia_sdk.toolbox import (
     ToolboxError,
     ToolboxIncompatibleEndpoint,
     ToolboxOperationCancelled,
+    ToolboxOperationWaitTimeout,
     ToolboxProviderNotBound,
     ToolboxProviderNotFound,
     ToolboxProviderOutputInvalid,
@@ -187,6 +188,15 @@ def test_a_failure_after_submission_suspends_without_marking_the_method_tried(ex
 
     assert raised.value.reason == "uncertain_outcome"
     assert raised.value.__cause__ is exc
+
+
+def test_a_wait_timeout_suspends_the_run() -> None:
+    """RV-01 (#1320): the admitted operation may still be running."""
+    exc = ToolboxOperationWaitTimeout("late")
+    manifest = _manifest()
+    with pytest.raises(ToolboxRecoveryRequired) as raised:
+        _executor(_raising(exc)).execute(_plan(manifest), manifest)
+    assert (raised.value.reason, raised.value.__cause__) == ("operation_wait_timeout", exc)
 
 
 def test_a_read_timeout_on_execute_neither_re_executes_nor_replans(monkeypatch, tmp_path) -> None:

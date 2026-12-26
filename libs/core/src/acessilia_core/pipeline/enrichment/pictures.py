@@ -64,6 +64,11 @@ from acessilia_core.pipeline.enrichment.common import (
     propagating_task_group,
     should_retry_vision_failure,
 )
+from acessilia_core.pipeline.enrichment.formula_check import (
+    FormulaReading,
+    check_formula_reading,
+)
+from acessilia_core.pipeline.enrichment.formula_recording import separate_read_number
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.ports import RegionCache, RunPorts
@@ -291,8 +296,16 @@ class _PictureEnrichment:
             _record_vision_failure(element, "model_failed", errors[-1] if errors else None)
             return False
         resolved = await self._deduplicated(element, vision_output)
+        reading = (
+            await check_formula_reading(
+                vision_output.formula_latex or "", None,
+                owner=RegionOwner(self.manifest, element.id, self.ports), toolbox=self.toolbox,
+            )
+            if vision_output.kind == "formula"
+            else None
+        )
         _fold_picture_description(
-            self.manifest, element, vision_output, page_number, description=resolved
+            self.manifest, element, vision_output, page_number, description=resolved, reading=reading
         )
         return True
 
@@ -553,6 +566,7 @@ def _fold_picture_description(
     page_number: int,
     *,
     description: str | None = None,
+    reading: FormulaReading | None = None,
 ) -> None:
     """Fold the vision model's answer into ``element``.
 
@@ -563,8 +577,9 @@ def _fold_picture_description(
 
     ``description`` is the text already resolved for the fold: the capability's
     deduplicated description when it answered, ``None`` when the model's own
-    text is the one to keep. The fold never awaits, so concurrent folds cannot
-    interleave (#1135, CA7).
+    text is the one to keep. ``reading`` is the check of the model's LaTeX,
+    whose equation number goes to the metadata (#1305). The fold never awaits,
+    so concurrent folds cannot interleave (#1135, CA7).
     """
     logger.debug(
         t(LOG_VISION_ELEMENT_DESCRIPTION).format(
@@ -589,6 +604,7 @@ def _fold_picture_description(
     if vision_output.kind == "formula":
         element.text = vision_output.formula_latex or ""
         _retype_element(manifest, element, "formula")
+        separate_read_number(element, reading)
     else:
         element.text = (
             vision_output.description if description is None else description

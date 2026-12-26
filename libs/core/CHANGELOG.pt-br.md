@@ -2,6 +2,28 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.92 — a Toolbox confere as fórmulas lidas pelo modelo de visão (#1305)
+
+- O `document.visual.context@1` (`check_formula_reading`) separa o número da equação de uma
+  fórmula lida pelo modelo de visão e a compara com a camada de texto. O Core fazia as duas
+  coisas com o Docstruct. O limite e a escolha da leitura continuam no Core.
+- O número sai do LaTeX assim que o modelo responde, também numa imagem ou região lida como
+  fórmula. O passo de fórmulas não tem mais alvos só para separar um número: a extração já
+  separa os dela (`document.structure.arrange@1`).
+- Cada conferência é registrada no journal e tem sua decisão gravada para o seu elemento, e
+  segue `TOOLBOX_VERIFY_AUTHORITY`. Uma falha deixa o marcador repetível de sempre.
+- Se a Toolbox não responder, uma fórmula com camada de texto fica com ela e registra
+  `recognizer_unavailable`, não uma recusa: um job retomado a lê de novo, mesmo que o
+  `math.recognize` já tivesse sido recusado. Sem camada de texto, a leitura fica como veio.
+  Uma fórmula com mais de 100.000 caracteres, ou recusada pela Toolbox, não é tentada de novo.
+- Um erro de autoridade, cancelamento, espera, recuperação ou contrato numa chamada dentro da
+  inspeção de região ou do piloto causal agora chega a quem chamou. A inspeção transformava a
+  maioria deles em falha do método, e o piloto, em defeito que voltava à entrega 2.4.
+- **Uma espera síncrona que termina antes da operação suspende o job para recuperação, em
+  todos os métodos.** O executor a contava como falha do método e podia planejar outro.
+- Um job em andamento pode manter um número dentro do LaTeX; as exportações ainda o reconhecem.
+- **Atualize a Toolbox antes**: uma versão anterior não conhece a operação.
+
 ## 0.3.91 — a Toolbox acrescenta os marcadores de objeto (#1305)
 
 - Com `OBJECT_MARKERS_ENABLED` ou o `object_markers` do job, as quatro exportações pedem à

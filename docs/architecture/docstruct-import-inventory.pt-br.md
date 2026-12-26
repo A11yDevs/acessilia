@@ -33,9 +33,10 @@ plano de redução ao SDK).
   `document.export.docx@2` e `document.export.pdf_ua@2` e a tarefa 12B-3 levou o
   documento de texto simples para `document.canonical.prepare@1`, e a divisão de
   um bloco de versos usa as caixas de `document.structure.repair@1` e a descrição aproveitada
-  tem a repetição cortada pelo `document.visual.context@1`, e as exportações acrescentam os
-  marcadores de objeto (#1305), **23 arquivos**
-  importam **18 módulos** do Docstruct, e **17 arquivos** importam computação. As contagens
+  tem a repetição cortada pelo `document.visual.context@1`, as exportações acrescentam os
+  marcadores de objeto e o mesmo `document.visual.context@1` confere as fórmulas lidas pelo
+  modelo de visão (#1305), **23 arquivos**
+  importam **17 módulos** do Docstruct, e **17 arquivos** importam computação. As contagens
   abaixo são as anteriores.
 - 43 arquivos importam 50 módulos do Docstruct.
 - **37 arquivos** importam computação (algoritmo ou operação), medidos depois
@@ -62,7 +63,7 @@ plano de redução ao SDK).
 | validação | 1 | Verificação de um documento contra um schema ou regras | Transitória, fixada: a validação de schema fica perto da camada de interoperabilidade; a auditoria do documento vira capacidade |
 | política | 0 | Regras de decisão que o Core usa para coordenar | Não resta nenhuma: a parte estratégica está no Core (ADR-0029); os parâmetros dos algoritmos ficam com a Toolbox |
 | operação | 3 | Composições: montagem canônica, renderização de exportação | Uma capacidade composta da Toolbox, por trás de uma ação planejada |
-| algoritmo | 12 | Algoritmos estruturais sobre o conteúdo do documento e os tipos internos a eles | Uma capacidade atômica da Toolbox, migrada com o método do plano ou o agente que a usa |
+| algoritmo | 11 | Algoritmos estruturais sobre o conteúdo do documento e os tipos internos a eles | Uma capacidade atômica da Toolbox, migrada com o método do plano ou o agente que a usa |
 
 Toda classe, exceto contrato, é fixada: cada importador e cada nome que ele
 importa ficam listados, e a lista só diminui.
@@ -200,9 +201,8 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.placeholders` | algoritmo | `UNSTRUCTURED_PAGE_FLAG`, `UNSTRUCTURED_PAGE_LABEL`, `has_meaningful_text`, `is_mostly_visual`, `is_placeholder_visual`, `is_unstructured_page_placeholder` | `manifest/builder`, `pipeline/enrichment/pictures`, `pipeline/handlers/content` |
 | `docstruct.tables.ast` | algoritmo | `raw_rows_from_table_ast` | `manifest/detectors/text`, `pipeline/handlers/content` (o `pipeline/table_ast` saiu com a tarefa 12B-3 da AEP-0002; `pipeline/enrichment/inline_math` deixou de importar `TABLE_SECTIONS` quando a marcação de matemática inline passou para `document.math.mark_inline@1`, #1132; `pipeline/enrichment/tables` deixou de importar `raw_rows_from_table_ast`, `table_ast_column_count` e `table_ast_from_rows` quando o enriquecimento de tabelas passou para `document.table.normalize@1`, #1135; `pipeline/handlers/unicode_repair` deixou de importar `TABLE_SECTIONS` quando o reparo de células de tabela migrou para `document.text.repair_unicode@1`, #1118; `pipeline/handlers/fusion` deixou de importar `analyze_table_complexity` quando o `table_select` passou para `document.fusion.compare@1`, #1130; `pipeline/handlers/content` deixou de importar `linearize_table_for_text` quando a validação do pandoc passou para `document.table.normalize@1`, #1135) |
 | `docstruct.tables.structured` | algoritmo | `table_ast_has_structured_content` | `pipeline/elements` (`agents/output_schemas` deixou de importar `table_ast_from_structured_rows` com `DataOutput.table_ast()` quando a normalização da leitura passou para `document.table.normalize@1`, #1135) |
-| `docstruct.text.equations` | algoritmo | `preserve_equation_number`, `split_equation_number` | `manifest/builder`, `pipeline/enrichment/formulas` (`pipeline/enrichment/formulas` mantém os dois: `math.recognize@2` separa o número da equação no caminho de reconhecimento e o informa no documento de reconhecimento, enquanto `preserve_equation_number` mantém um rótulo da fonte que vence o reconhecido e a comparação da própria queda de visão ainda separa a leitura antes de concordar com a camada de texto, #1131) |
 | `docstruct.text.implicit_products` | algoritmo | `implicit_product_variables`, `mark_implicit_products` | `pipeline/formula_conversions` |
-| `docstruct.text.latex` | algoritmo | `bare_latex`, `has_latex_markup`, `latex_text_agreement` | `manifest/builder`, `pipeline/enrichment/formulas`, `pipeline/handlers/inspection`, `pipeline/obligations` (`manifest/detectors/text` deixou de importar `normalize_latex` quando `normalize-formula-detected` foi removido, #1111; `pipeline/formula_conversions` deixou de importar `bare_latex` quando `math.convert@2`/`math.verbalize@2` absorveram o preparo de fio, #1112; `pipeline/handlers/unicode_repair` deixou de importar `has_latex_markup` quando a verificação de hospedeiro da sobreposição de negação migrou para `document.text.repair_unicode@1`, #1118; `agents/fusion_agent` era o último chamador de `normalize_latex` e foi aposentado, #1137; `pipeline/enrichment/formulas` deixou de usar `latex_text_agreement` no reconhecimento quando `math.recognize@2` passou a pontuar cada candidato contra a dica da camada de texto, e o mantém para a comparação da própria queda de visão, #1131) |
+| `docstruct.text.latex` | algoritmo | `bare_latex`, `has_latex_markup` | `manifest/builder`, `pipeline/enrichment/formulas`, `pipeline/handlers/inspection`, `pipeline/obligations` (`manifest/detectors/text` deixou de importar `normalize_latex` quando `normalize-formula-detected` foi removido, #1111; `pipeline/formula_conversions` deixou de importar `bare_latex` quando `math.convert@2`/`math.verbalize@2` absorveram o preparo de fio, #1112; `pipeline/handlers/unicode_repair` deixou de importar `has_latex_markup` quando a verificação de hospedeiro da sobreposição de negação migrou para `document.text.repair_unicode@1`, #1118; `agents/fusion_agent` era o último chamador de `normalize_latex` e foi aposentado, #1137; `pipeline/enrichment/formulas` deixou de usar `latex_text_agreement` no reconhecimento quando `math.recognize@2` passou a pontuar cada candidato contra a dica da camada de texto, e o mantém para a comparação da própria queda de visão, #1131) |
 | `docstruct.text.negation_overlay` | algoritmo | `is_detached_overlay` | `pipeline/enrichment/inline_math` (descoberta de alvos: as barras destacadas enviadas ao `document.math.mark_inline@1` como candidatas a sobreposição, #1132); `pipeline/handlers/unicode_repair` deixou de importar `compose_in_grid`/`compose_in_text`/`is_detached_overlay` quando a resolução da sobreposição de negação migrou para `document.text.repair_unicode@1`, #1118 |
 | `docstruct.text.math_spans` | algoritmo | `block_prose`, `inline_math_sources` | `pipeline/formula_conversions` |
 | `docstruct.visual_text` | algoritmo | `bound_surrounding_items`, `is_document_artifact`, `is_scene_artifact` | `agents/prompt_tools`, `pipeline/enrichment/pictures` (`pipeline/enrichment/pictures` deixou de importar `TextOwnership`, `analyze_visual_text_ownership`, `collect_picture_context` e `deduplicate_picture_description` quando a posse, o contexto da imagem e a deduplicação passaram para `document.visual.context@1`, #1135) |
@@ -239,13 +239,10 @@ A lista é um teto, não uma permissão: um uso novo falha na guarda.
 | `placeholders.has_meaningful_text` | `pipeline/handlers/content` | decisão | Se uma imagem já está descrita, para aceitar o passo. |
 | `tables.ast.raw_rows_from_table_ast` | `manifest/detectors/text`, `pipeline/handlers/content` | decisão | Lê as células de uma tabela para achar texto a reparar e ver que ela não está vazia. |
 | `tables.structured.table_ast_has_structured_content` | `pipeline/elements` | decisão | Se uma tabela ainda precisa de leitura. |
-| `text.equations.preserve_equation_number` | `manifest/builder`, `pipeline/enrichment/formulas` | computação | Tira o número da equação do texto e o põe nos metadados; o rótulo da fonte vence. |
-| `text.equations.split_equation_number` | `pipeline/enrichment/formulas` | computação | Deixa o número fora da comparação com a camada de texto. |
 | `text.implicit_products.implicit_product_variables` | `pipeline/formula_conversions` | computação | As letras usadas como variáveis, necessárias durante o plano, antes de a montagem dar as do documento. |
 | `text.implicit_products.mark_implicit_products` | `pipeline/formula_conversions` | computação | Marca os produtos no LaTeX enviado a `math.convert` e `math.verbalize` e diz que conversões venceram (ADR-0036). |
 | `text.latex.bare_latex` | `pipeline/enrichment/formulas`, `pipeline/handlers/inspection`, `pipeline/obligations` | resposta | Tira os delimitadores da fórmula de um modelo e mostra se uma fórmula tem conteúdo. |
 | `text.latex.has_latex_markup` | `manifest/builder` | decisão | Se uma fórmula já é LaTeX ou precisa ser reconhecida. |
-| `text.latex.latex_text_agreement` | `pipeline/enrichment/formulas` | computação | Pontua a fórmula do modelo de visão contra a camada de texto. O `math.recognize@2` só pontua os próprios candidatos. |
 | `text.math_spans.block_prose` | `pipeline/formula_conversions` | decisão | Os textos de uma tabela que podem ter fórmula. |
 | `text.math_spans.inline_math_sources` | `pipeline/formula_conversions` | decisão | Se um elemento traz uma fórmula dentro de uma frase. |
 | `text.negation_overlay.is_detached_overlay` | `pipeline/enrichment/inline_math` | decisão | Acha as barras de negação soltas a enviar para `document.math.mark_inline@1`. |
@@ -267,11 +264,8 @@ as acompanha. Uma **computação** sem condição aqui reprova na guarda.
 
 | Função | Sai quando |
 |---|---|
-| `text.equations.preserve_equation_number` | A extração devolve o número separado da fórmula. |
-| `text.equations.split_equation_number` | O mesmo, ou quando sair a comparação com a camada de texto. |
 | `text.implicit_products.implicit_product_variables` | `math.convert` e `math.verbalize` recebem as variáveis do documento. |
 | `text.implicit_products.mark_implicit_products` | `math.convert` e `math.verbalize` marcam os produtos por conta própria. |
-| `text.latex.latex_text_agreement` | Uma operação da Toolbox pontua uma fórmula que ela não reconheceu, ou a leitura de fórmulas por visão acaba. |
 
 ## O SDK, para informação
 

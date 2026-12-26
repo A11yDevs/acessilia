@@ -101,8 +101,8 @@ from acessilia_core.manifest.models import (
 from acessilia_core.manifest.normalization import reconcile_normalization_targets
 from acessilia_core.manifest.retired import RetiredAuditCallback, retire_obligations
 from acessilia_core.pipeline.enrichment.formulas import (
+    formulas_needing_recognition,
     formulas_to_classify,
-    formulas_to_recognize,
 )
 from acessilia_core.pipeline.enrichment.inline_math import (
     inline_math_pending,
@@ -217,7 +217,7 @@ FORMULA_RECOGNITION = DocumentStep(
     obligation_id="obligation-recognize-formulas",
     rationale=MSG_OBLIGATION_FORMULA_RECOGNITION,
     applies=lambda element: element.type == "formula",
-    pending=formulas_to_recognize,
+    pending=lambda manifest: [element.id for element in formulas_needing_recognition(manifest)],
     predecessors=("classify-formula-regions",),
 )
 
