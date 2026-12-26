@@ -77,6 +77,7 @@ async def _classify(
         toolbox=config.toolbox,
         models=config.models,
         region_cache=region_cache_for(ports, config.vision),
+        ports=ports,
         breaker=run_breaker(ports, config.vision),
         targets=targets,
         # Each classified formula is saved into the execution checkpoint (#836).

@@ -20,12 +20,14 @@ the text did not change, as the action's effect states.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable
 from typing import Any, Literal
 
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
 from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.agents.provider_breaker import ProviderBreaker
+from acessilia_core.agents.salvage import RegionOwner
 from acessilia_core.agents.vision_agent import VisionAgent
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.i18n import t
@@ -47,8 +49,8 @@ from acessilia_core.pipeline.enrichment.formula_evidence import (
 from acessilia_core.pipeline.enrichment.formula_recording import (
     _first_agreeing_candidate,
 )
+from acessilia_core.pipeline.enrichment.formula_vision import _formula_by_vision
 from acessilia_core.pipeline.enrichment.formulas import (
-    _formula_by_vision,
     _local_agreement,
     _reclassify_formula_picture,
     _recognize_provider,
@@ -244,7 +246,8 @@ def fold_vision_formula_reading(
 
 
 def vision_formula_reader(
-    vision: VisionAgent, breaker: ProviderBreaker, *, total_pages: int, mode: str
+    vision: VisionAgent, breaker: ProviderBreaker, *, total_pages: int, mode: str,
+    owner: Callable[[str], RegionOwner],
 ) -> Callable[[bytes, int], VisionOutput | None]:
     """The vision model as a synchronous formula reader for the causal pilot.
 
@@ -254,7 +257,8 @@ def vision_formula_reader(
     ``ReaderUnavailable`` when the shared breaker is open. A shutdown of the
     runner (``ModelCallClosed``) propagates: the job is interrupted, not
     failed. Runs the model call through ``run_sync``: an async caller runs the
-    loop in a worker thread (``run_blocking``).
+    loop in a worker thread (``run_blocking``). ``owner`` names whose region a
+    crop is: the reader knows only the crop, so its digest is the region's name.
     """
     from acessilia_sdk.runtime import run_sync
 
@@ -262,7 +266,10 @@ def vision_formula_reader(
         if breaker.open:
             raise ReaderUnavailable("the vision provider's breaker is open")
         try:
-            return run_sync(_formula_by_vision(vision, breaker, image_bytes, page_number, total_pages, mode))
+            region = f"crop:{hashlib.sha256(image_bytes).hexdigest()}"
+            return run_sync(_formula_by_vision(
+                vision, breaker, image_bytes, page_number, total_pages, mode, owner=owner(region)
+            ))
         except ModelCallClosed:
             raise  # a subclass of ModelCallRejected: lifecycle, not capacity
         except ModelCallRejected:

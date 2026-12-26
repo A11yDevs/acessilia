@@ -17,9 +17,11 @@ from acessilia_core.agents.output_schemas import (
     validate_structured_content,
     validate_structured_run,
 )
+from acessilia_core.agents.salvage import RegionOwner
 from acessilia_core.manifest.table_normalize_wire import structured_normalize_request
 from docstruct.tables.structured import table_ast_from_structured_rows
 from tests.core_config_support import model_config, toolbox_config
+from tests.pddl_support import build_element, build_manifest
 
 
 def _capability_ast(output: DataOutput) -> dict:
@@ -858,6 +860,10 @@ TRUNCATED_IN_THE_DESCRIPTION = (
 )
 
 
+def _owner() -> RegionOwner:
+    return RegionOwner(build_manifest([build_element("pic-1", "picture")], []), "pic-1")
+
+
 @pytest.mark.asyncio
 async def test_a_description_cut_off_in_a_later_field_is_salvaged(monkeypatch) -> None:
     from acessilia_core.agents.salvage import SALVAGE_WARNING
@@ -868,7 +874,7 @@ async def test_a_description_cut_off_in_a_later_field_is_salvaged(monkeypatch) -
     )
 
     result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
-        b"image", "embedded_image", page_num=23
+        b"image", "embedded_image", page_num=23, owner=_owner()
     )
 
     assert isinstance(result, VisionOutput)
@@ -893,7 +899,7 @@ async def test_a_looping_description_is_salvaged_without_the_loop(monkeypatch) -
     )
 
     result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
-        b"image", "embedded_image", page_num=23
+        b"image", "embedded_image", page_num=23, owner=_owner()
     )
 
     assert isinstance(result, VisionOutput)
@@ -1228,8 +1234,8 @@ async def test_a_salvaged_description_is_not_cached(monkeypatch, tmp_path) -> No
     )
     monkeypatch.setattr(cache_module, "CACHE_DIR", tmp_path / "cache")
 
-    first = await vision_module.VisionAgent(region_cache=cache_module.ContentCache(), toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image")
-    second = await vision_module.VisionAgent(region_cache=cache_module.ContentCache(), toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image")
+    first = await vision_module.VisionAgent(region_cache=cache_module.ContentCache(), toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image", owner=_owner())
+    second = await vision_module.VisionAgent(region_cache=cache_module.ContentCache(), toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image", owner=_owner())
 
     assert isinstance(first, VisionOutput) and isinstance(second, VisionOutput)
     assert first.warnings and second.warnings
@@ -1326,7 +1332,7 @@ async def test_an_answer_malformed_before_its_end_is_not_salvaged(monkeypatch, a
 
     vision_module, _ = _scripted_vision_agent(monkeypatch, [answer] * REGION_ATTEMPTS)
 
-    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image")
+    result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(b"image", "embedded_image", owner=_owner())
 
     assert result is None
 

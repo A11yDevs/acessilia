@@ -27,6 +27,7 @@ from reading_support import (
 )
 
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
+from acessilia_core.agents.salvage import RegionOwner
 from acessilia_core.execution.causal_actions import (
     ActionOutcome,
     CausalCallInterrupted,
@@ -433,7 +434,8 @@ def model(monkeypatch):
     """The vision model call behind the adapter: ``answers`` in call order."""
     answers: list = []
 
-    async def describe(vision_agent, breaker, image_bytes, page_number, total_pages, mode):
+    async def describe(vision_agent, breaker, image_bytes, page_number, total_pages, mode, *, owner):
+        assert owner.target_id.startswith("crop:") and not owner.is_element
         answer = answers.pop(0)
         if isinstance(answer, BaseException):
             raise answer
@@ -444,7 +446,10 @@ def model(monkeypatch):
 
 
 def _reader(open_breaker=False):
-    return vision_formula_reader(object(), SimpleNamespace(open=open_breaker), total_pages=1, mode="fast")
+    return vision_formula_reader(
+        object(), SimpleNamespace(open=open_breaker), total_pages=1, mode="fast",
+        owner=lambda region: RegionOwner(build_manifest([], []), region, is_element=False),
+    )
 
 
 def test_the_adapter_returns_the_model_answer(model):
