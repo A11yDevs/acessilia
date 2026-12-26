@@ -2,6 +2,14 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.85 — uma legenda lida como elemento próprio pertence à sua tabela (#1308)
+
+- O Core aceita a composição `canonical-prepare/1.1.0` da Toolbox, além da 1.0.0. Ela põe
+  em `table_ast.caption` a legenda que a extração liga a uma tabela; antes ela era um
+  parágrafo ao lado da tabela, que nenhum leitor de tela anuncia junto com ela.
+- Precisa estar em execução antes de a Toolbox passar a essa composição. Até lá, nada
+  muda nos arquivos entregues.
+
 ## 0.3.84 — o MP3 é falado pelo Piper (ADR-0045)
 
 - O provedor padrão de `audio.synthesize` é o `piper-tts`, que roda no servidor. Era o

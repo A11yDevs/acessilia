@@ -39,7 +39,7 @@ from docstruct.text.math_spans import (
 from docstruct.text.paragraphs import merge_broken_paragraphs
 
 ConversionKind = Literal["mathml", "speech"]
-VERSIONS = {"composition": "canonical-prepare/1.0.0", "provider": "1.0.0", "docstruct": "0.6.4"}
+VERSIONS = {"composition": "canonical-prepare/1.1.0", "provider": "1.0.0", "docstruct": "0.6.6"}
 _SCHEMAS = Path(__file__).parent / "fixtures" / "canonical_prepare"
 _REQUEST, _RESULT = (
     jsonschema.Draft202012Validator(

@@ -69,6 +69,8 @@ SUPPORTED_ASSEMBLY_VERSIONS = (
     ("1.0.0", "canonical-prepare/1.0.0", "0.6.4"),
     ("1.0.0", "canonical-prepare/1.0.0", "0.6.5"),
     ("1.0.0", "canonical-prepare/1.0.0", "0.6.6"),
+    # Puts the caption the extraction ties to a table into its ``table_ast`` (#1308).
+    ("1.0.0", "canonical-prepare/1.1.0", "0.6.6"),
 )
 #: The Toolbox gets a fixed document id, so equal content is one cache entry.
 _DOCUMENT_ID = "document"
@@ -370,11 +372,12 @@ def _check_metadata(result: dict[str, Any]) -> None:
             )
 
 
-def _block_readings(sections: Iterable[dict[str, Any]]) -> Iterator[tuple[str, str, str | None]]:
-    """Each block's id, type and text, but for a formula's text."""
+def _block_readings(sections: Iterable[dict[str, Any]]) -> Iterator[tuple[Any, ...]]:
+    """Each block's id, type, text and table, but for a formula's text."""
     for section in sections:
         for block in section.get("blocks", ()):
-            yield block["id"], block["type"], None if block["type"] == "math" else block.get("text")
+            text = None if block["type"] == "math" else block.get("text")
+            yield block["id"], block["type"], text, block.get("table_ast")
         yield from _block_readings(section.get("children", ()))
 
 

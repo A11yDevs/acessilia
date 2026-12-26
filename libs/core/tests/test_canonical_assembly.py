@@ -454,6 +454,28 @@ def test_the_second_answer_must_read_the_same_document(canonical_prepare):
         _assemble(_formula())
 
 
+@pytest.mark.parametrize("second", ["Table 2. Others", ""], ids=["another", "lost"])
+def test_the_second_answer_must_give_a_table_the_same_caption(canonical_prepare, second):
+    """In the document itself, whose tables the comparison of the pages does not reach."""
+    caption = build_element("c", "caption", text="Table 1. Samples")
+    caption.parent_id = "t"
+    table = build_element("t", "table", metadata={"table_ast": {"body": [{"cells": [{"text": "a"}]}]}})
+    manifest = build_manifest([caption, table, *_formula().elements], [])
+
+    def change(answer):
+        [found] = [
+            block for section in answer["document"]["document"]["sections"]
+            for block in section["blocks"] if block["type"] == "table"
+        ]
+        assert found["table_ast"]["caption"] == "Table 1. Samples"
+        if len(canonical_prepare.requests) == 2:
+            _signed(answer, lambda _result: found["table_ast"].update(caption=second))
+
+    canonical_prepare.change = change
+    with pytest.raises(ToolboxContractViolation, match="second answer: blocks"):
+        _assemble(manifest)
+
+
 def test_an_unavailable_toolbox_leaves_no_document(monkeypatch, canonical_prepare: CanonicalPrepareRecorder):
     def fail(_answer):
         raise ToolboxProviderUnavailable("down")

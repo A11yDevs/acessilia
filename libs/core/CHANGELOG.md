@@ -2,6 +2,14 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.85 — a caption read as its own element belongs to its table (#1308)
+
+- The Core accepts composition `canonical-prepare/1.1.0` of the Toolbox beside 1.0.0. It
+  puts the caption that the extraction ties to a table into `table_ast.caption`; it was a
+  paragraph beside the table, which no screen reader announces with it.
+- It must be running before the Toolbox moves to that composition. Until then nothing
+  changes in the delivered files.
+
 ## 0.3.84 — the MP3 is spoken by Piper (ADR-0045)
 
 - The default provider of `audio.synthesize` is `piper-tts`, which runs on the server.
