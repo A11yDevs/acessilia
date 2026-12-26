@@ -3,9 +3,9 @@
 ``mathml`` and ``latex-verbalizer`` convert and speak each target formula
 through the Toolbox (``toolbox_convert_latex`` and ``toolbox_verbalize_latex``,
 which call the SDK's formula steps, ADR-0017); an unavailable capability fails
-the method explicitly so the executor can try another one or replan. Both mark
-implicit products with the variables the whole document uses (ADR-0036), while
-outer-delimiter stripping and named-operator preparation (``bare_latex``,
+the method explicitly so the executor can try another one or replan. Both send
+the LaTeX as it is: the assembly marks the implicit products with the variables
+of the delivered document (ADR-0036, #1305), while outer-delimiter stripping and named-operator preparation (``bare_latex``,
 ``normalize_named_operators``, and pt-BR ``speak_named_operators``, #546) run
 inside the Toolbox under ``math.convert@2`` and ``math.verbalize@2`` (#980,
 #1112). Moved verbatim from the PDDL orchestrator once ADR-0017 was accepted
@@ -28,11 +28,7 @@ from acessilia_core.logger import logger
 from acessilia_core.manifest.derived import record_derived
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.elements import _formula_elements_for_obligation
-from acessilia_core.pipeline.formula_conversions import (
-    document_variables,
-    marked_latex,
-    record_conversion,
-)
+from acessilia_core.pipeline.formula_conversions import formula_latex, record_conversion
 from acessilia_core.pipeline.handlers import messages as step_messages
 from acessilia_core.pipeline.unread_formulas import is_unread_formula
 from acessilia_core.toolbox.toolbox_math_tools import (
@@ -44,14 +40,14 @@ from acessilia_core.toolbox.toolbox_math_tools import (
 )
 
 
-def _record(element: ManifestElement, key: str, value: str, variables: frozenset[str]) -> None:
+def _record(element: ManifestElement, key: str, value: str) -> None:
     element.metadata[key] = value
-    record_conversion(element, key, value, variables)
+    record_conversion(element, key, value)
     record_derived(element, key)
 
 
-def convert_formula(element: ManifestElement, variables: frozenset[str], *, toolbox: ToolboxConfig) -> str:
-    """Convert ``element``'s marked LaTeX to MathML via ``math.convert@2`` and record it.
+def convert_formula(element: ManifestElement, *, toolbox: ToolboxConfig) -> str:
+    """Convert ``element``'s LaTeX to MathML via ``math.convert@2`` and record it.
 
     Returns the MathML, or ``""`` when the formula has no LaTeX or the
     Toolbox rejected it (nothing is recorded then). Raises
@@ -59,15 +55,15 @@ def convert_formula(element: ManifestElement, variables: frozenset[str], *, tool
     Shared by the ``mathml`` method and the causal profile's
     ``math.convert@2`` action (#934, #1112).
     """
-    latex = marked_latex(element, variables)
+    latex = formula_latex(element)
     mathml = toolbox_convert_latex(latex, toolbox=toolbox) if latex else ""
     if mathml:
-        _record(element, "mathml", mathml, variables)
+        _record(element, "mathml", mathml)
     return mathml
 
 
-def verbalize_formula(element: ManifestElement, variables: frozenset[str], *, toolbox: ToolboxConfig) -> str:
-    """Speak ``element``'s marked LaTeX (pt-BR) via ``math.verbalize@2`` and record it.
+def verbalize_formula(element: ManifestElement, *, toolbox: ToolboxConfig) -> str:
+    """Speak ``element``'s LaTeX (pt-BR) via ``math.verbalize@2`` and record it.
 
     Same contract as :func:`convert_formula`, for ``metadata.verbalization``:
     shared by the ``latex-verbalizer`` method and the ``math.verbalize@2``
@@ -75,21 +71,21 @@ def verbalize_formula(element: ManifestElement, variables: frozenset[str], *, to
     formula prefix while ``math.verbalize@2`` handles delimiter stripping and
     pt-BR named-operator speech on the Toolbox side.
     """
-    latex = marked_latex(element, variables)
+    latex = formula_latex(element)
     spoken = (
         label_spoken_formula(toolbox_verbalize_latex(latex, toolbox=toolbox))
         if latex
         else ""
     )
     if spoken:
-        _record(element, "verbalization", spoken, variables)
+        _record(element, "verbalization", spoken)
     return spoken
 
 
 class FormulaProduction(Protocol):
     """A per-formula production: :func:`convert_formula` or :func:`verbalize_formula`."""
 
-    def __call__(self, element: ManifestElement, variables: frozenset[str], *, toolbox: ToolboxConfig) -> str: ...
+    def __call__(self, element: ManifestElement, *, toolbox: ToolboxConfig) -> str: ...
 
 
 class FormulaMethodHandler(Protocol):
@@ -128,12 +124,11 @@ def _formula_method_handler(method: _FormulaMethod, name: str, doc: str) -> Form
         if not elements:
             return MethodResult(success=False, validated=False, message=t(step_messages.MSG_MATH_NO_FORMULA))
         produced = 0
-        variables = document_variables(manifest)
         for element in elements:
             if is_unread_formula(element, manifest.source.media_type):
                 continue  # its text is not LaTeX: a conversion would change the meaning
             try:
-                produced += bool(method.produce(element, variables, toolbox=config.toolbox))
+                produced += bool(method.produce(element, toolbox=config.toolbox))
             except MathCapabilityUnavailable as exc:
                 logger.warning("Handler {}: {}", method.name, exc)
                 return MethodResult(

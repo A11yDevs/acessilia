@@ -18,7 +18,7 @@ from pddl_support import READ, build_element, build_manifest
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.formula_conversions import (
     carries_inline_math,
-    document_variables,
+    formula_latex,
     record_conversion,
 )
 from docstruct.canonical import payload_math_variables
@@ -64,10 +64,14 @@ def _manifest(*, formula: str, evidence: str = "") -> ProcessingManifest:
 def _converted(formula, *, variables=frozenset()):
     formula.metadata["mathml"] = "<math/>"
     formula.metadata["verbalization"] = "fala antiga"
-    record_conversion(formula, "mathml", formula.metadata["mathml"], variables)
-    record_conversion(
-        formula, "verbalization", formula.metadata["verbalization"], variables
-    )
+    for key in ("mathml", "verbalization"):
+        record_conversion(formula, key, formula.metadata[key])
+        _made_under(formula, key, variables)
+
+
+def _made_under(formula, key, variables):
+    """As a checkpoint from before 0.3.93 records it: the plan marked the LaTeX."""
+    formula.metadata["formula_conversion"][key]["variables"] = sorted(variables)
 
 
 def test_a_new_variable_drops_only_the_conversion_it_changes() -> None:
@@ -77,7 +81,6 @@ def test_a_new_variable_drops_only_the_conversion_it_changes() -> None:
 
     assembled_pages(manifest)
 
-    assert document_variables(manifest) == frozenset({"h"})
     assert "mathml" not in formula.metadata
     assert "verbalization" not in formula.metadata
     assert "formula_conversion" not in formula.metadata
@@ -137,8 +140,9 @@ def test_each_key_keeps_the_variables_it_used() -> None:
     manifest = _manifest(formula="h(12+h)", evidence="seja $h \\neq 0$")
     formula = manifest.elements[0]
     formula.metadata.update({"mathml": "<math/>", "verbalization": "fala antiga"})
-    record_conversion(formula, "mathml", "<math/>", frozenset())
-    record_conversion(formula, "verbalization", "fala antiga", frozenset({"h"}))
+    record_conversion(formula, "mathml", "<math/>")
+    record_conversion(formula, "verbalization", "fala antiga")
+    _made_under(formula, "verbalization", {"h"})
 
     assembled_pages(manifest)
 
@@ -252,9 +256,6 @@ def test_scene_text_is_not_a_page_block_or_conversion_evidence() -> None:
     )
     manifest = build_manifest([formula, picture, scene], [])
 
-    # Precondition: the raw manifest sees h as a variable.
-    assert document_variables(manifest) == frozenset({"h"})
-
     payload = _payload(manifest)
     enricher = _RecordingEnricher()
     canonical = build_canonical_document(payload, title="t", math_enricher=enricher)
@@ -331,23 +332,13 @@ def test_a_table_without_an_ast_still_carries_text_evidence() -> None:
     assert carries_inline_math(table) is True
 
 
-def test_marked_latex_preserves_delimiters_and_named_operators_for_toolbox_v2() -> None:
-    """#1112: Core only applies implicit-product marking; Toolbox @2 owns
-    bare_latex and named_operators so outer delimiters are never stripped twice."""
-    from acessilia_core.pipeline.formula_conversions import marked_latex
-
-    nested = build_element("f1", "formula", text="$$$a$$$", reading_order=1)
-    spaced = build_element(
-        "f2", "formula", text=r"$ \operatorname{D o m}(h) + h(12 + h) $", reading_order=2
-    )
-    blank = build_element("f3", "formula", text="   ", reading_order=3)
-
-    assert marked_latex(nested, frozenset({"a"})) == "$$$a$$$"
-    assert (
-        marked_latex(spaced, frozenset({"h", "m"}))
-        == r"$ \operatorname{D o m}(h) + h" + INVISIBLE_TIMES + "(12 + h) $"
-    )
-    assert marked_latex(blank, frozenset({"h"})) == ""
+def test_the_plan_sends_the_latex_as_it_is() -> None:
+    """#1112, #1305: the Toolbox strips the delimiters, prepares the named
+    operators and marks the implicit products."""
+    spaced = r"$ \operatorname{D o m}(h) + h(12 + h) $"
+    assert formula_latex(build_element("f1", "formula", text="$$$a$$$")) == "$$$a$$$"
+    assert formula_latex(build_element("f2", "formula", text=f" {spaced} ")) == spaced
+    assert formula_latex(build_element("f3", "formula", text="   ")) == ""
 
 
 def test_selective_invalidation_works_on_delimited_and_named_operator_formulas() -> None:

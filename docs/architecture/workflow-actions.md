@@ -424,6 +424,8 @@ the manifest. **The enrichment migration needs no domain change.**
      `_check_unsatisfied` judges what was found as for any run: a critical
      obligation fails the job, a refinement leaves a warning.
 
+   Since core 0.3.93 the plan converts each formula without marking the implicit
+   products (#1305): the assembly in the Toolbox marks them.
    At delivery, the payload projection drops only the conversions whose
    marked LaTeX changes (#871): it compares the implicit products under the
    variables each conversion recorded with the payload's canonical context

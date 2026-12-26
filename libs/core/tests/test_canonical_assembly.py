@@ -265,8 +265,8 @@ def test_a_document_without_formulas_takes_one_call(canonical_prepare):
 def test_a_conversion_made_under_other_variables_is_made_again(canonical_prepare, corrected):
     manifest = _formula(mathml=MATHML, verbalization="old")
     formula = manifest.elements[1]
-    record_conversion(formula, "mathml", MATHML, frozenset())
-    record_conversion(formula, "verbalization", "before" if corrected else "old", frozenset())
+    record_conversion(formula, "mathml", MATHML)
+    record_conversion(formula, "verbalization", "before" if corrected else "old")
     manifest.elements[0].text = "Let $h \\neq 0$."
     converter = Converter()
 

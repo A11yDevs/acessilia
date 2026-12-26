@@ -137,8 +137,8 @@ class DocumentStep:
     pending: Callable[[ProcessingManifest], list[str]]
     #: Obligation kinds that wait for the step's required obligations whatever
     #: their targets: the step's result is evidence they read across the
-    #: document, not on their own elements (M4b: the formula conversions read
-    #: the variables the prose's inline math marks). These information waits
+    #: document, not on their own elements (M4b: the formula conversions wait
+    #: for the prose's inline math, whose variables may change them). These information waits
     #: apply to ordinary obligations; document steps declare ``predecessors``.
     waiting_kinds: frozenset[str] = frozenset()
     #: The pending elements whose earlier result the run invalidated: a
@@ -149,8 +149,8 @@ class DocumentStep:
     renewed: Callable[[ProcessingManifest], set[str]] | None = None
     #: Whether the step's result is needed to deliver: with ``False``, an
     #: exhausted obligation of the step is a degradation, and the obligations
-    #: that waited for it are planned without it (M4b: a formula conversion
-    #: reads fewer variables, as with the detection off).
+    #: that waited for it are planned without it (M4b: the document
+    #: shows fewer variables, as with the detection off).
     critical: bool = True
     #: Causal document-step predecessors, linked only for shared targets.
     #: Registry order checks the declaration; it never implies a dependency.
@@ -244,9 +244,9 @@ FORMULA_CLASSIFICATION = DocumentStep(
 #: projection owns conversion invalidation (ADR-0036). An obligation already
 #: admitted by an older plan is kept on recovery, preserving its history and
 #: targets; the reconciliation does not reopen or extend it. The formula
-#: conversions wait for it whatever their targets (``waiting_kinds``): they
-#: mark implicit products with the variables the prose's inline math gives, as
-#: before planning until 0.3.19.
+#: conversions wait for it whatever their targets (``waiting_kinds``), as before
+#: planning until 0.3.19. The assembly marks the implicit products since #1305,
+#: so the order only keeps the plan as it was.
 INLINE_MATH = DocumentStep(
     kind="mark-inline-math",
     method="inline-math-marker",

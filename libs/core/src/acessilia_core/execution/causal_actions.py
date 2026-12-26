@@ -72,7 +72,6 @@ from acessilia_core.pipeline.enrichment.formula_readers import (
     recognize_formula_crop,
     record_refusal,
 )
-from acessilia_core.pipeline.formula_conversions import document_variables
 from acessilia_core.pipeline.handlers.common import write_atomic_artifact
 from acessilia_core.pipeline.handlers.formula import convert_formula, verbalize_formula
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_formula_crop
@@ -198,14 +197,13 @@ def _each_formula(
 
 
 def _per_formula(
-    produce: Callable[[ManifestElement, frozenset[str]], str], what: str
+    produce: Callable[[ManifestElement], str], what: str
 ) -> CausalActionHandler:
     """A handler that runs ``produce`` on each formula of the step."""
 
     def handler(manifest: ProcessingManifest, element_ids: tuple[str, ...]) -> ActionOutcome:
-        variables = document_variables(manifest)
         return _each_formula(
-            manifest, element_ids, lambda element: "produced" if produce(element, variables) else "failed", what
+            manifest, element_ids, lambda element: "produced" if produce(element) else "failed", what
         )
 
     return handler
@@ -373,10 +371,10 @@ def formula_action_registry(
     agreement_min = config.document.formula_text_agreement_min
     handlers: dict[str, CausalActionHandler] = {
         "math.convert@2": _per_formula(
-            lambda element, variables: convert_formula(element, variables, toolbox=config.toolbox), "MathML"
+            lambda element: convert_formula(element, toolbox=config.toolbox), "MathML"
         ),
         "math.verbalize@2": _per_formula(
-            lambda element, variables: verbalize_formula(element, variables, toolbox=config.toolbox), "speech"
+            lambda element: verbalize_formula(element, toolbox=config.toolbox), "speech"
         ),
     }
     if source is not None:

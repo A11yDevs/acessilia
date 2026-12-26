@@ -12,7 +12,6 @@ from acessilia_core.manifest.builder import DEFAULT_METHOD_COSTS
 from acessilia_core.manifest.models import BoundingBox, Provenance
 from acessilia_core.pipeline.formula_conversions import (
     conversion_is_current,
-    document_variables,
     is_mathml,
     record_conversion,
 )
@@ -51,9 +50,9 @@ def _facts(*elements, **kwargs):
     return set(_problem(*elements, **kwargs).facts)
 
 
-def _converted(element, variables, *, key="mathml", value="<math/>"):
+def _converted(element, *, key="mathml", value="<math/>"):
     element.metadata[key] = value
-    record_conversion(element, key, value, variables)
+    record_conversion(element, key, value)
     return element
 
 
@@ -272,8 +271,7 @@ def test_a_region_the_renderer_refused_leaves_the_goals_until_the_region_changes
 def test_a_result_of_replaced_content_is_not_current_without_the_invalidation():
     # A restored or externally edited manifest that skipped the #840 invalidation.
     formula = _formula()
-    variables = document_variables(build_manifest([formula], []))
-    _converted(formula, variables)
+    _converted(formula)
     assert "(has-mathml f1)" in _facts(formula)
     formula.text = r"rac{c}{d}"
     assert "(has-mathml f1)" not in _facts(formula)
@@ -302,23 +300,23 @@ def test_a_legacy_text_layer_record_alone_is_history_and_the_formula_is_read_aga
 
 def test_results_this_core_produced_are_facts_while_current():
     formula = _formula(text=r"a(b+c) = \frac{1}{2}")
-    variables = document_variables(build_manifest([formula], []))
-    _converted(formula, variables)
-    _converted(formula, variables, key="verbalization", value="a vezes b mais c")
+    _converted(formula)
+    _converted(formula, key="verbalization", value="a vezes b mais c")
     assert {"(has-mathml f1)", "(has-speech f1)"} <= _facts(formula)
 
 
-def test_a_result_a_new_variable_changes_is_not_a_fact():
+def test_a_variable_of_the_document_changes_no_fact():
+    """The assembly converts again what the document's variables mark (#1305)."""
     formula = _formula(text=r"a(b+c) = \frac{1}{2}")
-    _converted(formula, document_variables(build_manifest([formula], [])))
+    _converted(formula)
     variable = _formula("f2", text="a = 3", reading_order=2, **READ)
-    assert "(has-mathml f1)" not in _facts(formula, variable)
+    assert "(has-mathml f1)" in _facts(formula, variable)
 
 
 @pytest.mark.parametrize("origin", ["unknown", "corrected"])
 def test_results_of_unknown_or_corrected_origin_are_kept(origin):
     formula = _formula(text=r"a(b+c) = \frac{1}{2}")
-    _converted(formula, document_variables(build_manifest([formula], [])))
+    _converted(formula)
     if origin == "unknown":
         del formula.metadata["formula_conversion"]
     else:
@@ -334,9 +332,10 @@ def test_only_non_empty_text_is_a_representation(value):
 
 def test_conversion_is_current_never_changes_the_manifest():
     formula = _formula(text=r"a(b+c) = \frac{1}{2}")
-    _converted(formula, frozenset())
+    _converted(formula)
     before = dict(formula.metadata)
-    assert not conversion_is_current(formula, "mathml", frozenset({"a"}))
+    assert conversion_is_current(formula, "mathml")
+    assert conversion_is_current(formula, "mathml", strict=True)
     assert formula.metadata == before
 
 
@@ -494,8 +493,7 @@ def test_a_refusal_recorded_before_0_3_57_is_asked_again(tmp_path):
 @pytest.mark.parametrize("key", ["mathml", "verbalization"])
 def test_a_conversion_revision_that_is_null_is_legacy_and_one_that_is_malformed_is_stale(key):
     formula = _formula()
-    variables = document_variables(build_manifest([formula], []))
-    _converted(formula, variables, key=key, value="<math/>" if key == "mathml" else "a sobre b")
+    _converted(formula, key=key, value="<math/>" if key == "mathml" else "a sobre b")
     predicate = "(has-mathml f1)" if key == "mathml" else "(has-speech f1)"
     record = formula.metadata["formula_conversion"][key]
     record["revision"] = None

@@ -1,35 +1,30 @@
-"""Which formula conversions the document's variables affect (#871).
+"""The provenance of the formula conversions, and when each still holds (#871, #1305).
 
-``mathml`` and ``latex-verbalizer`` mark the implicit products of a formula
-with the variables the whole document uses (``mark_implicit_products``): a
-letter followed by a parenthesis is a product when the document shows that
-letter as a variable. The variables come from every display formula and every
-inline ``$…$`` span, so a new inline-math mark can change a conversion made
-before it.
+A letter followed by a parenthesis is a product when the document shows that
+letter as a variable, and ``math.convert`` and ``math.verbalize`` must be told
+so: the LaTeX they get carries a mark. Only the whole delivered document says
+which letters are variables, so the Toolbox finds them and marks the products
+while it assembles the document (``document.canonical.prepare@1``).
 
-This module owns the deterministic policy: the document variables, the marked
-LaTeX, the per-result provenance and the selective invalidation. The handlers
-own the operational calls (the Toolbox) and consume these primitives, so the
-policy never imports a handler (#871 review, #1004).
-
-A conversion is dropped only when the new variable evidence would actually
-change the LaTeX that was sent for it. The variables a handler used are
-recorded next to the result (``metadata["formula_conversion"]``), with a
-digest of what it produced, so the invalidation can tell apart:
+During the plan, ``mathml`` and ``latex-verbalizer`` convert a formula's LaTeX
+as it is, and record that no variable marked it (``metadata["formula_conversion"]``),
+with a digest of what they produced. The assembly answers which of the
+conversions in :func:`recorded_conversions` the document's variables change; the
+core drops them (:func:`drop_conversions`) and converts again the marked LaTeX
+the Toolbox returns. So it can tell apart:
 
 - a conversion this core produced, whose marked LaTeX changes: it is dropped
-  and the canonical build regenerates it;
+  and made again;
 - a conversion this core produced, whose marked LaTeX is the same: it stays;
 - a conversion the extractor provided, a legacy checkpoint from before this
   provenance, or one a later step corrected by hand: no matching provenance,
   or a digest that no longer matches, so it stays (the conservative policy).
 
+A checkpoint from before 0.3.93 may record the variables a conversion was made
+under; the Toolbox compares those with the document's in the same way.
+
 The policy is still a projection of the final manifest (ADR-0036): the
-``verbalize-formula`` obligation stays satisfied, and the canonical build
-computes the dropped results again with the final variables. Those are the ones
-the Toolbox reads while it assembles the document, so it also answers which of
-the conversions in :func:`recorded_conversions` they change; the core drops them
-(:func:`drop_conversions`).
+``verbalize-formula`` obligation stays satisfied.
 """
 
 from __future__ import annotations
@@ -45,95 +40,25 @@ from acessilia_core.manifest.derived import (
     record_derived,
 )
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
-from acessilia_core.pipeline.unread_formulas import with_unread_as_text
-from docstruct.text.implicit_products import (
-    implicit_product_variables,
-    mark_implicit_products,
-)
 from docstruct.text.math_spans import block_prose, inline_math_sources
 
 
-def _is_callout(element: ManifestElement) -> bool:
-    """Whether the assembly writes ``element`` as a note, whatever its own type."""
-    return (
-        bool(element.metadata.get("callout_id"))
-        and str(element.metadata.get("callout_role", "")).lower() != "title"
-        and element.metadata.get("slide_role") not in {"slide_heading", "deck_title"}
-    )
+def formula_latex(element: ManifestElement) -> str:
+    """The LaTeX the plan sends for ``element``.
 
-
-def _variable_sources(element: ManifestElement) -> list[str]:
-    """The LaTeX of ``element`` that can show a letter used as a variable."""
-    text = element.text or ""
-    callout = _is_callout(element)
-    if element.type == "formula" and not callout:
-        return [text]
-    if element.type == "code":
-        return []
-    if element.type == "table" and not callout:
-        ast = element.metadata.get("table_ast")
-        texts = block_prose({"type": "table", "table_ast": ast}) if isinstance(ast, dict) else []
-        texts = texts or [text]
-    elif element.type == "picture":
-        texts = [*([text] if callout else []), *_undescribed_picture_text(element)]
-    else:
-        texts = [text]
-    return [source for item in texts for source in inline_math_sources(item)]
-
-
-def _undescribed_picture_text(element: ManifestElement) -> list[str]:
-    """The slide text a picture took, which returns to the page when nothing describes it."""
-    if element.metadata.get("vision_description_complete") and (element.text or "").strip():
-        return []
-    replaced = element.metadata.get("replaced_text")
-    if isinstance(replaced, str) and replaced.strip():
-        return replaced.splitlines()
-    return list(element.metadata.get("figure_labels") or [])
-
-
-def document_variables(manifest: ProcessingManifest) -> frozenset[str]:
-    """The letters the document uses as variables, from all its formulas.
-
-    Read from every formula with LaTeX and every inline span of the manifest, so
-    the handlers mark products consistently during the plan. The delivered
-    document's variables come from its assembly instead, which drops content
-    the manifest keeps (scene text, for example); the two contexts can differ,
-    and the causal pilot must settle which one it plans against before it is
-    wired (#1012).
+    The Toolbox strips the outer delimiters and prepares the named operators
+    (``math.convert@2``, ``math.verbalize@2``; #1112), and marks the implicit
+    products when it assembles the document (#1305).
     """
-    return implicit_product_variables(
-        [
-            source
-            for element in with_unread_as_text(manifest.elements, manifest)
-            for source in _variable_sources(element)
-        ]
-    )
-
-
-def marked_latex(element: ManifestElement, variables: frozenset[str]) -> str:
-    """The LaTeX the conversion sends for ``element`` under ``variables``.
-
-    The handlers and the invalidation share it, so the comparison of the old
-    and the new variables reads exactly what the conversion sent. Outer
-    delimiter stripping (``bare_latex``) and named-operator preparation run on
-    the Toolbox under ``math.convert@2`` and ``math.verbalize@2`` (#1112), so
-    the core only applies document-level implicit-product marking (ADR-0036)
-    without stripping outer delimiters twice.
-    """
-    text = (element.text or "").strip()
-    if not text:
-        return ""
-    return mark_implicit_products(text, variables)
+    return (element.text or "").strip()
 
 
 def conversion_digest(value: Any) -> str:
     return hashlib.sha256(str(value).encode("utf-8")).hexdigest()
 
 
-def record_conversion(
-    element: ManifestElement, key: str, value: Any, variables: frozenset[str]
-) -> None:
-    """Record which variables a conversion used, what it produced, and from which content (#871).
+def record_conversion(element: ManifestElement, key: str, value: Any) -> None:
+    """Record what a conversion produced, from which content and that no variable marked it (#871).
 
     ``key`` is one of :data:`acessilia_core.manifest.derived.FORMULA_CONVERSION_KEYS`.
     The digest lets the invalidation preserve a result a later step corrected:
@@ -146,7 +71,7 @@ def record_conversion(
     if not isinstance(context, dict):
         context = {}
     context[key] = {
-        "variables": sorted(variables),
+        "variables": [],
         "sha256": conversion_digest(value),
         "revision": content_revision(element),
     }
@@ -195,26 +120,6 @@ def _recorded_variables(context: dict[str, object], key: str) -> frozenset[str] 
     return frozenset(str(item) for item in previous)
 
 
-def _affected_by(
-    element: ManifestElement,
-    old: frozenset[str] | None,
-    variables: frozenset[str],
-    marked: dict[frozenset[str], str],
-) -> bool:
-    """Whether the old and the final variables change the sent LaTeX.
-
-    ``marked`` caches the marked LaTeX per variable set: both conversion keys
-    usually share it, and the formula is normalized once instead of once per
-    key.
-    """
-    if old is None or old == variables:
-        return False
-    for item in (old, variables):
-        if item not in marked:
-            marked[item] = marked_latex(element, item)
-    return marked[old] != marked[variables]
-
-
 def _still_this_core(context: dict[str, object], key: str, value: object) -> bool:
     entry = context.get(key)
     return isinstance(entry, dict) and entry.get("sha256") == conversion_digest(value)
@@ -250,19 +155,17 @@ def is_mathml(value: object) -> bool:
 def conversion_is_current(
     element: ManifestElement,
     key: str,
-    variables: frozenset[str],
-    marked: dict[frozenset[str], str] | None = None,
     *,
     strict: bool = False,
 ) -> bool:
-    """Whether ``element``'s ``key`` result is valid evidence under ``variables``.
+    """Whether ``element``'s ``key`` result is valid evidence.
 
     The read-only form of the invalidation policy, for a projection that must
     not change the manifest (the causal profile, #934; ADR-0037). A result is
     current when it is not empty and:
 
-    - this core produced it (the digest matches) and the variables it used
-      mark the same LaTeX as ``variables``; or
+    - this core produced it (the digest matches). Whether the document's
+      variables mark its LaTeX is the assembly's answer, not this one's; or
     - its origin is unknown (no provenance: the extractor or a legacy
       checkpoint) or it was corrected outside this core (the digest no longer
       matches): it is kept conservatively, as the invalidation keeps it.
@@ -293,10 +196,7 @@ def conversion_is_current(
     context = element.metadata.get(FORMULA_CONVERSION_CONTEXT)
     if not isinstance(context, dict) or not _still_this_core(context, key, value):
         return not strict
-    if not _provenance_holds(element, context[key], strict=strict):
-        return False
-    old = _recorded_variables(context, key)
-    return not _affected_by(element, old, variables, {} if marked is None else marked)
+    return _provenance_holds(element, context[key], strict=strict)
 
 
 def _provenance_holds(element: ManifestElement, entry: dict[str, Any], *, strict: bool) -> bool:
@@ -364,9 +264,8 @@ __all__ = [
     "conversion_digest",
     "conversion_is_current",
     "is_mathml",
-    "document_variables",
     "drop_conversions",
-    "marked_latex",
+    "formula_latex",
     "record_conversion",
     "recorded_conversions",
 ]

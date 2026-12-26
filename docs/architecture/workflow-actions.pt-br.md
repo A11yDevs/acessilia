@@ -437,6 +437,8 @@ manifesto. **A migração do enriquecimento não muda o domínio.**
      qualquer execução: uma obrigação crítica falha o job, um refinamento
      deixa um aviso.
 
+   Desde o core 0.3.93 o plano converte cada fórmula sem marcar os produtos
+   implícitos (#1305): quem os marca é a montagem, na Toolbox.
    Na entrega, a projeção do payload descarta só as conversões cujo LaTeX
    marcado muda (#871): compara os produtos implícitos sob as variáveis que
    cada conversão registrou com o contexto canônico do payload

@@ -85,10 +85,7 @@ from acessilia_core.manifest.models import (
     ProcessingManifest,
 )
 from acessilia_core.pipeline.enrichment.formulas import _recognize_provider
-from acessilia_core.pipeline.formula_conversions import (
-    conversion_is_current,
-    document_variables,
-)
+from acessilia_core.pipeline.formula_conversions import conversion_is_current
 from acessilia_core.pipeline.handlers.messages import (
     MSG_CAUSAL_DEGRADED,
     MSG_CAUSAL_UNDELIVERED,
@@ -212,14 +209,13 @@ def set_aside_unvalidated(manifest: ProcessingManifest) -> tuple[str, ...]:
     history of every conversion replaced. A value already there that is not
     that shape is kept under ``"previous"``, never overwritten.
     """
-    variables = document_variables(manifest)
     moved: list[str] = []
     for element in manifest.elements:
         if element.type != "formula":
             continue
         for key in _CONVERSIONS:
             value = element.metadata.get(key)
-            if value is None or conversion_is_current(element, key, variables, strict=True):
+            if value is None or conversion_is_current(element, key, strict=True):
                 continue
             _unvalidated(element.metadata)[key] = value
             del element.metadata[key]

@@ -28,20 +28,16 @@ from acessilia_core.execution.causal_actions import (
 )
 from acessilia_core.execution.causal_loop import run_causal_loop
 from acessilia_core.pipeline.enrichment.formula_readers import ReaderUnavailable
-from acessilia_core.pipeline.formula_conversions import (
-    document_variables,
-    record_conversion,
-)
+from acessilia_core.pipeline.formula_conversions import record_conversion
 from acessilia_sdk.toolbox import ToolboxProviderExecutionFailed
 
 
 def _writer(key, value):
     def handler(manifest, element_ids):
-        variables = document_variables(manifest)
         for element in manifest.elements:
             if element.id in element_ids:
                 element.metadata[key] = value
-                record_conversion(element, key, value, variables)
+                record_conversion(element, key, value)
         return ActionOutcome("succeeded")
 
     return handler

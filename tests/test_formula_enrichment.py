@@ -9,7 +9,6 @@ from datetime import datetime, timezone
 
 import httpx
 import pytest
-from assembly_support import element_blocks
 from canonical_document_support import build_canonical_document, enrich_math_blocks
 
 from acessilia_core.formula_tools import label_spoken_formula
@@ -520,17 +519,14 @@ def _manifest_with_formulas(*texts):
         ("_handle_latex_verbalizer_method", "verbalize"),
     ],
 )
-def test_pddl_handlers_send_a_variable_product_as_a_product(toolbox_math, handler, capability):
-    """h is a variable of the document (h \\neq 0), s a function (s(t)): only
-    h( gets U+2062, so MathCAT says "h vezes", not "h de"."""
+def test_the_plan_sends_each_formula_as_it_is(toolbox_math, handler, capability):
+    """The assembly marks the products, with the delivered document's variables (#1305)."""
     texts = (r"h \neq 0", r"\frac{h(12 + 6h + h^2)}{h}", r"s(t) = t^3")
     manifest = _manifest_with_formulas(*texts)
 
     assert getattr(formula_handlers, handler)(manifest, "o-f", config=core_config()).success
 
-    assert toolbox_math[capability] == [
-        r"h \neq 0", r"\frac{h" + IT + r"(12 + 6h + h^2)}{h}", r"s(t) = t^3"
-    ]
+    assert toolbox_math[capability] == list(texts)
     # The document keeps the source's LaTeX.
     assert [element.text for element in manifest.elements] == list(texts)
 
@@ -827,8 +823,8 @@ def test_canonical_reenrichment_after_adr0036_invalidation_strips_once_under_mat
     formula = manifest.elements[0]
     formula.metadata["mathml"] = "<math>stale</math>"
     formula.metadata["verbalization"] = label_spoken_formula("stale")
-    record_conversion(formula, "mathml", formula.metadata["mathml"], frozenset())
-    record_conversion(formula, "verbalization", formula.metadata["verbalization"], frozenset())
+    record_conversion(formula, "mathml", formula.metadata["mathml"])
+    record_conversion(formula, "verbalization", formula.metadata["verbalization"])
     manifest.elements.append(
         ManifestElement(
             id="el-var",
@@ -1005,13 +1001,15 @@ def test_canonical_build_skips_math_v2_rpc_and_warnings_for_empty_after_strip():
     ('_handle_mathml_method', 'convert'),
     ('_handle_latex_verbalizer_method', 'verbalize'),
 ])
-def test_plan_and_canonical_use_the_same_variable_sources(toolbox_math, kind, handler, capability):
+def test_the_assembly_redoes_what_the_variable_sources_mark(toolbox_math, kind, handler, capability):
     from copy import deepcopy
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from assembly_support import delivered_payload
 
     from acessilia_core.manifest.models import ManifestElement
-    from acessilia_core.pipeline.formula_conversions import document_variables
-    from docstruct.canonical import _math_sources
-    from docstruct.text.implicit_products import implicit_product_variables
+
 
     evidence = r'$h \neq 0$'
     metadata = {}
@@ -1039,13 +1037,22 @@ def test_plan_and_canonical_use_the_same_variable_sources(toolbox_math, kind, ha
         page_number=1, metadata=metadata,
     ))
     before = deepcopy(manifest)
-    blocks = element_blocks(manifest.elements)
-    expected = frozenset() if kind in {'described_picture', 'code'} else frozenset({'h'})
-    assert implicit_product_variables(_math_sources([{'blocks': blocks}])) == expected
-    assert document_variables(manifest) == expected
-    assert manifest == before
     assert getattr(formula_handlers, handler)(manifest, 'o-f', config=core_config()).success
-    assert toolbox_math[capability] == ['h' + (IT if expected else '') + '(1+h)']
+    # The plan sends the LaTeX as it is (#1305).
+    assert toolbox_math[capability] == ['h(1+h)']
+    assert manifest.elements[1:] == before.elements[1:]
+
+    payload = delivered_payload(
+        file_path=Path('/tmp/f.pdf'), manifest=manifest,
+        plan=SimpleNamespace(plan_id='p', planner='internal', expected_total_cost=0),
+        planner_backend='internal',
+        execution_report=SimpleNamespace(status='completed', execution_id='e'),
+        comparison=None,
+    )
+    build_canonical_document(payload, title='t', toolbox=toolbox_config())
+    marked = kind not in {'described_picture', 'code'}
+    again = [latex for latex in toolbox_math[capability][1:] if '(1+h)' in latex]
+    assert again == (['h' + IT + '(1+h)'] if marked else [])
 
 
 @pytest.mark.parametrize(('handler', 'capability'), [

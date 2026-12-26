@@ -14,10 +14,7 @@ from acessilia_core.execution.causal_checkpoint_store import (
     JobCausalCheckpointStore,
 )
 from acessilia_core.execution.causal_loop import run_causal_loop
-from acessilia_core.pipeline.formula_conversions import (
-    document_variables,
-    record_conversion,
-)
+from acessilia_core.pipeline.formula_conversions import record_conversion
 from acessilia_core.ports import CHECKPOINT_PHASES, PHASE_CAUSAL, STORED_PHASES
 
 LATEX = r"a(b+c) = \frac{1}{2}"
@@ -53,11 +50,10 @@ class Stop(Exception):
 
 def _writer(key, value):
     def handler(manifest, element_ids):
-        variables = document_variables(manifest)
         for element in manifest.elements:
             if element.id in element_ids:
                 element.metadata[key] = value
-                record_conversion(element, key, value, variables)
+                record_conversion(element, key, value)
         return ActionOutcome("succeeded")
 
     return handler

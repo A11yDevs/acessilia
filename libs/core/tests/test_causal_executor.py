@@ -14,10 +14,7 @@ from acessilia_core.execution.causal_actions import (
 )
 from acessilia_core.execution.causal_executor import _confirm, execute_causal_plan
 from acessilia_core.manifest.derived import record_derived
-from acessilia_core.pipeline.formula_conversions import (
-    document_variables,
-    record_conversion,
-)
+from acessilia_core.pipeline.formula_conversions import record_conversion
 from acessilia_core.pipeline.handlers import formula as formula_handlers
 from acessilia_core.planning.causal_formulas import compile_formula_problem
 from acessilia_core.planning.causal_pddl import CausalAction
@@ -45,11 +42,10 @@ def _writer(key, value="x"):
     """A handler that records ``key`` on each formula, as the real ones do."""
 
     def handler(manifest, element_ids):
-        variables = document_variables(manifest)
         for element in manifest.elements:
             if element.id in element_ids:
                 element.metadata[key] = value
-                record_conversion(element, key, value, variables)
+                record_conversion(element, key, value)
         return ActionOutcome("succeeded", key)
 
     return handler

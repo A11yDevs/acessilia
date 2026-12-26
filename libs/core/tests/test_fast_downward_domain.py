@@ -336,15 +336,11 @@ def _pilot_formula(element_id="f1", text=r"a(b+c) = \frac{1}{2}", *, box=True, r
 
 
 def _pilot_converted(formula, key, value):
-    from pddl_support import build_manifest
 
-    from acessilia_core.pipeline.formula_conversions import (
-        document_variables,
-        record_conversion,
-    )
+    from acessilia_core.pipeline.formula_conversions import record_conversion
 
     formula.metadata[key] = value
-    record_conversion(formula, key, value, document_variables(build_manifest([formula], [])))
+    record_conversion(formula, key, value)
     return formula
 
 

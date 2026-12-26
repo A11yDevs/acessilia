@@ -84,7 +84,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "acessilia-core"
-version = "0.3.92"
+version = "0.3.93"
 source = { editable = "libs/core" }
 dependencies = [
     { name = "acessilia-docstruct" },

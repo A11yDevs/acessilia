@@ -2,6 +2,19 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.93 — só a Toolbox marca os produtos implícitos (#1305)
+
+- Durante o plano, `mathml` e `latex-verbalizer` convertem cada fórmula como está. A montagem
+  (`document.canonical.prepare@1`) já encontra as variáveis do documento, marca os produtos e
+  diz que conversões eles mudam; o Core refaz essas (ADR-0036).
+- O MathML e a fala entregues usam o mesmo LaTeX marcado de antes. Uma fórmula com produto
+  implícito custa mais uma chamada para cada um. Se essa chamada falhar, a fórmula fica com o
+  LaTeX e o documento recebe o aviso que já existia.
+- Não é preciso atualizar a Toolbox. Um checkpoint com conversões feitas sob outras variáveis
+  continua sendo lido.
+- Este era o último dos oito cálculos com o Docstruct aceitos como exceção na 0.3.0: não resta
+  nenhum no Core, e a guarda recusa um novo.
+
 ## 0.3.92 — a Toolbox confere as fórmulas lidas pelo modelo de visão (#1305)
 
 - O `document.visual.context@1` (`check_formula_reading`) separa o número da equação de uma

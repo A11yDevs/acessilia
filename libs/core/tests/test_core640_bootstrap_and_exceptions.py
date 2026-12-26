@@ -143,11 +143,11 @@ def test_document_structure_extract_is_not_a_plan_method():
 # 2. ADR-0036: selective invalidation ----------------------------------------
 
 
-def _converted(formula, variables=frozenset()):
+def _converted(formula):
     formula.metadata["mathml"] = "<math/>"
     formula.metadata["verbalization"] = "fala"
-    record_conversion(formula, "mathml", "<math/>", variables)
-    record_conversion(formula, "verbalization", "fala", variables)
+    record_conversion(formula, "mathml", "<math/>")
+    record_conversion(formula, "verbalization", "fala")
 
 
 def test_a_new_variable_invalidates_only_the_dependent_formula_not_satisfied_obligations():
