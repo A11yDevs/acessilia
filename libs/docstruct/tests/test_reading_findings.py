@@ -145,3 +145,54 @@ def test_a_header_that_labels_a_row_is_not_repeated():
     table = {"header": [_row("a1", "a2")], "body": [_row("b1", "b2"), _row("c1")]}
 
     assert linearize_table_for_text({"table_ast": table}) == ["Row 1: a1: b1; a2: b2", "Row 2: c1"]
+
+
+#: The reading of #1307: uneven rows padded into one grid of five columns.
+PADDED = {
+    "header": [_row("Stage", "Owner", "", "", "Deadline")],
+    "body": [_row("Collect", "", "Team A", "", "2 days"), _row("Analyse", "Team B", "", "5 days", "")],
+}
+
+
+def _doubtful(table_ast):
+    findings = audit_canonical_document(_table(table_ast))
+    assert findings["BLOCKER"] == []
+    return [msgid for msgid, _ in findings["WARNING"]].count(MSG_TABLE_AST_WIDTH_INCONSISTENT)
+
+
+def test_text_under_a_column_without_a_header_is_one_warning():
+    assert _doubtful(PADDED) == 1
+
+
+@pytest.mark.parametrize("table", [
+    pytest.param({"header": [_row("", "2024", "2025")], "body": [_row("Sul", "1", "2")]}, id="row-labels"),
+    pytest.param({"header": [_row("", "", "")], "body": [_row("a", "b", "c")]}, id="no-header-text"),
+    pytest.param({"header": [_row("a", "", "c")], "body": [_row("1", "", "3")]}, id="empty-column"),
+    pytest.param(
+        {"header": [_row("a", "", "c")], "body": [_row({"text": "1", "colspan": 2}, "3")]}, id="span"
+    ),
+    pytest.param(
+        {"header": [_row("a", {"text": "b", "colspan": 2})], "body": [_row("1", "2", "3")]},
+        id="spanning-header",
+    ),
+    pytest.param({"body": [_row("a", "", "c"), _row("1", "2", "3")]}, id="no-header"),
+])
+def test_an_unnamed_column_with_a_good_reason_has_no_warning(table):
+    assert _doubtful(table) == 0
+
+
+@pytest.mark.parametrize(("language", "caption", "expected"), [
+    ("pt-BR", "Prazos", ["Tabela: Prazos", "Linha 1: a: 1", "Rodapé: fim"]),
+    ("pt_br", "Tabela 1. Prazos", ["Tabela 1. Prazos", "Linha 1: a: 1", "Rodapé: fim"]),
+    ("pt", "Quadro 2: Prazos", ["Quadro 2: Prazos", "Linha 1: a: 1", "Rodapé: fim"]),
+    ("en", "Table 1. Dates", ["Table 1. Dates", "Row 1: a: 1", "Footer: fim"]),
+    ("en-US", "Dates", ["Table: Dates", "Row 1: a: 1", "Footer: fim"]),
+    (None, "Tablets sold", ["Table: Tablets sold", "Row 1: a: 1", "Footer: fim"]),
+])
+def test_the_labels_of_a_table_in_txt(language, caption, expected):
+    document = _table({
+        "caption": caption, "header": [_row("a")], "body": [_row("1")], "footer": [_row("fim")]
+    })
+    document["language"] = language
+
+    assert document_to_txt_lines(document)[-3:] == expected

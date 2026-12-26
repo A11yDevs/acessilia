@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 ALLOWED_SCOPES = {"none", "row", "col", "rowgroup", "colgroup"}
 
@@ -65,6 +65,27 @@ MSG_TABLE_TEXT_CAPTION: str = "Table: {caption}"
 MSG_TABLE_TEXT_ROW: str = "Row {row_index}: {joined}"
 #: Canonical English msgid template for the TXT table footer line; {footer_text} is the rendered footer cells.
 MSG_TABLE_TEXT_FOOTER: str = "Footer: {footer_text}"
+
+
+class TableTextLabels(NamedTuple):
+    """The templates of a table's TXT lines, in one language."""
+
+    caption: str = MSG_TABLE_TEXT_CAPTION
+    row: str = MSG_TABLE_TEXT_ROW
+    footer: str = MSG_TABLE_TEXT_FOOTER
+
+
+_PORTUGUESE_TEXT_LABELS = TableTextLabels(
+    "Tabela: {caption}", "Linha {row_index}: {joined}", "Rodapé: {footer_text}"
+)
+#: First words of a caption that already says it names a table.
+_CAPTION_LABELS = frozenset({"table", "tabela", "quadro"})
+
+
+def table_text_labels(language: object) -> TableTextLabels:
+    """The labels for a document's ``language`` tag; English when it is not Portuguese."""
+    primary = str(language or "").replace("_", "-").split("-")[0].lower()
+    return _PORTUGUESE_TEXT_LABELS if primary == "pt" else TableTextLabels()
 
 
 def normalize_table_ast(raw: Any) -> dict[str, Any] | None:
@@ -587,15 +608,18 @@ def split_header_and_body(
     return header, body, footer
 
 
-def linearize_table_for_text(block: dict[str, Any]) -> list[str]:
+def linearize_table_for_text(
+    block: dict[str, Any], labels: TableTextLabels = TableTextLabels()
+) -> list[str]:
     """Linearizes the block's table_ast into TXT lines.
 
     Args:
         block (dict): Canonical table block mapping, expected to carry a "table_ast" (or legacy "rows"/"caption").
+        labels (TableTextLabels): The templates of the lines, English by default.
 
     Returns:
-        list[str]: One line per caption, body row, and footer row, using the
-        canonical English msgid templates (already formatted). Header cells
+        list[str]: One line per caption, body row, and footer row, already
+        formatted. A caption with its own label ("Table 1. ...") gets no other. Header cells
         label the body rows that have their width; unless one row has a cell
         under every header, each header row is also a line of its own, so its
         text is never lost. Empty when the block has no usable table_ast.
@@ -607,7 +631,9 @@ def linearize_table_for_text(block: dict[str, Any]) -> list[str]:
     lines: list[str] = []
     caption = table_ast.get("caption")
     if isinstance(caption, str) and caption.strip():
-        lines.append(MSG_TABLE_TEXT_CAPTION.format(caption=caption.strip()))
+        caption = caption.strip()
+        labelled = caption.split()[0].rstrip(".:").lower() in _CAPTION_LABELS
+        lines.append(caption if labelled else labels.caption.format(caption=caption))
 
     header_rows, body_rows, footer_rows = split_header_and_body(table_ast)
     headers = _effective_headers(header_rows)
@@ -617,12 +643,12 @@ def linearize_table_for_text(block: dict[str, Any]) -> list[str]:
     if not any(set(row) == set(range(len(headers))) for row in projected_body):
         lines.extend(filter(None, (" | ".join(filter(None, _row_texts(row))) for row in header_rows)))
     for index, joined in enumerate(_linearized_body_rows(projected_body, headers), start=1):
-        lines.append(MSG_TABLE_TEXT_ROW.format(row_index=index, joined=joined))
+        lines.append(labels.row.format(row_index=index, joined=joined))
 
     for row in footer_rows:
         footer_text = " | ".join(_row_texts(row))
         if footer_text:
-            lines.append(MSG_TABLE_TEXT_FOOTER.format(footer_text=footer_text))
+            lines.append(labels.footer.format(footer_text=footer_text))
 
     if not lines:
         # Defensive fallback for degenerate tables.
@@ -694,6 +720,27 @@ def _effective_headers(header_rows: list[dict[str, Any]]) -> list[str]:
                     seen.add(identity)
         headers.append(" - ".join(parts))
     return headers
+
+
+def text_without_header(table_ast: dict[str, Any]) -> bool:
+    """Whether a body cell with text lies only under columns whose header is empty.
+
+    A header that names some columns and leaves others empty is what a table of
+    uneven rows becomes when it is read into one grid. The columns before the
+    first named one are the usual unnamed row labels and do not count.
+    """
+    headers = _effective_headers(table_ast.get("header") or [])
+    named = [column for column, text in enumerate(headers) if text.strip()]
+    if not named:
+        return False
+    for row in _project_text_rows(table_ast.get("body") or []):
+        columns: dict[int, list[int]] = {}
+        for column, (identity, text) in row.items():
+            if text.strip():
+                columns.setdefault(identity, []).append(column)
+        if any(min(cell) > named[0] and not set(cell) & set(named) for cell in columns.values()):
+            return True
+    return False
 
 
 def _headers_label(row: dict[int, tuple[int, str]], headers: list[str]) -> bool:

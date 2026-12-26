@@ -2,6 +2,17 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.86 — uma tabela lida em colunas duvidosas é avisada (#1307, #1310, #869)
+
+- Uma tabela cujo texto cai sob uma coluna sem cabeçalho, depois da primeira com nome, é
+  entregue com o aviso que as tabelas de linhas desiguais já tinham. A frase agora diz que
+  as linhas e as colunas não se alinham, o que vale para os dois casos.
+- O Core aceita o Docstruct 0.6.7. Com ele, o TXT e o MP3 de um documento em português
+  dizem "Tabela:", "Linha 1:" e "Rodapé:" em vez das palavras em inglês, e uma legenda que
+  já começa com o próprio rótulo ("Tabela 1. ...") não ganha outro.
+- Precisa estar em execução antes de a Toolbox passar ao Docstruct 0.6.7. O aviso não
+  depende da Toolbox; o texto do TXT e do MP3 depende.
+
 ## 0.3.85 — uma legenda lida como elemento próprio pertence à sua tabela (#1308)
 
 - O Core aceita a composição `canonical-prepare/1.1.0` da Toolbox, além da 1.0.0. Ela põe

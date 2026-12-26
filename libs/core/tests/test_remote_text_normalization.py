@@ -352,7 +352,7 @@ def test_operation_identity_is_unchanged_since_the_first_supported_runtime():
     "provider_version,docstruct,accepted",
     [
         ("1.1.1", "0.6.3", True), ("1.1.1", "0.6.4", True), ("1.1.1", "0.6.5", True),
-        ("1.1.1", "0.6.6", True), ("1.0.0", "0.6.4", False),
+        ("1.1.1", "0.6.6", True), ("1.1.1", "0.6.7", True), ("1.0.0", "0.6.4", False),
     ],
 )
 def test_the_method_applies_only_answers_of_supported_runtimes(

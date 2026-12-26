@@ -11,7 +11,12 @@ from docstruct.blocks.callouts import is_code_callout
 from docstruct.blocks.lists import item_label, list_numbering, list_start
 from docstruct.export.walk import SectionContext, Visitor, walk
 from docstruct.profiles import normalize_profile
-from docstruct.tables.ast import linearize_table_for_text, table_ast_from_block
+from docstruct.tables.ast import (
+    TableTextLabels,
+    linearize_table_for_text,
+    table_ast_from_block,
+    table_text_labels,
+)
 from docstruct.text.equations import numbered_speech
 from docstruct.text.math_spans import inline_math_entries, split_inline_math
 
@@ -24,7 +29,10 @@ def document_to_txt_lines(
     profile: str = "txt",
     formula_label: str = DEFAULT_FORMULA_LABEL,
 ) -> list[str]:
-    """Render the canonical document into plain-text lines (no file I/O)."""
+    """Render the canonical document into plain-text lines (no file I/O).
+
+    The labels of the tables follow the document's ``language``.
+    """
     lines = _document_lines(document, profile, formula_label)
     return [line for line in lines if line is not None]
 
@@ -37,7 +45,7 @@ def _render_section(section: dict[str, Any], profile_name: str, formula_label: s
 def _document_lines(document: dict[str, Any], profile: str, formula_label: str) -> list[str]:
     allowed = set(normalize_profile(profile)["verbosity"])
     return [line for group in walk(
-        document, _visitor(formula_label),
+        document, _visitor(formula_label, table_text_labels(document.get("language"))),
         select=lambda block, ctx: not ctx.is_legacy_title and block.get("verbosity", "basic") in allowed,
     ) for line in group]
 
@@ -46,13 +54,15 @@ def _section_title(ctx: SectionContext) -> list[str]:
     return [ctx.data["title"]] if ctx.data.get("title") else []
 
 
-def _visitor(formula_label: str) -> Visitor[list[str]]:
+def _visitor(
+    formula_label: str, table_labels: TableTextLabels = TableTextLabels()
+) -> Visitor[list[str]]:
     return Visitor(
         default=lambda block, ctx: _fallback(block),
         heading=lambda block, ctx: _heading(block),
         paragraph=lambda block, ctx: _prose(block),
         list=lambda block, ctx: _list(block),
-        table=lambda block, ctx: _table(block),
+        table=lambda block, ctx: _table(block, table_labels),
         image=lambda block, ctx: _image(block),
         code=lambda block, ctx: _plain(block),
         # Preserve the current child label policy until E1.8 (#161).
@@ -105,8 +115,8 @@ def _list(block: dict[str, Any]) -> list[str]:
     ]
 
 
-def _table(block: dict[str, Any]) -> list[str]:
-    return linearize_table_for_text(_spoken_table(block))
+def _table(block: dict[str, Any], labels: TableTextLabels) -> list[str]:
+    return linearize_table_for_text(_spoken_table(block), labels)
 
 
 def _image(block: dict[str, Any]) -> list[str]:
