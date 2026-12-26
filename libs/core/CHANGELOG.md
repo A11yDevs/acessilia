@@ -23,6 +23,8 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 - The number leaves the LaTeX as soon as the model answers, also for a picture or a region
   read as a formula. The formula step no longer has targets only to separate a number: the
   extraction already separates its own (`document.structure.arrange@1`).
+- Each check is journaled and its decision recorded for its element, and it follows
+  `TOOLBOX_VERIFY_AUTHORITY`. A failed check leaves the usual retryable marker.
 - If the Toolbox does not answer, a formula with a text layer keeps it and records
   `recognizer_unavailable`, not a refusal. Without a text layer, the reading is kept as it came.
 - A job in progress may keep a number inside the LaTeX; the exports still recognize it.
@@ -42,8 +44,16 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 - When every try of the vision model leaves a description cut off, the Core keeps the part
   that arrived. `document.visual.context@1` now cuts its repetition; the Core did it with
   Docstruct. `document.text.guard_repetition@1` stays deprecated.
+- This replaces the local exception kept as OQ-4 of #1135.
+- The whole text goes in one request. A text over 6,000 characters needs a Toolbox with
+  acessilia-toolbox#385; an older one refuses it, and that description is not salvaged.
+- The call is journaled for its element, its decision is recorded, and it follows
+  `TOOLBOX_VERIFY_AUTHORITY`, like the other calls to this capability.
 - If the Toolbox does not answer, that description is not salvaged: the picture is recorded
-  as not described, as when there is nothing to salvage.
+  as not described, its failure names both causes, and the result is not cached.
+- In the formula stages, a cancellation, an authority refusal, a wait timeout, a pending
+  recovery or an invalid answer now reaches the executor with its own type, as it already
+  did for pictures.
 
 ## 0.3.89 — the Toolbox divides the box of a split verse block (#1305)
 

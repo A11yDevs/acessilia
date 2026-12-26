@@ -63,7 +63,7 @@ def stage(monkeypatch):
         async def get(self):
             return state.snapshot
 
-    def registry(config, *, source=None, vision=None):
+    def registry(config, *, source=None, vision=None, ports=None):
         convert = _writer("mathml", MATHML, state.made)
         if state.failing:
             def convert(manifest, element_ids):

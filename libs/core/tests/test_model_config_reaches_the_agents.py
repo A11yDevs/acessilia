@@ -24,6 +24,7 @@ from pddl_support import build_element, build_manifest
 
 from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.agents.provider_breaker import ProviderBreaker
+from acessilia_core.agents.salvage import RegionOwner
 from acessilia_core.pipeline.enrichment import (
     formulas as formula_stage,
     pictures as picture_stage,
@@ -131,8 +132,9 @@ def test_the_inspection_helpers_build_their_agent_with_the_run_models(
     seen: list = []
     _agents(monkeypatch, inspection_handlers, seen=seen)
 
+    owned = {"owner": RegionOwner(build_manifest([], []), "unknown-1")} if helper == "_inspect_region" else {}
     getattr(inspection_handlers, helper)(
-        b"png", 1, 1, "medio", region_cache=None, toolbox=TOOLBOX, models=MODELS
+        b"png", 1, 1, "medio", region_cache=None, toolbox=TOOLBOX, models=MODELS, **owned
     )
 
     assert seen == [MODELS] and seen[0] is MODELS

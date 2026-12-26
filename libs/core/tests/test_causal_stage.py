@@ -93,7 +93,7 @@ def registry(monkeypatch):
     """The stage's registry, replaced by stand-ins that record their calls."""
     stand_in = Registry()
 
-    def build(config, *, source=None, vision=None):
+    def build(config, *, source=None, vision=None, ports=None):
         stand_in.seen.update(source=source, vision=vision)
         convert = _writer("mathml", MATHML, stand_in.made)
         if stand_in.failing:

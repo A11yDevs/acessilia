@@ -25,12 +25,15 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import pytest
 from core_config_support import toolbox_config
+from pddl_support import build_element, build_manifest
 
+from acessilia_core.agents.salvage import RegionOwner
+from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients import ToolboxVisualContextClient
 from acessilia_sdk.toolbox.errors import ToolboxProviderUnavailable
 from docstruct.fusion.repetition import collapse, token_norm
@@ -199,7 +202,8 @@ def _deduplicate_description(request: Mapping[str, Any]) -> dict[str, Any]:
     base, cut = request["description"], 0
     if request["collapse_repetition"]:
         sources = [request["scene_text"], request["surrounding_text"]]
-        if len(base) + sum(len(text) for texts in sources for text in texts) > MAX_COLLAPSE_CHARS:
+        in_sources = sum(len(text) for texts in sources for text in texts)
+        if in_sources and len(base) + in_sources > MAX_COLLAPSE_CHARS:
             raise ValueError("input is too large to collapse repetition")
         base, cut = collapse(base, [token_norm(" ".join(texts)).split() for texts in sources], 5, 12)
     base = base.strip()
@@ -355,3 +359,14 @@ __all__ = [
     "toolbox_config",
     "unavailable",
 ]
+
+
+class Records(list):
+    """The run's ``CapabilityRecords`` port, kept in memory."""
+
+    record = list.append
+
+
+def region_owner(operations=None, target: str = "pic-1", **fields) -> RegionOwner:
+    ports = replace(RunPorts.none(), operations=operations, capability_records=Records())
+    return RegionOwner(build_manifest([build_element("pic-1", "picture")], []), target, ports, **fields)

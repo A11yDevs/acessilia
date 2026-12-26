@@ -135,6 +135,7 @@ async def _recognize_formulas(
         toolbox=config.toolbox,
         models=config.models,
         region_cache=region_cache_for(ports, config.vision),
+        ports=ports,
         status_callback=status,
         breaker=run_breaker(ports, config.vision),
         targets=targets,

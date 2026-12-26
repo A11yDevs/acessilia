@@ -39,7 +39,8 @@ from acessilia_core.agents.prompt_tools import (
     load_system_prompt,
 )
 from acessilia_core.agents.salvage import (
-    SALVAGE_WARNING as SALVAGE_WARNING,
+    RegionOwner,
+    SalvageRefused,
     salvage_truncated_description,
 )
 from acessilia_core.cache_keys import options_cache_key
@@ -168,17 +169,19 @@ async def _get_cached_vision_output(
 async def _handle_describe_region_error(
     error: Exception,
     *,
+    owner: RegionOwner | None,
     toolbox: ToolboxConfig,
     classification: str,
     page_num: int,
     max_tokens: int | None,
     errors: list[str] | None,
 ) -> VisionOutput | None:
-    salvaged = (
-        await salvage_truncated_description(error, toolbox=toolbox)
-        if isinstance(error, ValidationError)
-        else None
-    )
+    salvaged, refusal = None, ""
+    if isinstance(error, ValidationError) and owner is not None:
+        try:
+            salvaged = await salvage_truncated_description(error, owner=owner, toolbox=toolbox)
+        except SalvageRefused as refused:
+            refusal = f"; cut description not kept, the Toolbox failed: {refused}"
     if salvaged is not None:
         if max_tokens is not None:
             salvaged, _ = _truncate_description(
@@ -194,7 +197,7 @@ async def _handle_describe_region_error(
         )
         return salvaged
     if errors is not None:
-        errors.append(failure_summary(error))
+        errors.append(failure_summary(error) + refusal)
     logger.critical(
         t(LOG_VISION_AGENT_REGION_ERROR).format(
             page_num=page_num,
@@ -250,6 +253,7 @@ class VisionAgent:
         full_budget: bool = False,
         errors: list[str] | None = None,
         surrounding_text: Sequence[str] | None = None,
+        owner: RegionOwner | None = None,
     ) -> VisionOutput | None:
         """Describe a single visual region of a page with the vision model.
 
@@ -263,6 +267,7 @@ class VisionAgent:
             full_budget (bool): Use the general token budget instead of the region cap.
             errors (list[str] | None): Receives a one-line error summary on failure.
             surrounding_text (Sequence[str] | None): Independent text already present on the page near the image (#263, #653).
+            owner (RegionOwner | None): The element the region belongs to. A description cut off by the token limit is recovered only with it, because that calls the Toolbox (#1305).
 
         Returns:
             A validated visual result, or None when inference or validation fails.
@@ -300,6 +305,8 @@ class VisionAgent:
         )
         cached = await _get_cached_vision_output(self.region_cache, image_bytes, cache_extra)
         if cached is not None:
+            if owner is not None:
+                owner.clear_failure()
             return cached
 
         try:
@@ -320,19 +327,15 @@ class VisionAgent:
             if not should_degrade(error):
                 raise
             return await _handle_describe_region_error(
-                error, toolbox=self.toolbox,
-                classification=classification,
-                page_num=page_num,
-                max_tokens=max_tokens,
-                errors=errors,
+                error, owner=owner, toolbox=self.toolbox, classification=classification,
+                page_num=page_num, max_tokens=max_tokens, errors=errors,
             )
+        if owner is not None:
+            owner.clear_failure()
         truncated = False
         if max_tokens is not None:
             output, truncated = _truncate_description(
-                output,
-                page_num=page_num,
-                region_type=classification,
-                limit_tokens=max_tokens,
+                output, page_num=page_num, region_type=classification, limit_tokens=max_tokens
             )
         if self.region_cache is not None and _cacheable(output, truncated):
             await self.region_cache.put(

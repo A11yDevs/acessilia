@@ -37,8 +37,8 @@ from acessilia_core.manifest.derived import (
     record_derived,
 )
 from acessilia_core.manifest.models import ManifestElement
+from acessilia_core.pipeline.enrichment.formula_check import FormulaReading
 from acessilia_core.pipeline.formula_crop import FormulaCrop
-from acessilia_core.toolbox.formula_reading import FormulaReading
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.toolbox.clients.math import MathRecognition, RecognitionCandidate
 
@@ -84,7 +84,7 @@ class _TextLayerGate:
     score the capability reported.
 
     The vision fallback's reading is scored by ``document.visual.context@1``
-    (``toolbox.formula_reading``) with the same shared comparison, so both
+    (``enrichment.formula_check``) with the same shared comparison, so both
     readings are judged by one rule (#1305).
 
     ``None`` is not a score: it means the capability observed nothing to
