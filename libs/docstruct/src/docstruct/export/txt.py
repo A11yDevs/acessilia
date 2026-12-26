@@ -62,7 +62,7 @@ def _visitor(
         heading=lambda block, ctx: _heading(block),
         paragraph=lambda block, ctx: _prose(block),
         list=lambda block, ctx: _list(block),
-        table=lambda block, ctx: _table(block, table_labels),
+        table=lambda block, ctx: linearize_table_for_text(_spoken_table(block), table_labels),
         image=lambda block, ctx: _image(block),
         code=lambda block, ctx: _plain(block),
         # Preserve the current child label policy until E1.8 (#161).
@@ -113,10 +113,6 @@ def _list(block: dict[str, Any]) -> list[str]:
         f"{item_label(number, numbering)}. {_prose_text(str(item), block)}"
         for number, item in enumerate(items, start=list_start(block))
     ]
-
-
-def _table(block: dict[str, Any], labels: TableTextLabels) -> list[str]:
-    return linearize_table_for_text(_spoken_table(block), labels)
 
 
 def _image(block: dict[str, Any]) -> list[str]:
