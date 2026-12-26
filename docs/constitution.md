@@ -258,7 +258,7 @@ The unversioned text before 2026-10-18 counts as **1.0.0**.
 - **5.0.1 (2026-12-26):** the purpose names Telegram, the web panel and the command
   line as channels, instead of presenting Telegram as the purpose (finding A10 of the
   [G01 ledger](architecture/g01-disposition-ledger.md); maintainer decision recorded in
-  [#PRNUM](https://github.com/A11yDevs/acessilia/pull/PRNUM)).
+  [#1322](https://github.com/A11yDevs/acessilia/pull/1322)).
   No principle changes.
 - **5.0.0 (2026-12-23):** contract 4.7 and resilience 5.5 forbid execution
   without a valid plan ([#1212](https://github.com/A11yDevs/acessilia/issues/1212),

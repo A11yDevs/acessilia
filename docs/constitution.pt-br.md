@@ -261,7 +261,7 @@ O texto sem versão anterior a 2026-10-18 conta como **1.0.0**.
 - **5.0.1 (2026-12-26):** o propósito cita Telegram, painel web e linha de comando
   como canais, em vez de apresentar o Telegram como propósito (achado A10 do
   [quadro do G01](architecture/g01-disposition-ledger.md); decisão do mantenedor
-  registrada em [#PRNUM](https://github.com/A11yDevs/acessilia/pull/PRNUM)).
+  registrada em [#1322](https://github.com/A11yDevs/acessilia/pull/1322)).
   Nenhum princípio muda.
 - **5.0.0 (2026-12-23):** o contrato 4.7 e a resiliência 5.5 proíbem a execução
   sem plano válido ([#1212](https://github.com/A11yDevs/acessilia/issues/1212),

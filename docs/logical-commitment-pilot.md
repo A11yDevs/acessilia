@@ -172,7 +172,7 @@ left in the window. It may therefore refuse a job that was accepted when it star
 
 AEP-0002 and AEP-0003 were accepted with four points left for a later decision. The
 maintainer approved them on 2026-12-26 as this page describes them
-([#PRNUM](https://github.com/A11yDevs/acessilia/pull/PRNUM)):
+([#1322](https://github.com/A11yDevs/acessilia/pull/1322)):
 
 | Point | Approved for 0.3.0 |
 | --- | --- |

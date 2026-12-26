@@ -1,7 +1,7 @@
 # G01 disposition ledger: findings A01–A18
 
 > **Dispositions confirmed by the maintainer on 2026-12-26**
-> ([#PRNUM](https://github.com/A11yDevs/acessilia/pull/PRNUM)).
+> ([#1322](https://github.com/A11yDevs/acessilia/pull/1322)).
 > The section below is the current state. The ledger after it is the draft of
 > 2026-12-12, kept as evidence and valid only at the revisions it names. G01
 > acceptance stays in [Core #735](https://github.com/A11yDevs/acessilia/issues/735):
@@ -10,8 +10,8 @@
 ## Dispositions confirmed on 2026-12-26
 
 Checked at Core `52ffe23a` and Toolbox `8b6096f`, plus the text changes of
-[#PRNUM](https://github.com/A11yDevs/acessilia/pull/PRNUM) and its Toolbox
-counterpart.
+[#1322](https://github.com/A11yDevs/acessilia/pull/1322) and its Toolbox
+counterpart ([acessilia-toolbox#389](https://github.com/A11yDevs/acessilia-toolbox/pull/389)).
 
 | ID | Disposition | State |
 |---|---|---|

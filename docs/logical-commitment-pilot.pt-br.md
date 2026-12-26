@@ -178,7 +178,7 @@ janela. Por isso, pode recusar um job que foi aceito quando começou.
 
 A AEP-0002 e a AEP-0003 foram aceitas com quatro pontos para decidir depois. O
 mantenedor os aprovou em 2026-12-26, como esta página os descreve
-([#PRNUM](https://github.com/A11yDevs/acessilia/pull/PRNUM)):
+([#1322](https://github.com/A11yDevs/acessilia/pull/1322)):
 
 | Ponto | Aprovado para a 0.3.0 |
 | --- | --- |
