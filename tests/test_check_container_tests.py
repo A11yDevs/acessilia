@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -60,14 +62,44 @@ def test_every_listed_test_runs_in_the_job_named() -> None:
     """The jobs give the tests what the image lacks, and refuse a skipped one."""
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))["jobs"]
     needed = {
-        "component-tests": ("checkout-benchmark-dataset", "Reject unexpected skipped tests"),
-        "benchmark-adapter": ("ACESSILIA_BENCHMARK_ADAPTER", "tests/test_benchmark_adapter_smoke.py"),
+        "component-tests": ("checkout-benchmark-dataset", "Reject missing Dataset tests"),
+        "benchmark-adapter": ("ACESSILIA_BENCHMARK_ADAPTER", "Reject skipped or missing adapter tests"),
         "planning-backends": ("ACESSILIA_FAST_DOWNWARD", "Reject skipped or missing backend tests"),
     }
     assert {skip.job for skip in check.ALLOWED.values()} == needed.keys()
     for job, marks in needed.items():
         text = yaml.safe_dump(jobs[job], width=10_000)
         assert all(mark in text for mark in marks), job
+
+
+@pytest.mark.parametrize("job, step, report", [
+    ("benchmark-adapter", "Reject skipped or missing adapter tests", "benchmark-adapter"),
+    ("component-tests", "Reject missing Dataset tests", "app"),
+])
+@pytest.mark.parametrize("result", ["passed", "skipped", "failure", "error", "missing"])
+def test_the_job_accepts_only_its_listed_tests_passed(
+    tmp_path: Path, job: str, step: str, report: str, result: str
+) -> None:
+    """The step's own script, against a report where one listed test has each result."""
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    (run,) = [item["run"] for item in jobs[job]["steps"] if item.get("name") == step]
+    script = run.split("<<'PY'\n", 1)[1].rsplit("PY", 1)[0]
+    listed = [test for test, skip in check.ALLOWED.items() if skip.job == job]
+    for changed in listed:
+        suite = ElementTree.Element("testsuite")
+        for test in listed:
+            if test == changed and result == "missing":
+                continue
+            classname, name = test.split("::", 1)
+            case = ElementTree.SubElement(suite, "testcase", classname=classname, name=name)
+            if test == changed and result != "passed":
+                ElementTree.SubElement(case, result)
+        path = tmp_path / "var/test-results" / f"{report}.xml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        ElementTree.ElementTree(suite).write(path)
+        done = subprocess.run([sys.executable, "-c", script], cwd=tmp_path, capture_output=True, text=True)
+        assert (done.returncode == 0) is (result == "passed"), done.stderr
+        assert result == "passed" or changed.split("::", 1)[1].split("[")[0] in done.stderr
 
 
 def test_the_job_writes_every_report_and_checks_them() -> None:
