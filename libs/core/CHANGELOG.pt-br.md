@@ -23,6 +23,8 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   Toolbox que envolva cada imagem, tabela e fórmula em marcadores. O Core o fazia antes da
   chamada. Os arquivos entregues não mudam, exceto que um objeto omitido pelo formato não
   deixa mais os marcadores para trás.
+- A resposta a outra exportação do mesmo documento, como a que não tem marcadores, é
+  recusada antes do download. O Core exige `acessilia-sdk>=0.9.1,<0.10`.
 - **Atualize a Toolbox antes**: uma versão anterior recusa uma exportação com marcadores. As
   exportações sem eles enviam o mesmo pedido de antes.
 
