@@ -1,0 +1,616 @@
+From 88ae9372d4c93615f031742e448761bf88597f5a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 21:09:10 +0000
+Subject: [PATCH 1/2] feat(pilot): never resume a pilot job from a restored
+ database (#1068)
+
+A backup does not say what was sent after it, so a missing journal row there no
+longer means "never sent". `python -m backend.database_backup backup` makes a
+WAL-consistent copy and ends the unfinished pilot jobs in it, so restoring that
+copy needs no further step. `mark-restored` does the same in the service's
+database, with the service stopped, for a copy made another way.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01GxVT8sjqffFqYdbuE7xXZr
+---
+ backend/database_backup.py                    |  95 +++++++
+ backend/services/job_store.py                 |  52 +++-
+ docs/adr/0041-pilot-logical-commitment.md     |   5 +
+ .../0041-pilot-logical-commitment.pt-br.md    |   5 +
+ docs/logical-commitment-pilot.md              |  45 ++-
+ docs/logical-commitment-pilot.pt-br.md        |  46 ++-
+ tests/test_database_backup.py                 | 265 ++++++++++++++++++
+ 7 files changed, 499 insertions(+), 14 deletions(-)
+ create mode 100644 backend/database_backup.py
+ create mode 100644 tests/test_database_backup.py
+
+diff --git a/backend/database_backup.py b/backend/database_backup.py
+new file mode 100644
+index 00000000..63db8281
+--- /dev/null
++++ b/backend/database_backup.py
+@@ -0,0 +1,95 @@
++"""Back up ``history.db`` and prepare a restored one (#1068, ADR-0041).
++
++    python -m backend.database_backup backup <new file>
++    python -m backend.database_backup mark-restored
++
++A job of the logical commitment pilot is never resumed from a backup: the backup
++does not say what was sent after it. ``backup`` therefore ends the unfinished pilot
++jobs **in the copy**, so restoring it needs no further step. ``mark-restored`` does
++the same in the service's own database, for a copy made any other way.
++See ``docs/logical-commitment-pilot.md``.
++"""
++
++from __future__ import annotations
++
++import argparse
++import os
++import sqlite3
++import sys
++import tempfile
++from contextlib import closing
++from pathlib import Path
++
++from acessilia_core.i18n import t
++from backend.config.settings import settings
++from backend.services.job_store import end_restored_pilot_jobs
++from backend.services.runtime_lease import runtime_lease
++
++_TIMEOUT_SECONDS = 30
++
++
++def _end_pilot_jobs(connection: sqlite3.Connection) -> int:
++    return end_restored_pilot_jobs(
++        connection, t("Automatic recovery suspended. Reconciliation or a new submission is required.")
++    )
++
++
++def _open(path: Path, mode: str) -> sqlite3.Connection:
++    """Open an existing database; a missing one is an error, never a new file."""
++    return sqlite3.connect(
++        f"{path.resolve().as_uri()}?mode={mode}", uri=True, timeout=_TIMEOUT_SECONDS, isolation_level=None
++    )
++
++
++def back_up(target: Path) -> int:
++    """Copy the database to ``target``, a new file; how many pilot jobs ended in the copy.
++
++    The service may be running: SQLite's backup API copies one consistent state,
++    with what is still in the WAL. The copy is one file, readable by its owner only,
++    and gets its name only when it is complete.
++    """
++    descriptor, name = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)  # mode 0600
++    os.close(descriptor)
++    partial = Path(name)
++    try:
++        with closing(_open(settings.db_path, "ro")) as source, closing(_open(partial, "rw")) as copy:
++            source.backup(copy)
++            # The copy inherits WAL, which would keep part of it in a second file.
++            copy.execute("PRAGMA journal_mode=DELETE")
++            copy.execute("PRAGMA synchronous=FULL")
++            ended = _end_pilot_jobs(copy)
++            if copy.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
++                raise sqlite3.DatabaseError("the copy is damaged")
++        with partial.open("rb") as copied:
++            os.fsync(copied.fileno())
++        os.link(partial, target)  # unlike a rename, never replaces a file
++    finally:
++        for suffix in ("", "-journal", "-wal", "-shm"):
++            Path(f"{partial}{suffix}").unlink(missing_ok=True)
++    return ended
++
++
++def mark_restored() -> int:
++    """End the unfinished pilot jobs of the service's database, with the service stopped."""
++    with runtime_lease(), closing(_open(settings.db_path, "rw")) as connection:
++        return _end_pilot_jobs(connection)
++
++
++def main(arguments: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(prog="python -m backend.database_backup")
++    commands = parser.add_subparsers(dest="command", required=True)
++    commands.add_parser("backup", help="copy the database to a new file").add_argument("target", type=Path)
++    commands.add_parser("mark-restored", help="prepare a restored database, with the service stopped")
++    options = parser.parse_args(arguments)
++    try:
++        ended = back_up(options.target) if options.command == "backup" else mark_restored()
++    except (OSError, RuntimeError, sqlite3.Error) as exc:
++        print(f"Failed, nothing was written: {exc}", file=sys.stderr)
++        return 1
++    where = f"in {options.target}" if options.command == "backup" else f"in {settings.db_path}"
++    print(f"Unfinished pilot jobs ended {where}: {ended}")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/backend/services/job_store.py b/backend/services/job_store.py
+index f03a30ba..de2ccb7f 100644
+--- a/backend/services/job_store.py
++++ b/backend/services/job_store.py
+@@ -300,12 +300,16 @@ def reconcile_started_attempts(
+     the crash time; ``error_type`` records that distinction.
+     """
+     with connection() as conn:
+-        return conn.execute(
+-            "UPDATE job_attempts SET state='interrupted', origin='unknown', "
+-            "error_type=?, finished_at=? "
+-            "WHERE task_id=? AND state='started'",
+-            (error_type, time.time(), task_id),
+-        ).rowcount
++        return _close_started_attempts(conn, task_id, error_type)
++
++
++def _close_started_attempts(conn: sqlite3.Connection, task_id: str, error_type: str) -> int:
++    return conn.execute(
++        "UPDATE job_attempts SET state='interrupted', origin='unknown', "
++        "error_type=?, finished_at=? "
++        "WHERE task_id=? AND state='started'",
++        (error_type, time.time(), task_id),
++    ).rowcount
+ 
+ 
+ def _validate_retired_obligations(
+@@ -523,6 +527,42 @@ def pending_records() -> list[dict[str, Any]]:
+     ]
+ 
+ 
++#: ``recovery_required`` of a pilot job whose database came from a backup (#1068).
++DATABASE_RESTORED = "database_restored"
++
++
++def end_restored_pilot_jobs(conn: sqlite3.Connection, message: str) -> int:
++    """End the unfinished pilot jobs of a database that is, or will be, a restored one.
++
++    A backup does not say what was sent after it, so a missing journal row there no
++    longer means "never sent". The job goes to ``error``, which no recovery queues
++    again, and its open attempt is closed in the same transaction. Nothing else of
++    the job is touched. A ``cancelling`` job stays: its recovery only ends the
++    cancellation. ``conn`` is any copy of the database, in autocommit mode.
++    """
++    conn.execute("BEGIN IMMEDIATE")
++    try:
++        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
++        jobs = [] if "api_jobs" not in tables else conn.execute(
++            "SELECT task_id, status FROM api_jobs "
++            "WHERE json_extract(request, '$.commitment_scope') IS NOT NULL "
++            "AND json_extract(status, '$.status') IN ('queued', 'processing')"
++        ).fetchall()
++        for task_id, status in jobs:
++            ended = {
++                **json.loads(status), "status": "error", "erro": message,
++                "recovery_required": DATABASE_RESTORED,
++            }
++            conn.execute("UPDATE api_jobs SET status=? WHERE task_id=?", (json.dumps(ended), task_id))
++            if "job_attempts" in tables:
++                _close_started_attempts(conn, task_id, DATABASE_RESTORED)
++        conn.execute("COMMIT")
++    except BaseException:
++        conn.execute("ROLLBACK")
++        raise
++    return len(jobs)
++
++
+ #: The states a capability record may carry (spec §6 of #1130, §9 of #1135).
+ #: Written here as well as in the core helper so the store refuses a row from a
+ #: consumer that bypassed it.
+diff --git a/docs/adr/0041-pilot-logical-commitment.md b/docs/adr/0041-pilot-logical-commitment.md
+index ef4b65c0..3d167520 100644
+--- a/docs/adr/0041-pilot-logical-commitment.md
++++ b/docs/adr/0041-pilot-logical-commitment.md
+@@ -186,6 +186,11 @@ unsupported transition. Disabling the profile for future jobs does not rewrite
+ existing jobs or fabricate legacy commitments. Neither restore nor rollback may
+ silently rebind an operation or rerun work whose outcome is uncertain.
+ 
++**Decided on 2026-12-24.** After a restoration of `history.db`, an unfinished pilot job
++is never resumed: it ends, and the document is submitted again. The
++[pilot's guide](../logical-commitment-pilot.md#backup-and-restoration) has the procedure
++and its limit.
++
+ ## Stateless Toolbox: invariant versus pilot topology
+ 
+ The [Toolbox constitution at 2c5e2885](https://github.com/A11yDevs/acessilia-toolbox/blob/2c5e2885655b245556861dacc4ed4a93933b40d0/docs/constitution.md)
+diff --git a/docs/adr/0041-pilot-logical-commitment.pt-br.md b/docs/adr/0041-pilot-logical-commitment.pt-br.md
+index 72bf80b2..99196ebc 100644
+--- a/docs/adr/0041-pilot-logical-commitment.pt-br.md
++++ b/docs/adr/0041-pilot-logical-commitment.pt-br.md
+@@ -181,6 +181,11 @@ binário/schema/perfil suportadas; drenar ou recusar transição incompatível.
+ o perfil para jobs futuros não reescreve jobs existentes nem fabrica compromisso
+ legado. Restore/rollback não podem rebindar operação ou repetir trabalho incerto.
+ 
++**Decidido em 2026-12-24.** Depois de restaurar `history.db`, um job do piloto não
++terminado nunca é retomado: ele se encerra, e o documento é enviado de novo. O
++[guia do piloto](../logical-commitment-pilot.pt-br.md#backup-e-restauração) traz o
++procedimento e o seu limite.
++
+ ## Stateless Toolbox: invariante versus topologia piloto
+ 
+ A [Constituição da Toolbox em 2c5e2885](https://github.com/A11yDevs/acessilia-toolbox/blob/2c5e2885655b245556861dacc4ed4a93933b40d0/docs/constitution.md),
+diff --git a/docs/logical-commitment-pilot.md b/docs/logical-commitment-pilot.md
+index 79e4f4dd..209ddce1 100644
+--- a/docs/logical-commitment-pilot.md
++++ b/docs/logical-commitment-pilot.md
+@@ -102,10 +102,47 @@ It is read once, when the job is created. The job's record then keeps its mode.
+   finished. Upgrade to this version with no pilot job in progress.
+ - The recovery window is seven days from the creation of the job's lineage. After
+   it, the resumption reads `expired` and applies nothing.
+-- It does not cover restoring a backup of the database. In a restored database, a
+-  missing journal row no longer means that a call was never sent, and the service does
+-  not notice the restoration. After one, do not let a pilot job that had not finished
+-  be resumed; submit its document again.
++- An unfinished pilot job is never resumed from a backup of the database; see
++  [Backup and restoration](#backup-and-restoration).
++
++## Backup and restoration
++
++A backup of `history.db` does not say what was sent after it: in a restored database,
++a missing journal row no longer means that a call was never sent. An unfinished pilot
++job therefore ends in the `error` status (`recovery_required: database_restored`), and
++its document has to be submitted again. Its decisions, effects and journal stay for
++consultation until the periodic cleanup. This holds **only for pilot jobs**: the others
++follow [Automatic recovery](f9-automatic-recovery.md) as before.
++
++1. **Back up**, with the service running or stopped:
++
++   ```bash
++   docker compose exec acessilia \
++     python -m backend.database_backup backup /app/var/data/history-2026-12-24.db
++   ```
++
++   Do not copy `history.db` while the service runs: part of the data is still in the
++   `-wal` file. The command writes one complete file, readable only by its owner, and
++   never replaces an existing one. The unfinished pilot jobs are already ended in the
++   copy; the service's own database does not change. The copy holds job requests and
++   token hashes, so keep it private. Move it to another machine: in the same volume it
++   does not protect against the loss of the disk.
++2. **Restore**: stop the service, move `history.db`, `history.db-wal` and
++   `history.db-shm` away, and put the copy in the place of `history.db`. Keep the owner
++   of the original file.
++3. **If the copy did not come from the command** (a machine snapshot, a copied file),
++   mark it before starting the service:
++
++   ```bash
++   docker compose run --rm acessilia python -m backend.database_backup mark-restored
++   ```
++
++   It refuses to run while the service runs, and it can be repeated.
++4. **Start** the service.
++
++**Limit.** The service does not notice a restoration by itself. If the copy came from
++elsewhere and step 3 is skipped, a pilot job may be resumed on a proof that no longer
++holds. In staging and production, pass the compose file with `-f`.
+ 
+ ## The time a job declares
+ 
+diff --git a/docs/logical-commitment-pilot.pt-br.md b/docs/logical-commitment-pilot.pt-br.md
+index 483394dd..56c1a602 100644
+--- a/docs/logical-commitment-pilot.pt-br.md
++++ b/docs/logical-commitment-pilot.pt-br.md
+@@ -106,10 +106,48 @@ Ela é lida uma vez, na criação do job. Depois, o registro do job guarda o mod
+   pipeline terminou. Atualize para esta versão sem nenhum job do piloto em andamento.
+ - A janela de recuperação é de sete dias a partir da criação da linhagem do job.
+   Depois dela, a retomada recebe `expired` e nada é aplicado.
+-- Não cobre a restauração de um backup do banco. Num banco restaurado, a falta de uma
+-  linha do diário deixa de significar que a chamada nunca foi enviada, e o serviço não
+-  percebe a restauração. Depois dela, não deixe um job do piloto que não terminou ser
+-  retomado; envie o documento de novo.
++- Um job do piloto não terminado nunca é retomado a partir de um backup do banco; veja
++  [Backup e restauração](#backup-e-restauração).
++
++## Backup e restauração
++
++Um backup de `history.db` não diz o que foi enviado depois dele: num banco restaurado, a
++falta de uma linha do diário deixa de significar que a chamada nunca foi enviada. Por
++isso, um job do piloto não terminado fica com o status `error`
++(`recovery_required: database_restored`), e o documento precisa ser enviado de novo. As
++decisões, os efeitos e o diário ficam para consulta até a limpeza periódica. Isso vale
++**só para jobs do piloto**: os outros seguem a
++[recuperação automática](f9-automatic-recovery.md) como antes.
++
++1. **Faça o backup**, com o serviço rodando ou parado:
++
++   ```bash
++   docker compose exec acessilia \
++     python -m backend.database_backup backup /app/var/data/history-2026-12-24.db
++   ```
++
++   Não copie `history.db` com o serviço rodando: parte dos dados ainda está no arquivo
++   `-wal`. O comando grava um arquivo único e completo, legível só pelo dono, e nunca
++   substitui um existente. Os jobs do piloto não terminados já ficam encerrados na cópia;
++   o banco do serviço não muda. A cópia contém pedidos de jobs e hashes de token, então
++   guarde-a em lugar privado. Leve-a para outra máquina: no mesmo volume, ela não protege
++   contra a perda do disco.
++2. **Restaure**: pare o serviço, tire do lugar `history.db`, `history.db-wal` e
++   `history.db-shm` e ponha a cópia no lugar de `history.db`. Mantenha o dono do arquivo
++   original.
++3. **Se a cópia não veio do comando** (snapshot da máquina, arquivo copiado), marque-a
++   antes de iniciar o serviço:
++
++   ```bash
++   docker compose run --rm acessilia python -m backend.database_backup mark-restored
++   ```
++
++   O comando se recusa a rodar com o serviço ativo e pode ser repetido.
++4. **Inicie** o serviço.
++
++**Limite.** O serviço não percebe sozinho uma restauração. Se a cópia veio de outro lugar
++e o passo 3 for pulado, um job do piloto pode ser retomado com uma prova que não vale
++mais. Em homologação e produção, informe o arquivo do compose com `-f`.
+ 
+ ## O tempo que o job declara
+ 
+diff --git a/tests/test_database_backup.py b/tests/test_database_backup.py
+new file mode 100644
+index 00000000..057001d5
+--- /dev/null
++++ b/tests/test_database_backup.py
+@@ -0,0 +1,265 @@
++"""A pilot job never comes back from a backup of the database (#1068)."""
++
++from __future__ import annotations
++
++import json
++import os
++import shutil
++import sqlite3
++import subprocess
++import sys
++import threading
++import time
++from pathlib import Path
++
++import pytest
++
++from backend import database_backup
++from backend.api import worker
++from backend.api.worker import ApiJob, durable_request
++from backend.config.settings import settings
++from backend.services import (
++    cleanup_service,
++    job_checkpoint,
++    job_store,
++    operation_journal as journal,
++)
++from backend.services.runtime_lease import runtime_lease
++from tests.test_job_resume import isolated_worker  # noqa: F401
++
++PILOT, ORDINARY = "pilot-job", "ordinary-job"
++
++
++@pytest.fixture(autouse=True)
++def queue(isolated_worker):  # noqa: F811
++    journal.reset_migration_cache()
++    yield isolated_worker
++    journal.reset_migration_cache()
++
++
++@pytest.fixture
++def copy(tmp_path) -> Path:
++    return tmp_path / "copy.db"
++
++
++def submit(tmp_path, task, status="processing", *, scope: str | None = "scope-1") -> Path:
++    """A job as the service records it, with a checkpoint and an operation sent."""
++    source = tmp_path / f"{task}.pdf"
++    source.write_bytes(b"%PDF")
++    job_store.save_request(
++        task, "token", durable_request(ApiJob(task, source, "doc.pdf", commitment_scope=scope)),
++        {"task_id": task, "status": status})
++    if status != "queued":
++        job_store.save_attempt_start(
++            task, {"id": "attempt-1", "captured_at": "2026-12-24T00:00:00Z", "resumed": False}, {})
++        job_checkpoint.save(task, "manifest", {"manifest": {}})
++        journal.reserve(task, "primary")
++    return source
++
++
++def restore(copy: Path) -> None:
++    """What the guide says: remove the three files, put the copy in their place."""
++    for suffix in ("", "-wal", "-shm"):
++        Path(f"{settings.db_path}{suffix}").unlink(missing_ok=True)
++    shutil.copyfile(copy, settings.db_path)
++    journal.reset_migration_cache()
++
++
++def status_of(task) -> tuple[str, str | None]:
++    status = job_store.load_record(task)["status"]
++    return status["status"], status.get("recovery_required")
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("status", ["queued", "processing"])
++async def test_a_restored_copy_never_resumes_an_unfinished_pilot_job(tmp_path, queue, copy, status):
++    source = submit(tmp_path, PILOT, status)
++    assert database_backup.back_up(copy) == 1
++    assert status_of(PILOT) == (status, None)  # the service's own database is as it was
++    journal.reserve(PILOT, "sent-after-the-backup")
++
++    restore(copy)
++    await worker.recover_pending_jobs()
++
++    assert queue.qsize() == 0
++    assert status_of(PILOT) == ("error", "database_restored")
++    assert source.exists()
++    if status == "processing":
++        assert job_store.load_latest_attempt(PILOT)["state"] == "interrupted"
++        assert job_checkpoint.resumable(PILOT)
++        assert [entry.slot for entry in journal.list_task_entries(PILOT)] == ["primary"]
++
++
++@pytest.mark.asyncio
++async def test_an_ordinary_job_and_a_new_pilot_job_are_not_affected(tmp_path, queue, copy):
++    submit(tmp_path, ORDINARY, scope=None)
++    submit(tmp_path, PILOT)
++    before = job_store.load_record(ORDINARY)
++    assert database_backup.back_up(copy) == 1
++    restore(copy)
++    assert job_store.load_record(ORDINARY) == before
++    assert job_store.load_latest_attempt(ORDINARY)["state"] == "started"
++    submit(tmp_path, "new-pilot-job", "queued", scope="scope-2")
++    await worker.recover_pending_jobs()
++    assert {item.task_id for item in queue._queue} == {ORDINARY, "new-pilot-job"}
++
++
++@pytest.mark.parametrize("status", ["done", "error", "cancelled"])
++def test_a_job_that_had_ended_keeps_its_status(tmp_path, copy, status):
++    submit(tmp_path, PILOT, status)
++    assert database_backup.back_up(copy) == 0
++    restore(copy)
++    assert status_of(PILOT) == (status, None)
++
++
++@pytest.mark.asyncio
++async def test_a_restored_cancellation_ends_and_sends_nothing(tmp_path, queue, copy):
++    submit(tmp_path, PILOT, "cancelling")
++    assert database_backup.back_up(copy) == 0
++    restore(copy)
++    await worker.recover_pending_jobs()
++    assert queue.qsize() == 0 and status_of(PILOT) == ("cancelled", None)
++    assert len(journal.list_task_entries(PILOT)) == 1
++
++
++def test_the_journal_of_an_ended_job_leaves_with_the_ordinary_sweep(tmp_path, copy, monkeypatch):
++    submit(tmp_path, PILOT)
++    database_backup.back_up(copy)
++    restore(copy)
++    cleanup_service._clean_operation_journal()
++    assert len(journal.list_task_entries(PILOT)) == 1
++    later = time.time() + journal.EXPIRY_SECONDS + 60
++    monkeypatch.setattr(journal.time, "time", lambda: later)
++    cleanup_service._clean_operation_journal()
++    assert journal.list_task_entries(PILOT) == []
++
++
++def test_the_copy_is_one_private_file_with_what_was_in_the_wal(tmp_path, copy):
++    submit(tmp_path, PILOT)
++    with sqlite3.connect(settings.db_path) as open_connection:  # keeps the WAL from being merged
++        open_connection.execute("SELECT 1 FROM api_jobs").fetchall()
++        journal.reserve(PILOT, "in-the-wal")
++        assert Path(f"{settings.db_path}-wal").stat().st_size > 0
++        database_backup.back_up(copy)
++    open_connection.close()
++    assert [path.name for path in tmp_path.iterdir() if "copy.db" in path.name] == ["copy.db"]
++    if os.name == "posix":
++        assert copy.stat().st_mode & 0o777 == 0o600
++    alone = tmp_path / "elsewhere" / "alone.db"
++    alone.parent.mkdir()
++    shutil.copyfile(copy, alone)
++    with sqlite3.connect(alone) as connection:
++        assert connection.execute("PRAGMA journal_mode").fetchone() == ("delete",)
++        slots = {row[0] for row in connection.execute("SELECT slot FROM operation_journal")}
++    connection.close()
++    assert slots == {"primary", "in-the-wal"}
++
++
++def test_a_copy_made_while_the_service_writes_is_consistent(tmp_path, copy):
++    """Two rows are always written together, so no copy may hold only one."""
++    submit(tmp_path, PILOT)
++    stop = threading.Event()
++
++    def write():
++        with sqlite3.connect(settings.db_path, timeout=30) as connection:
++            connection.execute("CREATE TABLE pair (side TEXT, number INTEGER)")
++            number = 0
++            while not stop.is_set():
++                number += 1
++                connection.executemany("INSERT INTO pair VALUES (?, ?)", [("a", number), ("b", number)])
++                connection.commit()
++        connection.close()
++
++    writer = threading.Thread(target=write)
++    writer.start()
++    try:
++        time.sleep(0.05)
++        for index in range(5):
++            database_backup.back_up(tmp_path / f"copy-{index}.db")
++    finally:
++        stop.set()
++        writer.join()
++    for index in range(5):
++        connection = sqlite3.connect(tmp_path / f"copy-{index}.db")
++        sides = dict(connection.execute("SELECT side, COUNT(*) FROM pair GROUP BY side"))
++        connection.close()
++        assert sides.get("a", 0) == sides.get("b", 0)
++
++
++def test_an_existing_file_is_never_replaced(tmp_path, copy):
++    submit(tmp_path, PILOT)
++    copy.write_bytes(b"another backup")
++    assert database_backup.main(["backup", str(copy)]) == 1
++    assert copy.read_bytes() == b"another backup"
++    assert [path.name for path in tmp_path.iterdir() if "copy.db" in path.name] == ["copy.db"]
++
++
++def test_a_failure_in_the_middle_leaves_no_file(tmp_path, copy, monkeypatch):
++    submit(tmp_path, PILOT)
++
++    def fail(*_args):
++        raise sqlite3.OperationalError("disk I/O error")
++
++    monkeypatch.setattr(database_backup, "end_restored_pilot_jobs", fail)
++    assert database_backup.main(["backup", str(copy)]) == 1
++    assert [path.name for path in tmp_path.iterdir() if "copy.db" in path.name] == []
++
++
++@pytest.mark.parametrize("command", [["backup", "copy.db"], ["mark-restored"]])
++def test_a_missing_database_is_an_error_and_not_a_new_one(tmp_path, monkeypatch, command):
++    monkeypatch.chdir(tmp_path)
++    assert database_backup.main(command) == 1
++    assert not settings.db_path.exists() and not Path("copy.db").exists()
++
++
++def test_the_mark_covers_a_copy_made_another_way_and_can_be_repeated(tmp_path, capsys):
++    submit(tmp_path, PILOT)
++    submit(tmp_path, ORDINARY, scope=None)
++    assert database_backup.main(["mark-restored"]) == 0
++    assert capsys.readouterr().out.strip().endswith(": 1")
++    marked = job_store.load_record(PILOT)
++    assert status_of(PILOT) == ("error", "database_restored")
++    assert status_of(ORDINARY) == ("processing", None)
++    assert database_backup.main(["mark-restored"]) == 0
++    assert capsys.readouterr().out.strip().endswith(": 0")
++    assert job_store.load_record(PILOT) == marked
++
++
++def test_the_mark_refuses_a_running_service(tmp_path):
++    submit(tmp_path, PILOT)
++    with runtime_lease():
++        ran = subprocess.run(
++            [sys.executable, "-m", "backend.database_backup", "mark-restored"],
++            env={**os.environ, "DATA_DIR": str(settings.data_dir)}, capture_output=True, text=True, timeout=60)
++    assert ran.returncode == 1 and "Only one API worker" in ran.stderr
++    assert status_of(PILOT) == ("processing", None)
++
++
++def test_the_mark_holds_the_lease_until_it_ends(tmp_path, monkeypatch):
++    submit(tmp_path, PILOT)
++    held = []
++
++    def during(*_args):
++        with pytest.raises(RuntimeError), runtime_lease():
++            pass
++        held.append(True)
++        return 0
++
++    monkeypatch.setattr(database_backup, "end_restored_pilot_jobs", during)
++    assert database_backup.mark_restored() == 0 and held == [True]
++
++
++def test_a_failed_mark_changes_nothing(tmp_path):
++    submit(tmp_path, PILOT)
++    with sqlite3.connect(settings.db_path) as connection:
++        connection.execute(
++            "CREATE TRIGGER refuse BEFORE UPDATE ON job_attempts BEGIN SELECT RAISE(ABORT, 'refused'); END")
++    connection.close()
++    assert database_backup.main(["mark-restored"]) == 1
++    assert status_of(PILOT) == ("processing", None)
++
++
++def test_the_request_of_a_pilot_job_names_its_scope():
++    """The mark finds a pilot job by this field of the stored request."""
++    request = durable_request(ApiJob(PILOT, Path("doc.pdf"), "doc.pdf", commitment_scope="scope-1"))
++    assert json.loads(json.dumps(request))["commitment_scope"] == "scope-1"
+-- 
+2.43.0
+
