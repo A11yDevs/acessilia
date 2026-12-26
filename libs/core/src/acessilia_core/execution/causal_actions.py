@@ -76,6 +76,7 @@ from acessilia_core.pipeline.formula_conversions import document_variables
 from acessilia_core.pipeline.handlers.common import write_atomic_artifact
 from acessilia_core.pipeline.handlers.formula import convert_formula, verbalize_formula
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_formula_crop
+from acessilia_core.ports import RunPorts
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.toolbox import ToolboxError
 from acessilia_sdk.toolbox.errors import (
@@ -339,7 +340,7 @@ def _reader(
 
 
 def _vision_reading(
-    reader: FormulaVisionReader, toolbox: ToolboxConfig, agreement_min: float
+    reader: FormulaVisionReader, toolbox: ToolboxConfig, agreement_min: float, ports: RunPorts | None
 ) -> Callable[[ProcessingManifest, ManifestElement, bytes, int], CropReading]:
     """The vision reader folded into the formula; a shutdown of the runner interrupts the job."""
 
@@ -351,7 +352,7 @@ def _vision_reading(
         if output is None:
             return "unanswered"
         return fold_vision_formula_reading(
-            manifest, element, image, page, output, toolbox=toolbox, agreement_min=agreement_min
+            manifest, element, image, page, output, toolbox=toolbox, agreement_min=agreement_min, ports=ports
         )
 
     return read
@@ -362,6 +363,7 @@ def formula_action_registry(
     *,
     source: FormulaSource | None = None,
     vision: FormulaVisionReader | None = None,
+    ports: RunPorts | None = None,
 ) -> CausalActionRegistry:
     """The pilot's production handlers, calling the run's Toolbox.
 
@@ -369,6 +371,7 @@ def formula_action_registry(
     ``math.recognize@2`` and ``vision.formula@1`` read the crops in its data
     directory (``vision.formula@1`` also needs a ``vision`` reader). A
     capability without a handler is not offered (``execution.causal_loop``).
+    ``ports`` journals the check of the vision model's reading.
     """
     agreement_min = config.document.formula_text_agreement_min
     handlers: dict[str, CausalActionHandler] = {
@@ -391,6 +394,6 @@ def formula_action_registry(
         )
         if vision is not None:
             handlers["vision.formula@1"] = _reader(
-                _vision_reading(vision, config.toolbox, agreement_min), "LaTeX by vision", source.data_dir
+                _vision_reading(vision, config.toolbox, agreement_min, ports), "LaTeX by vision", source.data_dir
             )
     return CausalActionRegistry(handlers)

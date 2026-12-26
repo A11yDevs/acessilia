@@ -29,6 +29,7 @@ from typing import Any, Literal
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
 from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.agents.provider_breaker import ProviderBreaker
+from acessilia_core.agents.salvage import RegionOwner
 from acessilia_core.agents.vision_agent import VisionAgent
 from acessilia_core.blocking import run_blocking
 from acessilia_core.config import ModelConfig, ToolboxConfig, VisionConfig
@@ -49,7 +50,6 @@ from acessilia_core.manifest.models import (
     MediaFacts,
     ProcessingManifest,
 )
-from acessilia_core.manifest.toolbox_docstruct_capabilities import PROPAGATING_ERRORS
 from acessilia_core.manifest.toolbox_visual_context import (
     OwnershipAnswer,
     PictureContext,
@@ -61,13 +61,17 @@ from acessilia_core.pipeline.enrichment.common import (
     _retry_failed,
     element_crop_page,
     fallback_page_number,
+    propagating_task_group,
     should_retry_vision_failure,
+)
+from acessilia_core.pipeline.enrichment.formula_check import (
+    FormulaReading,
+    check_formula_reading,
 )
 from acessilia_core.pipeline.enrichment.formula_recording import separate_read_number
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.ports import RegionCache, RunPorts
-from acessilia_core.toolbox.formula_reading import FormulaReading, check_formula_reading
 from acessilia_sdk.toolbox.clients.pdf import RENDER_MEDIA_TYPES
 from docstruct.placeholders import is_mostly_visual, is_placeholder_visual
 from docstruct.visual_text import is_document_artifact, is_scene_artifact
@@ -276,6 +280,7 @@ class _PictureEnrichment:
                     total_pages=self.total_pages,
                     mode=self.mode,
                     errors=errors,
+                    owner=RegionOwner(self.manifest, element.id, self.ports),
                     **extra_kwargs,
                 )
             except ModelCallClosed:
@@ -292,7 +297,10 @@ class _PictureEnrichment:
             return False
         resolved = await self._deduplicated(element, vision_output)
         reading = (
-            await check_formula_reading(vision_output.formula_latex or "", None, toolbox=self.toolbox)
+            await check_formula_reading(
+                vision_output.formula_latex or "", None,
+                owner=RegionOwner(self.manifest, element.id, self.ports), toolbox=self.toolbox,
+            )
             if vision_output.kind == "formula"
             else None
         )
@@ -348,15 +356,11 @@ async def _describe_all(
     unwrapped before it leaves the group, never handled as a common picture
     failure with a replan (spec §8.1, CA8).
     """
-    try:
-        async with asyncio.TaskGroup() as group:
-            tasks = [
-                group.create_task(enrichment.describe_one(position, element))
-                for position, element in enumerate(pictures, start=1)
-            ]
-    except ExceptionGroup as failed:
-        _raise_propagating(failed)
-        raise
+    async with propagating_task_group() as group:
+        tasks = [
+            group.create_task(enrichment.describe_one(position, element))
+            for position, element in enumerate(pictures, start=1)
+        ]
     return sum(task.result() for task in tasks)
 
 
@@ -717,24 +721,6 @@ def _record_picture_context(
         "surrounding_text",
         context.surrounding_text if keeps_context else (),
     )
-
-
-def _raise_propagating(failed: BaseException) -> None:
-    """Re-raise the first error of ``failed`` that must reach the executor.
-
-    ``asyncio.TaskGroup`` wraps every failure in an ``ExceptionGroup``; the
-    executor's own policy tests the exception type, so a cancellation, an
-    authority refusal, a wait timeout, a pending recovery or an invalid answer
-    is unwrapped here instead of being handled as an ordinary picture failure
-    (spec §8.1). The group's other failures keep their own handling.
-    """
-    pending: list[BaseException] = [failed]
-    while pending:
-        current = pending.pop(0)
-        if isinstance(current, PROPAGATING_ERRORS):
-            raise current
-        if isinstance(current, BaseExceptionGroup):
-            pending.extend(current.exceptions)
 
 
 def _set_or_clear(metadata: dict[str, Any], key: str, values: tuple[str, ...]) -> None:

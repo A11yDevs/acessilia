@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, cast
 
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
 from acessilia_core.agents.output_schemas import PageInspectionOutput, VisionOutput
+from acessilia_core.agents.salvage import RegionOwner
 from acessilia_core.agents.vision_agent import VisionAgent
 from acessilia_core.config import CoreConfig, ModelConfig, ToolboxConfig
 from acessilia_core.execution.models import MethodResult
@@ -33,6 +34,10 @@ from acessilia_core.manifest.derived import (
     record_visual_ownership,
 )
 from acessilia_core.manifest.models import Artifact, ManifestElement, ProcessingManifest
+from acessilia_core.pipeline.enrichment.formula_check import (
+    FormulaReading,
+    check_formula_reading,
+)
 from acessilia_core.pipeline.enrichment.formula_recording import separate_read_number
 from acessilia_core.pipeline.handlers.common import (
     _missing_obligation,
@@ -42,7 +47,6 @@ from acessilia_core.pipeline.handlers.common import (
 )
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_render
 from acessilia_core.ports import RegionCache, RunPorts, region_cache_for
-from acessilia_core.toolbox.formula_reading import FormulaReading, check_formula_reading
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.errors import (
     ToolboxOperationCancelled,
@@ -120,6 +124,7 @@ def _inspect_region(
     region_cache: RegionCache | None,
     toolbox: ToolboxConfig,
     models: ModelConfig,
+    owner: RegionOwner,
 ) -> VisionOutput | None:
     async def inspect():
         agent = VisionAgent(
@@ -127,7 +132,7 @@ def _inspect_region(
         )
         return await agent.describe_region(
             image_bytes=image, classification="embedded_image", page_num=number,
-            total_pages=total_pages, mode=mode, full_budget=True,
+            total_pages=total_pages, mode=mode, full_budget=True, owner=owner,
         )
 
     return run_sync(inspect())
@@ -233,6 +238,7 @@ def _inspect_region_target(
         region_cache=region_cache_for(ports, config.vision),
         toolbox=config.toolbox,
         models=config.models,
+        owner=RegionOwner(manifest, element.id, ports),
     )
     if not isinstance(output, VisionOutput):
         raise ValueError(f"Region inspection failed for {element.id}")
@@ -245,7 +251,9 @@ def _inspect_region_target(
     if not text.strip():
         raise ValueError(f"Region inspection returned empty content for {element.id}")
     reading = (
-        run_sync(check_formula_reading(text, None, toolbox=config.toolbox))
+        run_sync(check_formula_reading(
+            text, None, owner=RegionOwner(manifest, element.id, ports), toolbox=config.toolbox
+        ))
         if output.kind == "formula"
         else None
     )

@@ -10,6 +10,8 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - O número sai do LaTeX assim que o modelo responde, também numa imagem ou região lida como
   fórmula. O passo de fórmulas não tem mais alvos só para separar um número: a extração já
   separa os dela (`document.structure.arrange@1`).
+- Cada conferência é registrada no journal e tem sua decisão gravada para o seu elemento, e
+  segue `TOOLBOX_VERIFY_AUTHORITY`. Uma falha deixa o marcador repetível de sempre.
 - Se a Toolbox não responder, uma fórmula com camada de texto fica com ela e registra
   `recognizer_unavailable`, não uma recusa. Sem camada de texto, a leitura fica como veio.
 - Um job em andamento pode manter um número dentro do LaTeX; as exportações ainda o reconhecem.
@@ -29,8 +31,16 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - Quando todas as tentativas do modelo de visão deixam uma descrição cortada, o Core aproveita
   a parte que chegou. O `document.visual.context@1` agora corta a repetição dela; o Core o
   fazia com o Docstruct. O `document.text.guard_repetition@1` continua depreciado.
+- Isto substitui a exceção local mantida como OQ-4 da #1135.
+- O texto inteiro vai em uma requisição. Um texto com mais de 6.000 caracteres exige uma
+  Toolbox com o acessilia-toolbox#385; uma anterior o recusa, e a descrição não é aproveitada.
+- A chamada é registrada no journal para o seu elemento, sua decisão é gravada e ela segue
+  `TOOLBOX_VERIFY_AUTHORITY`, como as outras chamadas a essa capacidade.
 - Se a Toolbox não responder, essa descrição não é aproveitada: a imagem é registrada como não
-  descrita, como quando não há nada a aproveitar.
+  descrita, a falha cita as duas causas e o resultado não vai para o cache.
+- Nas etapas de fórmulas, um cancelamento, uma recusa de autoridade, um tempo de espera
+  esgotado, uma recuperação pendente ou uma resposta inválida agora chega ao executor com o
+  próprio tipo, como já acontecia com as imagens.
 
 ## 0.3.89 — a Toolbox divide a caixa de um bloco de versos separado (#1305)
 

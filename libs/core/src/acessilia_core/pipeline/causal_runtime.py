@@ -53,6 +53,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Protocol
 
+from acessilia_core.agents.salvage import RegionOwner
 from acessilia_core.agents.vision_agent import VisionAgent
 from acessilia_core.blocking import run_blocking
 from acessilia_core.config import CoreConfig
@@ -178,6 +179,7 @@ async def run_causal_formulas(
     vision = vision_formula_reader(
         VisionAgent(mode=mode, region_cache=ports.region_cache, toolbox=config.toolbox, models=config.models),
         run_breaker(ports, config.vision), total_pages=len(manifest.pages), mode=mode,
+        owner=lambda region: RegionOwner(manifest, region, ports, is_element=False),
     )
     store = JobCausalCheckpointStore(ports.checkpoints) if ports.checkpoints is not None else None
     work = manifest.model_copy(deep=True)
@@ -185,7 +187,7 @@ async def run_causal_formulas(
         result = await run_blocking(
             run_causal_formula_stage, work, config=config, snapshot=snapshot, source_file=source_path,
             data_dir=config.paths.data_dir, planner=CausalPlanningEngine(fast_downward=fast_downward),
-            store=store, vision=vision, incompatible="restart", corrupted="reject",
+            store=store, vision=vision, ports=ports, incompatible="restart", corrupted="reject",
         )
     except FALLBACKS as exc:
         outcome = "unavailable" if isinstance(exc, CausalCatalogueUnavailable) else "error"
