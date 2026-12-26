@@ -85,7 +85,8 @@ def verbalize_formula(element: ManifestElement, *, toolbox: ToolboxConfig) -> st
 class FormulaProduction(Protocol):
     """A per-formula production: :func:`convert_formula` or :func:`verbalize_formula`."""
 
-    def __call__(self, element: ManifestElement, *, toolbox: ToolboxConfig) -> str: ...
+    def __call__(self, element: ManifestElement, *, toolbox: ToolboxConfig) -> str:
+        """The result for ``element``, empty when the Toolbox gives none."""
 
 
 class FormulaMethodHandler(Protocol):
