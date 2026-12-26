@@ -2,6 +2,17 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.91 — the Toolbox adds the object markers (#1305)
+
+- With `OBJECT_MARKERS_ENABLED` or the job's `object_markers`, the four exports ask the
+  Toolbox to enclose each picture, table and formula in markers. The Core did it before the
+  call. The delivered files do not change, except that an object the format leaves out no
+  longer leaves its markers behind.
+- An answer to another export of the same document, such as the one without markers, is
+  refused before its file is downloaded. The Core requires `acessilia-sdk>=0.9.1,<0.10`.
+- **Update the Toolbox first**: an older one refuses an export with markers. Exports without
+  them send the same request as before.
+
 ## 0.3.90 — the Toolbox cuts the repetition of a salvaged description (#1305)
 
 - When every try of the vision model leaves a description cut off, the Core keeps the part

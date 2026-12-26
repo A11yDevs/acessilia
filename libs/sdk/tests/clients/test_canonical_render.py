@@ -49,6 +49,14 @@ def _reference(content: bytes, media_type: str) -> dict:
     return {"artifact_id": digest, "media_type": media_type, "size_bytes": len(content)}
 
 
+def _parts(request) -> dict[str, bytes]:
+    head = b"Content-Type: " + request.headers["content-type"].encode() + b"\r\n\r\n"
+    return {
+        part.get_param("name", header="content-disposition"): part.get_payload(decode=True)
+        for part in message_from_bytes(head + request.content).get_payload()
+    }
+
+
 class Toolbox:
     """The answer to one format's export and its stored file."""
 
@@ -59,6 +67,8 @@ class Toolbox:
         self.stored = client_cls.magic + b" a file"
         self.recovery: object = dict(COMPLETE)
         self.version = 2
+        #: What the provenance names, in place of the request that was sent.
+        self.named: list[str] | None = None
         router._assert_all_called = False
         self.execute = router.post(
             f"{BASE_URL}/v1/capabilities/{client_cls.capability}:execute"
@@ -67,7 +77,8 @@ class Toolbox:
             side_effect=lambda _request: httpx.Response(200, content=self.stored)
         )
 
-    def _answer(self, _request) -> httpx.Response:
+    def _answer(self, request) -> httpx.Response:
+        named = self.named or ["sha256:" + hashlib.sha256(_parts(request)["file"]).hexdigest()]
         return httpx.Response(200, json={
             "status": "succeeded",
             "capability": f"{self.client.capability}@{self.version}",
@@ -81,7 +92,7 @@ class Toolbox:
                 "artifact": _reference(self.stored, self.media_type),
                 "receipt": _reference(b"{}", "application/json"),
             },
-            "provenance": {"provider_version": "1.1.0"},
+            "provenance": {"provider_version": "1.1.0", "input_fingerprints": named},
         })
 
     async def export(self, output, **options):
@@ -89,12 +100,7 @@ class Toolbox:
 
     def sent(self) -> dict[str, bytes]:
         """The parts of the last multipart request, by field name."""
-        request = self.execute.calls.last.request
-        head = b"Content-Type: " + request.headers["content-type"].encode() + b"\r\n\r\n"
-        return {
-            part.get_param("name", header="content-disposition"): part.get_payload(decode=True)
-            for part in message_from_bytes(head + request.content).get_payload()
-        }
+        return _parts(self.execute.calls.last.request)
 
 
 @pytest.fixture(params=[ToolboxDocxClient, ToolboxPdfUaClient], ids=["docx", "pdf_ua"])
@@ -135,9 +141,12 @@ async def test_the_canonical_document_goes_to_version_2(toolbox, tmp_path):
 async def test_the_recovery_of_a_pdf_is_authorized_by_the_caller(pdf, tmp_path):
     pdf.recovery = dict(RECOVERED)
 
-    result = await pdf.export(tmp_path / "doc.pdf", max_attempts=2)
+    words = {"image": "Bild", "table": "Tabelle", "math": "Formel"}
+    result = await pdf.export(tmp_path / "doc.pdf", max_attempts=2, object_markers=words)
 
-    recovery = json.loads(pdf.sent()["file"])["authorization"]["recovery"]
+    authorization = json.loads(pdf.sent()["file"])["authorization"]
+    assert authorization["options"]["object_markers"] == words
+    recovery = authorization["recovery"]
     assert recovery == {"policy": "degrade_math", "max_attempts": 2}
     assert result["document"]["recovery"] == RECOVERED
 
@@ -182,6 +191,22 @@ async def test_a_recovery_nobody_authorized_is_refused(pdf, tmp_path):
     pdf.recovery = dict(RECOVERED)
     with pytest.raises(ToolboxContractViolation, match="recovery report"):
         await pdf.export(tmp_path / "doc.pdf")
+
+
+@pytest.mark.asyncio
+async def test_the_answer_to_the_export_without_markers_is_refused(toolbox, tmp_path):
+    output = tmp_path / "file"
+    answer = await toolbox.export(output)
+    output.write_bytes(b"previous")
+    downloads = toolbox.artifact.call_count
+    toolbox.named = answer["provenance"]["input_fingerprints"]
+
+    words = {"image": "Bild", "table": "Tabelle", "math": "Formel"}
+    with pytest.raises(ToolboxContractViolation, match="did not answer the request"):
+        await toolbox.export(output, object_markers=words)
+
+    assert toolbox.artifact.call_count == downloads
+    assert output.read_bytes() == b"previous"
 
 
 @pytest.mark.asyncio

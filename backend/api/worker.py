@@ -24,7 +24,7 @@ from acessilia_core.export.exporters.audio_exporter import export_mp3
 from acessilia_core.export.exporters.docx_exporter import export_docx
 from acessilia_core.export.exporters.pdf_exporter import export_pdf_ua
 from acessilia_core.export.exporters.txt_exporter import export_txt
-from acessilia_core.export.markers import with_object_markers
+from acessilia_core.export.markers import object_marker_words
 from acessilia_core.export.pandoc_exporter import export_accessible_document
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
@@ -379,17 +379,16 @@ class JobExecutor:
         paths: dict[str, Path | None] = {}
         completed_formats: list[str] = []
         optional_errors: list[str] = []
-        # The stored result keeps the original canonical; the delivered formats
-        # carry the markers.
-        delivered = with_object_markers(canonical, job.object_markers, export)
+        # Only the delivered files carry the markers, which the Toolbox adds.
+        markers = object_marker_words(job.object_markers, export)
         check_cancelled = functools.partial(state_manager.verificar_cancelamento, task_id)
         always_exports = {
             TXT.spec.id: lambda path, span: self._run_in_executor(
-                export_txt, delivered, path, job.filename, toolbox=toolbox,
+                export_txt, canonical, path, job.filename, toolbox=toolbox, object_markers=markers,
                 check_cancelled=check_cancelled, on_receipt=_receipt_recorder(span),
             ),
             HTML.spec.id: lambda path, span: self._run_in_executor(
-                export_accessible_document, delivered, path,
+                export_accessible_document, canonical, path, object_markers=markers,
                 format_name=HTML.spec.id, title=base, profile_name=HTML.spec.id, toolbox=toolbox,
                 check_cancelled=check_cancelled, on_receipt=_receipt_recorder(span),
             ),
@@ -413,10 +412,10 @@ class JobExecutor:
                         task_id, span=export_span, enabled=getattr(export, requires_flag),
                         stage=stage, progress=progress,
                         export_fn=functools.partial(
-                            exporter, export=export, toolbox=toolbox,
+                            exporter, export=export, toolbox=toolbox, object_markers=markers,
                             check_cancelled=check_cancelled, on_receipt=_receipt_recorder(export_span),
                         ),
-                        canonical=delivered, path=path, filename=job.filename,
+                        canonical=canonical, path=path, filename=job.filename,
                         format_name=step.format_id, failed_log=failed_log, skipped_log=skipped_log,
                         completed_formats=completed_formats, optional_errors=optional_errors,
                         optional=step.optional,

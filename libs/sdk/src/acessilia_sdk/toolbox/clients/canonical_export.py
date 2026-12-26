@@ -4,7 +4,7 @@ The caller sends the document and the profile it authorizes; the Toolbox
 normalizes, validates, filters and renders it, and stores the file and its
 receipt as artifacts. This client only moves and checks: the request is built
 from what the caller gives, the ``artifact/canonical-export-result@1`` answer
-must name the same source, format and profile, and the file is downloaded and
+must name the same request, source, format and profile, and the file is downloaded and
 verified from the endpoint that served the call. The receipt is not downloaded;
 its ``artifact_id`` is the digest of the evidence. Which runtime versions are
 acceptable is the caller's decision, from the envelope's ``provenance``.
@@ -142,6 +142,7 @@ class CanonicalDocumentClient(ToolboxCapabilityClient):
                 raise ToolboxContractViolation(
                     f"{expected.capability} answered as another {name} than the one called"
                 )
+        _check_request_identity(result.get("provenance"), payload, expected)
         artifact = _checked_artifact(result.get("document"), source, expected)
         if check_result is not None:
             check_result(result["document"])
@@ -171,6 +172,7 @@ class ToolboxCanonicalExportClient(CanonicalDocumentClient):
         revision: str,
         lang: str,
         labels: Mapping[str, str] | None = None,
+        object_markers: Mapping[str, str] | None = None,
         use_remote_cache: bool | None = None,
     ) -> dict[str, Any]:
         """Render ``document`` and write the verified file to ``output_path``.
@@ -180,6 +182,9 @@ class ToolboxCanonicalExportClient(CanonicalDocumentClient):
         ``labels`` localizes the text the HTML page adds
         (``table_of_contents``, ``image_description``, ``table_region``); without
         it the page carries English labels, and TXT accepts none.
+        ``object_markers`` gives the word (``image``, ``table``, ``math``) of the
+        markers that enclose each object; without it nothing is marked. A Toolbox
+        that does not know the option refuses the request.
 
         Returns the response envelope. Its ``document`` follows
         ``artifact/canonical-export-result@1`` and its ``provenance`` reports
@@ -195,6 +200,8 @@ class ToolboxCanonicalExportClient(CanonicalDocumentClient):
         options: dict[str, Any] = {"lang": lang}
         if labels is not None:
             options["labels"] = dict(labels)
+        if object_markers is not None:
+            options["object_markers"] = dict(object_markers)
         return await self._export_document(
             document,
             output_path,
@@ -206,6 +213,21 @@ class ToolboxCanonicalExportClient(CanonicalDocumentClient):
             recovery="none",
             max_request_bytes=MAX_REQUEST_BYTES,
             use_remote_cache=use_remote_cache,
+        )
+
+
+def _check_request_identity(provenance: Any, payload: bytes, expected: ExpectedExport) -> None:
+    """Refuse the answer to another request about the same document.
+
+    ``source`` names only the document, so it does not tell apart two requests
+    that differ in an option, such as the object markers. The Toolbox names the
+    whole request it executed, also when the answer comes from its cache or from
+    a recovered operation.
+    """
+    named = provenance.get("input_fingerprints") if isinstance(provenance, dict) else None
+    if named != ["sha256:" + hashlib.sha256(payload).hexdigest()]:
+        raise ToolboxContractViolation(
+            f"{expected.capability} did not answer the request that was sent"
         )
 
 

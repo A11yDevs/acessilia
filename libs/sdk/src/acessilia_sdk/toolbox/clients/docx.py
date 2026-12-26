@@ -34,6 +34,7 @@ class ToolboxDocxClient(CanonicalRenderClient):
         *,
         revision: str,
         lang: str,
+        object_markers: Mapping[str, str] | None = None,
         use_remote_cache: bool | None = None,
     ) -> dict[str, Any]:
         """Render ``document`` and write the verified file to ``output_path``.
@@ -51,6 +52,7 @@ class ToolboxDocxClient(CanonicalRenderClient):
             revision=revision,
             lang=lang,
             max_attempts=0,
+            object_markers=object_markers,
             use_remote_cache=use_remote_cache,
         )
 

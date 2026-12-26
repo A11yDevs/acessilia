@@ -7,6 +7,13 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
 
 ## Não lançado
 
+- **Adicionado** `ToolboxCanonicalExportClient`, `ToolboxDocxClient` e `ToolboxPdfUaClient`
+  recebem `object_markers`, as palavras dos marcadores em torno de cada imagem, tabela e
+  fórmula (#1305). Uma Toolbox sem a opção recusa o pedido. A versão em desenvolvimento é
+  a 0.9.1, para que um Core que usa a opção possa exigi-la.
+- **Alterado** As quatro exportações recusam, antes do download, uma resposta cujo
+  `provenance.input_fingerprints` não identifique os bytes enviados (#1305). O `source`
+  identifica só o documento, não as opções.
 - **Alterado** O provedor padrão de `audio.synthesize` é o `piper-tts` (ADR-0045);
   era o `edge-tts`. `ToolboxAudioClient.synthesize` aceita ficar sem `voice` para usar a
   voz padrão do provedor.
