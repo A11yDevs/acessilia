@@ -227,9 +227,9 @@ def _headed(*texts):
 @pytest.mark.parametrize(("body", "warnings"), [
     # Docling's reading of a header of three columns over a row of five cells.
     ([
-        _row("Etapa", "Responsável", "", "", "Prazo"),
-        _row("Coleta", "", "Equipe A", "", "2 dias"),
-        _row("Análise", "Equipe B", "", "Equipe C 5 dias", "Urgente"),
+        _row("Stage", "Owner", "", "", "Deadline"),
+        _row("Collect", "", "Team A", "", "2 days"),
+        _row("Analyse", "Team B", "", "Team C 5 days", "Urgent"),
     ], 1),
     ([_headed("a", "", "c"), _row("1", "2", "3")], 1),
     ([_row("a", "b", "c"), _row("1", "2", "3")], 0),
