@@ -244,6 +244,38 @@ def test_the_first_row_is_examined_as_the_header_the_exports_make_of_it(body, wa
     assert _doubtful({"body": body}) == warnings
 
 
+def _tall(text, rows=2):
+    return {"text": text, "rowspan": rows}
+
+
+@pytest.mark.parametrize(("table", "warnings"), [
+    # The exports take the first row as the header, and the cell below loses its column.
+    ({"body": [_row(_tall("a"), "", "c"), _row("1", "")]}, 1),
+    ({"body": [_row(_tall("a"), "b", "c"), _row("1", "2")]}, 1),
+    ({"header": [_row(_tall("a"), "b")], "body": [_row("1")]}, 1),
+    # Both ends of the span are in one section.
+    ({"header": [_row(_tall("a"), "b"), _row("c")], "body": [_row("1", "2")]}, 0),
+    ({"body": [_row("a", "b"), _row(_tall("1"), "2"), _row("3")]}, 0),
+    # The span is too long, but the rows below are full or say where their cells are.
+    ({"header": [_row(_tall("a"), "b")], "body": [_row("1", "2")]}, 0),
+    ({"header": [_row(_tall("a"), "b")], "body": [_row(_at("1", 1))]}, 0),
+], ids=["unnamed", "all-named", "marked", "in-header", "in-body", "full-rows", "positions"])
+def test_a_header_cell_that_spans_into_the_body_is_one_warning(table, warnings):
+    assert _doubtful(table) == warnings
+
+
+@pytest.mark.parametrize("section", ["header", "body"])
+def test_the_finding_names_the_section_that_holds_the_header_row(section):
+    rows = [*PADDED["header"], *PADDED["body"]]
+    table = PADDED if section == "header" else {"body": rows}
+
+    [found] = [
+        kwargs for msgid, kwargs in audit_canonical_document(_table(table))["WARNING"]
+        if msgid == MSG_TABLE_AST_WIDTH_INCONSISTENT
+    ]
+    assert (found["section_name"], found["row_index"]) == (section, 0)
+
+
 @pytest.mark.parametrize("section", ["header", "body"])
 @pytest.mark.parametrize("cell", [
     None, 3, {}, {"text": None}, {"text": "x", "metadata": None}, {"text": "x", "colspan": 0},

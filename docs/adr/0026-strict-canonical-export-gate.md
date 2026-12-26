@@ -98,7 +98,8 @@ of them failed the whole job at the TXT, after the plan had accepted it.
   columns the body fills ([#1307](https://github.com/A11yDevs/acessilia/issues/1307)):
   there the reading padded uneven rows into one grid, so every row has the same width.
   From 0.6.8 the header is the one the exports use, which is the first row when the
-  reading marks none.
+  reading marks none. A header cell that spans down into a shorter body row is reported
+  too: the sections are placed apart, so that row loses its columns.
 - What decides is whether the content can be delivered without losing text:
 
   | What the audit finds | Result |

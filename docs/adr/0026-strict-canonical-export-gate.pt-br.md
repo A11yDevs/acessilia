@@ -97,7 +97,9 @@ Bastava um deles para o job inteiro falhar no TXT, depois de o plano o ter aceit
   ([#1307](https://github.com/A11yDevs/acessilia/issues/1307)): nesse caso a leitura
   completou linhas desiguais até uma grade só, e todas têm a mesma largura.
   A partir do 0.6.8 o cabeçalho é o que as exportações usam: a primeira linha, quando a
-  leitura não marca nenhum.
+  leitura não marca nenhum. Uma célula do cabeçalho que se estende até uma linha mais curta
+  do corpo também é avisada: as seções são posicionadas à parte, e essa linha perde as
+  suas colunas.
 - O que decide é se o conteúdo pode ser entregue sem perder texto:
 
   | O que a auditoria encontra | Resultado |

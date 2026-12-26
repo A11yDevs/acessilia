@@ -744,6 +744,29 @@ def text_without_header(table_ast: dict[str, Any]) -> bool:
         return False
 
 
+def header_span_enters_body(table_ast: dict[str, Any]) -> bool:
+    """Whether a header cell spans down into a body whose rows count on it.
+
+    Each section is placed on its own columns, so the first body row, short of the
+    cell above it, loses its positions. It happens when the exports take the first
+    row of the body as the header. A span too long over full rows moves nothing.
+
+    It never raises, as ``text_without_header``.
+    """
+    header, body, _ = split_header_and_body(normalize_table_ast(table_ast) or {})
+    try:
+        first_row = max((max(row, default=-1) + 1 for row in _project_text_rows(body[:1])), default=0)
+        if not first_row < len(_effective_headers(header)):
+            return False
+    except ValueError:
+        return False
+    return any(
+        cell.get("rowspan", 1) > len(header) - index
+        for index, row in enumerate(header)
+        for cell in row["cells"]
+    )
+
+
 def _has_text_without_header(header: list[dict[str, Any]], body: list[dict[str, Any]]) -> bool:
     headers = _effective_headers(header)
     named = [column for column, text in enumerate(headers) if text.strip()]

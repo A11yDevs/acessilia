@@ -16,6 +16,7 @@ from docstruct.schemas import accessible_document_schema
 from docstruct.sections import explicit_section_title
 from docstruct.tables.ast import (
     effective_section_row_widths,
+    header_span_enters_body,
     row_header_column_count,
     text_without_header,
 )
@@ -372,6 +373,8 @@ def _reading_findings(block: dict[str, Any]) -> list[FindingTuple]:
     list of commands), and the text of a table whose rows span different widths
     reaches every format. A header that names only some of the columns the body
     fills is reported as a header of another width: its empty cells are padding.
+    So is a header cell that spans down into the body. The finding names the section
+    that holds the row, which is the body when the reading marks no header.
     """
     block_id = block.get("id")
     if block.get("type") == "code" and _indentation_lost(str(block.get("text") or "")):
@@ -395,11 +398,11 @@ def _reading_findings(block: dict[str, Any]) -> list[FindingTuple]:
             for row_index, width in enumerate(widths)
             if width != widths[0]
         )
-    if not findings and text_without_header(table_ast):
+    if not findings and (text_without_header(table_ast) or header_span_enters_body(table_ast)):
         findings.append(
             Finding(
                 MSG_TABLE_AST_WIDTH_INCONSISTENT,
-                section_name="header",
+                section_name="header" if table_ast.get("header") else "body",
                 block_id=block_id,
                 row_index=0,
             )
