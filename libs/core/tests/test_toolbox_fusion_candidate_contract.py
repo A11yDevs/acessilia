@@ -183,7 +183,7 @@ def test_corrupt_source_structure_is_refused():
         fc.verify_fusion_candidate(encoded, request=request)
 
 
-@pytest.mark.parametrize("docstruct", ["0.6.3", "0.6.4", "0.6.5", "0.6.6", "0.6.7"])
+@pytest.mark.parametrize("docstruct", ["0.6.3", "0.6.4", "0.6.5", "0.6.6", "0.6.7", "0.6.8"])
 @pytest.mark.parametrize("item", CASES, ids=lambda item: item["name"])
 def test_supported_docstruct_versions_are_accepted_and_recorded(item, docstruct):
     request, encoded = exchange_for(item, docstruct=docstruct)

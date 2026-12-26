@@ -175,7 +175,6 @@ def test_text_under_a_column_without_a_header_is_one_warning():
         {"header": [_row("a", {"text": "b", "colspan": 2})], "body": [_row("1", "2", "3")]},
         id="spanning-header",
     ),
-    pytest.param({"body": [_row("a", "", "c"), _row("1", "2", "3")]}, id="no-header"),
 ])
 def test_an_unnamed_column_with_a_good_reason_has_no_warning(table):
     assert _doubtful(table) == 0
@@ -221,6 +220,30 @@ def test_spans_levels_and_positions_decide_which_column_is_unnamed(table, warnin
     assert _doubtful(table) == warnings
 
 
+def _headed(*texts):
+    return _row(*({"text": text, "header": True} for text in texts))
+
+
+@pytest.mark.parametrize(("body", "warnings"), [
+    # Docling's reading of a header of three columns over a row of five cells.
+    ([
+        _row("Etapa", "Responsável", "", "", "Prazo"),
+        _row("Coleta", "", "Equipe A", "", "2 dias"),
+        _row("Análise", "Equipe B", "", "Equipe C 5 dias", "Urgente"),
+    ], 1),
+    ([_headed("a", "", "c"), _row("1", "2", "3")], 1),
+    ([_row("a", "b", "c"), _row("1", "2", "3")], 0),
+    # The first column holds the row headers, so no row is a header.
+    ([
+        _row({"text": "a", "header": True, "scope": "row"}, "", "x"),
+        _row({"text": "b", "header": True, "scope": "row"}, "1", "y"),
+    ], 0),
+    ([_row("a", "", "c")], 0),
+], ids=["read-as-body", "marked-cells", "all-named", "row-headers", "one-row"])
+def test_the_first_row_is_examined_as_the_header_the_exports_make_of_it(body, warnings):
+    assert _doubtful({"body": body}) == warnings
+
+
 @pytest.mark.parametrize("section", ["header", "body"])
 @pytest.mark.parametrize("cell", [
     None, 3, {}, {"text": None}, {"text": "x", "metadata": None}, {"text": "x", "colspan": 0},
@@ -250,6 +273,9 @@ def test_the_audit_survives_malformed_rows(table):
     ("pt", "Quadro 2: Prazos", ["Quadro 2: Prazos", "Linha 1: a: 1", "Rodapé: fim"]),
     ("en", "Table 1. Dates", ["Table 1. Dates", "Row 1: a: 1", "Footer: fim"]),
     ("en-US", "Dates", ["Table: Dates", "Row 1: a: 1", "Footer: fim"]),
+    ("pt", "Tabela:Prazos", ["Tabela:Prazos", "Linha 1: a: 1", "Rodapé: fim"]),
+    ("en", "TABLE 1:Dates", ["TABLE 1:Dates", "Row 1: a: 1", "Footer: fim"]),
+    ("pt", "Quadro-resumo", ["Tabela: Quadro-resumo", "Linha 1: a: 1", "Rodapé: fim"]),
     (None, "Tablets sold", ["Table: Tablets sold", "Row 1: a: 1", "Footer: fim"]),
 ])
 def test_the_labels_of_a_table_in_txt(language, caption, expected):

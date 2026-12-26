@@ -34,6 +34,7 @@ SUPPORTED_RUNTIMES = (
     ("1.1.1", "0.6.5"),
     ("1.1.1", "0.6.6"),
     ("1.1.1", "0.6.7"),
+    ("1.1.1", "0.6.8"),
 )
 MAX_TARGETS = TextNormalizationRequest._rule["properties"]["targets"]["maxItems"]
 # Published adapter limit; it covers the complete serialized request, not text length.
