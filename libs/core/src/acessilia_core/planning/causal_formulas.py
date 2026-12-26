@@ -31,7 +31,7 @@ Evidence per predicate (ADR-0037, "Semantics of facts"):
   (``formula_reading_failed``). math.recognize is tried once per crop; its
   refusal or failure leaves the crop to the vision reader;
 - ``has-mathml`` / ``has-speech``: a non-empty text result that is still
-  current under the document's variables (``conversion_is_current``);
+  current for the formula's content (``conversion_is_current``);
 - ``degradation-allowed``: policy, stated by the caller
   (``allow_degraded_delivery``) and given only when the snapshot cannot offer
   the full route. It does not depend on the initial LaTeX: the degraded action
@@ -48,12 +48,12 @@ current refusal by the vision reader, or by the renderer with no current
 crop), are outside the goals: the closed loop reports them as
 ``needs-review``. A legacy ``text-layer`` record alone is history, not a
 refusal: such a formula is read again.
-``observe_formulas`` is the same projection without the policy facts, which the executor confirms effects with; each call reads the
-document's variables again, a cost to measure on long documents (#1010).
+``observe_formulas`` is the same projection without the policy facts, which the
+executor confirms effects with. The variables of the document change no fact:
+the assembly converts again what they mark (#1305).
 
-Not yet guaranteed here, and gates of the wiring (#1012): the variable context
-is the manifest's, not the delivered payload's; the runtime must route
-``needs-review`` formulas to human review. A result's validity is checked
+Not yet guaranteed here, and a gate of the wiring (#1012): the runtime must
+route ``needs-review`` formulas to human review. A result's validity is checked
 against the content revision its provenance records (``conversion_is_current``).
 """
 
@@ -74,10 +74,7 @@ from acessilia_core.pipeline.enrichment.formula_evidence import (
     FormulaEvidence,
     has_read_latex,
 )
-from acessilia_core.pipeline.formula_conversions import (
-    conversion_is_current,
-    document_variables,
-)
+from acessilia_core.pipeline.formula_conversions import conversion_is_current
 from acessilia_core.planning.fragments import ComposedDomain, DomainFragment, compose
 from acessilia_core.planning.pddl_sexpr import SExpr
 from acessilia_core.planning.pddl_symbols import symbol_table
@@ -230,7 +227,6 @@ def formula_facts(
     element: ManifestElement,
     *,
     renderable: bool,
-    variables: frozenset[str],
     degradation_allowed: bool,
     source_sha256: str,
     strict: bool = False,
@@ -244,9 +240,8 @@ def formula_facts(
         facts.append("has-latex")
     else:
         facts.extend(_reading_facts(element, renderable=renderable, source_sha256=source_sha256))
-    marked: dict[frozenset[str], str] = {}
     for key, predicate in (("mathml", "has-mathml"), ("verbalization", "has-speech")):
-        if conversion_is_current(element, key, variables, marked, strict=strict):
+        if conversion_is_current(element, key, strict=strict):
             facts.append(predicate)
     if degradation_allowed:
         facts.append("degradation-allowed")
@@ -297,14 +292,13 @@ def observe_formulas(manifest: ProcessingManifest, element_ids: Iterable[str]) -
     PR 3b). An id that is no formula of the manifest any more observes nothing.
     """
     renderable = manifest.source.media_type in RENDER_MEDIA_TYPES
-    variables = document_variables(manifest)
     wanted = set(element_ids)
     strict = strict_evidence(manifest)
     observed = {element_id: frozenset[str]() for element_id in wanted}
     for element in manifest.elements:
         if element.id in wanted and element.type == "formula":
             observed[element.id] = frozenset(
-                formula_facts(element, renderable=renderable, variables=variables, degradation_allowed=False,
+                formula_facts(element, renderable=renderable, degradation_allowed=False,
                               source_sha256=manifest.source.sha256, strict=strict)
             )
     return observed
@@ -401,7 +395,6 @@ def compile_formula_problem(
     formulas = pilot_formulas(manifest)
     symbols = symbol_table([element.id for element in formulas], "formula", {})
     renderable = manifest.source.media_type in RENDER_MEDIA_TYPES
-    variables = document_variables(manifest)
     degradation_allowed = allow_degraded_delivery and not full_route() <= snapshot
     strict = strict_evidence(manifest)
     done = set(delivered)
@@ -409,7 +402,7 @@ def compile_formula_problem(
         [f"({predicate} {symbols[element.id]})"
          for element in formulas
          for predicate in formula_facts(
-             element, renderable=renderable, variables=variables, degradation_allowed=degradation_allowed,
+             element, renderable=renderable, degradation_allowed=degradation_allowed,
              source_sha256=manifest.source.sha256, strict=strict,
          )]
         + [f"(formula-delivered {symbols[element.id]})" for element in formulas if element.id in done]

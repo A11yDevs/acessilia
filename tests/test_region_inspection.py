@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import fitz
 import pytest
 from assembly_support import assembled_pages, delivered, delivered_payload
-from visual_context_support import PROPAGATED
+from visual_context_support import propagated_errors
 
 from acessilia_core.agents.model_calls import ModelCallRejected, current_model_calls
 from acessilia_core.agents.output_schemas import VisionOutput
@@ -272,7 +272,7 @@ def test_an_inspected_formula_leaves_its_number_apart(inspection):
     assert updated.metadata["latex_markup"] is True
 
 
-@pytest.mark.parametrize("error", PROPAGATED)
+@pytest.mark.parametrize("error", propagated_errors())
 def test_an_error_of_the_formula_check_escapes_the_region_method(inspection, visual_context, error):
     """RV-01 (#1320): a failed method would let the executor replan into another one."""
     manifest, _, vision = inspection

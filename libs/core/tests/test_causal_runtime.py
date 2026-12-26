@@ -19,7 +19,7 @@ from test_causal_catalogue import pilot_snapshot
 from test_causal_checkpoint_store import MemoryCheckpoints
 from test_causal_stage import MATHML, _obligation, _writer
 from test_payload_elements_characterization import _element, _manifest, _plan, _report
-from visual_context_support import PROPAGATED
+from visual_context_support import propagated_errors
 
 from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.execution.causal_actions import (
@@ -334,7 +334,7 @@ def test_anything_but_an_expected_failure_propagates(tmp_path, planner, stage, m
         _run(manifest, source, tmp_path, planner)
 
 
-@pytest.mark.parametrize("error", PROPAGATED)
+@pytest.mark.parametrize("error", propagated_errors())
 def test_a_toolbox_error_stops_the_job_undecided_and_a_resume_goes_on(tmp_path, planner, stage, error):
     """RV-01 (#1320): no fallback and no terminal outcome; the pending call is reconciled."""
     checkpoints = MemoryCheckpoints()

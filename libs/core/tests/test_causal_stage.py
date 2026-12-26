@@ -48,7 +48,6 @@ from acessilia_core.pipeline.enrichment.formula_evidence import (
 from acessilia_core.pipeline.formula_conversions import (
     FORMULA_CONVERSION_CONTEXT,
     conversion_is_current,
-    document_variables,
     record_conversion,
 )
 from acessilia_core.pipeline.obligations import (
@@ -71,11 +70,10 @@ MATHML = "<math><mi>a</mi></math>"
 def _writer(key, value, calls):
     def handler(manifest, element_ids):
         calls.append(key)
-        variables = document_variables(manifest)
         for element in manifest.elements:
             if element.id in element_ids:
                 element.metadata[key] = value
-                record_conversion(element, key, value, variables)
+                record_conversion(element, key, value)
         return ActionOutcome("succeeded")
 
     return handler
@@ -285,7 +283,7 @@ def test_the_strict_mode_reads_neither_a_legacy_reading_nor_the_latex_flag(tmp_p
     current.metadata["formula_recognition"] = {"method": "math.recognize", "revision": content_revision(current)}
 
     def latex(element, strict):
-        return "has-latex" in formula_facts(element, renderable=True, variables=frozenset(), degradation_allowed=False,
+        return "has-latex" in formula_facts(element, renderable=True, degradation_allowed=False,
                                             source_sha256="a" * 64, strict=strict)
 
     assert latex(plain, False) and latex(legacy, False) and latex(current, False)
@@ -325,12 +323,12 @@ def test_a_stage_run_again_resumes_from_the_checkpoint_and_calls_nothing_again(t
 def test_a_crop_artifact_of_another_formula_is_no_crop_of_this_one(tmp_path):
     manifest, _ = _job(tmp_path, _formula())
     element = _unread_formula(manifest, "f2", tmp_path)
-    facts = formula_facts(element, renderable=True, variables=frozenset(), degradation_allowed=False,
+    facts = formula_facts(element, renderable=True, degradation_allowed=False,
                           source_sha256=manifest.source.sha256)
     assert "has-crop" in facts
     ref = element.metadata[CROP_REF]
     ref["path"] = ref["path"].replace(crop_scope(manifest.source.sha256, "f2"), crop_scope(manifest.source.sha256, "f1"))
-    facts = formula_facts(element, renderable=True, variables=frozenset(), degradation_allowed=False,
+    facts = formula_facts(element, renderable=True, degradation_allowed=False,
                           source_sha256=manifest.source.sha256)
     assert "has-crop" not in facts
 
@@ -406,7 +404,7 @@ def test_a_formula_the_loop_did_not_deliver_reopens_an_obligation_2_4_satisfied(
     if proven:  # every representation current, but no delivery confirmed: ready
         for key, value in (("mathml", MATHML), ("verbalization", "a times b")):
             element.metadata[key] = value
-            record_conversion(element, key, value, document_variables(manifest))
+            record_conversion(element, key, value)
     else:
         _unproven(element)
     obligation = manifest.obligations[0]
@@ -458,11 +456,10 @@ def test_a_formula_with_only_invalid_mathml_has_nothing_readable(tmp_path, calls
 def test_a_stale_conversion_is_derived_again_and_a_current_one_is_kept(tmp_path, calls):
     stale, current = _formula(), _formula("f2", text=r"x^2", reading_order=2)
     manifest, source = _job(tmp_path, stale, current)
-    variables = document_variables(manifest)
     for element in (stale, current):
         for key, value in (("mathml", MATHML), ("verbalization", "old")):
             element.metadata[key] = value
-            record_conversion(element, key, value, variables)
+            record_conversion(element, key, value)
     stale.text = r"a(b+c) = \frac{1}{3}"  # replaced without the invalidation
     result = _stage(manifest, source, tmp_path)
     assert result.report.formulas == {"f1": "delivered", "f2": "delivered"}
@@ -511,15 +508,15 @@ def test_an_obligation_created_for_a_delivered_formula_has_the_2_4_methods(tmp_p
 )
 def test_the_strict_mode_needs_the_variable_context_a_conversion_was_made_under(variables, current):
     element = _formula()
-    record_conversion(element, "mathml", MATHML, frozenset())
+    record_conversion(element, "mathml", MATHML)
     element.metadata["mathml"] = MATHML
     entry = element.metadata[FORMULA_CONVERSION_CONTEXT]["mathml"]
     if variables is None:
         del entry["variables"]
     else:
         entry["variables"] = variables
-    assert conversion_is_current(element, "mathml", frozenset(), strict=True) is current
-    assert conversion_is_current(element, "mathml", frozenset()) is True  # the lenient mode is unchanged
+    assert conversion_is_current(element, "mathml", strict=True) is current
+    assert conversion_is_current(element, "mathml") is True  # the lenient mode is unchanged
 
 
 def test_a_set_aside_never_overwrites_a_field_of_another_shape(tmp_path, calls):

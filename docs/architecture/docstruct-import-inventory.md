@@ -34,8 +34,9 @@ downscale plan).
   the document of plain text to `document.canonical.prepare@1`, and the split of a verse block takes
   its boxes from `document.structure.repair@1` and a salvaged description its repetition cut
   from `document.visual.context@1`, the exports add the object markers, and the same
-  `document.visual.context@1` checks the formulas the vision model reads (#1305),
-  **23 files** import **17 docstruct modules**, and **17 files** import computation. The counts below
+  `document.visual.context@1` checks the formulas the vision model reads, and only the assembly marks the implicit
+  products (#1305),
+  **23 files** import **16 docstruct modules**, and **17 files** import computation. The counts below
   are the earlier ones.
 - 43 files import 50 docstruct modules.
 - **37 files** import computation (algorithm or operation), measured after
@@ -62,7 +63,7 @@ downscale plan).
 | validation | 1 | Checks of a document against a schema or rules | Transitional, pinned: schema validation stays near the interoperability layer; the document audit becomes a capability |
 | policy | 0 | Decision rules the core uses to coordinate | None left: the strategic part is in the core (ADR-0029); the algorithms' parameters stay with the Toolbox |
 | operation | 3 | Compositions: canonical assembly, export rendering | A composite Toolbox capability, backing a planned action |
-| algorithm | 11 | Structural algorithms over document content, and the types internal to them | An atomic Toolbox capability, migrated with the plan method or agent that uses it |
+| algorithm | 10 | Structural algorithms over document content, and the types internal to them | An atomic Toolbox capability, migrated with the plan method or agent that uses it |
 
 Every class but contract is pinned: each importer and each name it imports
 is listed, and the list only shrinks.
@@ -173,7 +174,7 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | Operational agents (`agents/*`) | fusion, vision, prompt tools, output schemas | Fusion, reading order. The repetition cut is a `document.visual.context@1` call since #1305. They move with the agents classified as operational (#735, the agents row) |
 | Plan-method handlers (`pipeline/handlers/*`) | text, content, formula, structure, order, rescue, unicode repair, inspection, fusion, judge | One capability per method, the per-method migration of ADR-0028 |
 | Enrichment (`pipeline/enrichment/*`) | common, formulas, inline math, pictures, tables | Image clipping, formula and inline math, picture context, table recovery. These are also the semantic stages ADR-0029 plans |
-| Delivered document | `pipeline/canonical_builder`, `pipeline/delivery`, `pipeline/elements`, `pipeline/formula_conversions`, `pipeline/obligations` | The assembly of a run's document is a `document.canonical.prepare@1` call since AEP-0002 task 12B. So is the document built from plain text, for scripts, since task 12B-3. Left: the joined text of the pages, and the document's variables during the plan |
+| Delivered document | `pipeline/canonical_builder`, `pipeline/delivery`, `pipeline/elements`, `pipeline/formula_conversions`, `pipeline/obligations` | The assembly of a run's document is a `document.canonical.prepare@1` call since AEP-0002 task 12B. So is the document built from plain text, for scripts, since task 12B-3. Left: the joined text of the pages |
 | Accessible export (`export/*`) | exporters, Pandoc exporter, catalog | The audit filter, applied before the export. The object markers are an option of the exports since #1305. TXT and HTML are `document.export.canonical@1` calls; DOCX and PDF/UA are `document.export.docx@2` and `document.export.pdf_ua@2` calls |
 | Manifest construction (`manifest/*`) | builder, layout and text detectors | Formula fields and the unstructured-page marks while building the manifest; the page routing, ids, reading order, slides and heading gaps are one `document.structure.arrange@1` call since #804; the layout detections (XY-cut order, tail join, verse, marginal line numbers) and the heading repair are `document.structure.repair@1` calls since #1119 |
 | Coordination and boundary | `pipeline/fusion`, `pipeline/secondary`, `pipeline/toolbox`, `pipeline/judge`, `manifest/toolbox_extractor` | Region clipping and the judge's threshold; the fusion is `document.fusion.candidate@1` and the page routing is part of `document.structure.arrange@1` |
@@ -194,7 +195,6 @@ is the order the migration can follow, per plan method or agent (ADR-0028):
 | `docstruct.placeholders` | algorithm | `UNSTRUCTURED_PAGE_FLAG`, `UNSTRUCTURED_PAGE_LABEL`, `has_meaningful_text`, `is_mostly_visual`, `is_placeholder_visual`, `is_unstructured_page_placeholder` | `manifest/builder`, `pipeline/enrichment/pictures`, `pipeline/handlers/content` |
 | `docstruct.tables.ast` | algorithm | `raw_rows_from_table_ast` | `manifest/detectors/text`, `pipeline/handlers/content` (`pipeline/table_ast` went with AEP-0002 task 12B-3; `pipeline/enrichment/inline_math` dropped `TABLE_SECTIONS` when inline math marking moved to `document.math.mark_inline@1`, #1132; `pipeline/enrichment/tables` dropped `raw_rows_from_table_ast`, `table_ast_column_count` and `table_ast_from_rows` when the table enrichment moved to `document.table.normalize@1`, #1135; `pipeline/handlers/unicode_repair` dropped `TABLE_SECTIONS` when table-cell repair moved to `document.text.repair_unicode@1`, #1118; `pipeline/handlers/fusion` dropped `analyze_table_complexity` when `table_select` moved to `document.fusion.compare@1`, #1130; `pipeline/handlers/content` dropped `linearize_table_for_text` when the pandoc validation moved to `document.table.normalize@1`, #1135) |
 | `docstruct.tables.structured` | algorithm | `table_ast_has_structured_content` | `pipeline/elements` (`agents/output_schemas` dropped `table_ast_from_structured_rows` with `DataOutput.table_ast()` when the reading normalization moved to `document.table.normalize@1`, #1135) |
-| `docstruct.text.implicit_products` | algorithm | `implicit_product_variables`, `mark_implicit_products` | `pipeline/formula_conversions` |
 | `docstruct.text.latex` | algorithm | `bare_latex`, `has_latex_markup` | `manifest/builder`, `pipeline/enrichment/formulas`, `pipeline/handlers/inspection`, `pipeline/obligations` (`manifest/detectors/text` dropped `normalize_latex` when `normalize-formula-detected` was removed, #1111; `pipeline/formula_conversions` dropped `bare_latex` when `math.convert@2`/`math.verbalize@2` absorbed wire preparation, #1112; `pipeline/handlers/unicode_repair` dropped `has_latex_markup` when its negation-overlay host check moved to `document.text.repair_unicode@1`, #1118; `agents/fusion_agent` was the last caller of `normalize_latex` and was retired, #1137; `pipeline/enrichment/formulas` dropped the recognition's use of `latex_text_agreement` when `math.recognize@2` scored each candidate against the text-layer hint itself, #1131, and for the vision model's reading when `document.visual.context@1` took it, #1305) |
 | `docstruct.text.negation_overlay` | algorithm | `is_detached_overlay` | `pipeline/enrichment/inline_math` (target discovery: the detached slashes sent to `document.math.mark_inline@1` as overlay candidates, #1132); `pipeline/handlers/unicode_repair` dropped `compose_in_grid`/`compose_in_text`/`is_detached_overlay` when negation-overlay resolution moved to `document.text.repair_unicode@1`, #1118 |
 | `docstruct.text.math_spans` | algorithm | `block_prose`, `inline_math_sources` | `pipeline/formula_conversions` |
@@ -208,10 +208,12 @@ away. On 2026-12-25 the maintainer accepted that the others stay in the Core in
 
 - **decision**: a predicate the Core reads to choose what to ask, or to accept a step;
 - **request** and **answer**: preparing a call, or reading what came back;
-- **check**: the validation of the document before the export;
-- **computation**: content is computed or changed here, and no current
-  capability does it for this case. These are accepted as an exception for 0.3.0
-  and are the first to move when a capability covers them.
+- **check**: the validation of the document before the export.
+
+The eight uses that computed content were accepted that day as an exception for
+0.3.0. [#1305](https://github.com/A11yDevs/acessilia/issues/1305) moved all of
+them to the Toolbox: no use of the kind **computation** is left, and a new one
+fails the guard.
 
 The list is a ceiling, not a permission: a new use fails the guard.
 
@@ -232,8 +234,6 @@ The list is a ceiling, not a permission: a new use fails the guard.
 | `placeholders.has_meaningful_text` | `pipeline/handlers/content` | decision | Whether a picture is already described, so the step is accepted. |
 | `tables.ast.raw_rows_from_table_ast` | `manifest/detectors/text`, `pipeline/handlers/content` | decision | Reads a table's cells to find text to repair and to see that the table is not blank. |
 | `tables.structured.table_ast_has_structured_content` | `pipeline/elements` | decision | Whether a table still needs a reading. |
-| `text.implicit_products.implicit_product_variables` | `pipeline/formula_conversions` | computation | The letters used as variables, needed during the plan, before the assembly gives the document's. |
-| `text.implicit_products.mark_implicit_products` | `pipeline/formula_conversions` | computation | Marks the products in the LaTeX sent to `math.convert` and `math.verbalize`, and tells which conversions are stale (ADR-0036). |
 | `text.latex.bare_latex` | `pipeline/enrichment/formulas`, `pipeline/handlers/inspection`, `pipeline/obligations` | answer | Strips the delimiters of a model's formula, and shows whether a formula has any content. |
 | `text.latex.has_latex_markup` | `manifest/builder` | decision | Whether a formula already is LaTeX, or has to be recognized. |
 | `text.math_spans.block_prose` | `pipeline/formula_conversions` | decision | The texts of a table that may hold a formula. |
@@ -249,16 +249,6 @@ The list is a ceiling, not a permission: a new use fails the guard.
 | `visual_text.bound_surrounding_items` | `agents/prompt_tools` | request | Limits the page text that goes in a prompt. |
 | `visual_text.is_document_artifact` | `pipeline/enrichment/pictures` | decision | Reads the `media.inspect` answer: a document page, or not. |
 | `visual_text.is_scene_artifact` | `pipeline/enrichment/pictures` | decision | The same, for a photo. |
-
-### When each computation leaves
-
-The maintainer owns these exceptions, and [#1305](https://github.com/A11yDevs/acessilia/issues/1305)
-tracks them. A **computation** without a condition here fails the guard.
-
-| Function | Leaves when |
-|---|---|
-| `text.implicit_products.implicit_product_variables` | `math.convert` and `math.verbalize` take the document's variables. |
-| `text.implicit_products.mark_implicit_products` | `math.convert` and `math.verbalize` mark the products themselves. |
 
 ## The SDK, for information
 

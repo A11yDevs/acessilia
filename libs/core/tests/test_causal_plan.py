@@ -10,10 +10,7 @@ from pddl_support import build_element, build_manifest
 from pydantic import ValidationError
 
 from acessilia_core.manifest.models import BoundingBox, Provenance
-from acessilia_core.pipeline.formula_conversions import (
-    document_variables,
-    record_conversion,
-)
+from acessilia_core.pipeline.formula_conversions import record_conversion
 from acessilia_core.planning.causal_formulas import compile_formula_problem
 from acessilia_core.planning.causal_plan import (
     PROFILE,
@@ -246,10 +243,9 @@ def test_an_action_whose_precondition_does_not_hold_is_rejected():
 
 def test_a_result_recognition_dropped_cannot_be_delivered():
     formula = _formula(text="x mais y")
-    variables = document_variables(build_manifest([formula], []))
     for key, value in (("mathml", "<math/>"), ("verbalization", "x mais y")):
         formula.metadata[key] = value
-        record_conversion(formula, key, value, variables)
+        record_conversion(formula, key, value)
     problem = _problem(formula)
     assert {"(has-mathml eq-1)", "(has-speech eq-1)"} <= set(problem.facts)
     # Recognition replaces the LaTeX and drops MathML and speech (its effects).

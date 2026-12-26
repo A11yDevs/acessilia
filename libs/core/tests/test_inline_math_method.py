@@ -362,8 +362,8 @@ def test_marking_leaves_the_conversion_to_the_payload_projection(recorder) -> No
     formula = _by_id(manifest, "f1")
     formula.text = "h(12+h)"
     formula.metadata.update({**READ, "mathml": "<math/>", "verbalization": "h doze"})
-    record_conversion(formula, "mathml", "<math/>", frozenset())
-    record_conversion(formula, "verbalization", "h doze", frozenset())
+    record_conversion(formula, "mathml", "<math/>")
+    record_conversion(formula, "verbalization", "h doze")
     marking = reconcile_document_step(manifest, INLINE_MATH)
 
     off = replace(CONFIG, document=document_config(inline_math_detection="off"))

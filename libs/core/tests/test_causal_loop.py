@@ -13,10 +13,7 @@ from acessilia_core.execution.causal_actions import ActionOutcome, CausalActionR
 from acessilia_core.execution.causal_executor import Delivery
 from acessilia_core.execution.causal_loop import _status, run_causal_loop
 from acessilia_core.manifest.derived import record_derived
-from acessilia_core.pipeline.formula_conversions import (
-    document_variables,
-    record_conversion,
-)
+from acessilia_core.pipeline.formula_conversions import record_conversion
 from acessilia_core.planning.causal_engine import CausalPlanningResult
 
 FULL = frozenset({"math.recognize@2", "math.convert@2", "math.verbalize@2"})
@@ -29,11 +26,10 @@ def _formula(element_id="f1", text=LATEX, reading_order=1, **metadata):
 
 def _writer(key, value):
     def handler(manifest, element_ids):
-        variables = document_variables(manifest)
         for element in manifest.elements:
             if element.id in element_ids:
                 element.metadata[key] = value
-                record_conversion(element, key, value, variables)
+                record_conversion(element, key, value)
         return ActionOutcome("succeeded")
 
     return handler
@@ -78,10 +74,9 @@ def test_a_formula_is_converted_verbalized_and_delivered():
 
 def test_current_results_are_reused_without_a_call():
     formula = _formula()
-    variables = document_variables(build_manifest([formula], []))
     for key, value in (("mathml", "<math/>"), ("verbalization", "fala")):
         formula.metadata[key] = value
-        record_conversion(formula, key, value, variables)
+        record_conversion(formula, key, value)
     report, _, _ = _run(formula)
     assert report.outcome == "completed" and report.calls == {}
     assert [step.action for step in report.rounds[0].execution.steps] == ["deliver-formula"]

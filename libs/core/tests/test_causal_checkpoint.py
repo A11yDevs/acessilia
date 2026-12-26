@@ -21,10 +21,7 @@ from acessilia_core.execution.causal_checkpoint import (
 )
 from acessilia_core.execution.causal_loop import run_causal_loop
 from acessilia_core.hashing import json_sha256
-from acessilia_core.pipeline.formula_conversions import (
-    document_variables,
-    record_conversion,
-)
+from acessilia_core.pipeline.formula_conversions import record_conversion
 from acessilia_core.planning import causal_formulas
 
 FULL = frozenset({"math.recognize@2", "math.convert@2", "math.verbalize@2"})
@@ -66,11 +63,10 @@ def _writer(key, value, calls=None):
     def handler(manifest, element_ids):
         if calls is not None:
             calls.append((key, element_ids))
-        variables = document_variables(manifest)
         for element in manifest.elements:
             if element.id in element_ids:
                 element.metadata[key] = value
-                record_conversion(element, key, value, variables)
+                record_conversion(element, key, value)
         return ActionOutcome("succeeded")
 
     return handler

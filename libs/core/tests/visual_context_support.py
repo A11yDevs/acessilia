@@ -49,8 +49,12 @@ from docstruct.visual_text import (
     scene_text_residue,
 )
 
-#: One of each error that must reach the caller with its own type (ADR-0040).
-PROPAGATED = [pytest.param(error("synthetic"), id=error.__name__) for error in PROPAGATING_ERRORS]
+
+def propagated_errors() -> list[Any]:
+    """One of each error that must reach the caller with its own type (ADR-0040)."""
+    return [pytest.param(error("synthetic"), id=error.__name__) for error in PROPAGATING_ERRORS]
+
+
 
 CONTRACT = "visual-context@1"
 COMPOSITION = "visual-context/1.0.0"

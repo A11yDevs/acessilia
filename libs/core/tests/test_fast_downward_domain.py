@@ -336,15 +336,11 @@ def _pilot_formula(element_id="f1", text=r"a(b+c) = \frac{1}{2}", *, box=True, r
 
 
 def _pilot_converted(formula, key, value):
-    from pddl_support import build_manifest
 
-    from acessilia_core.pipeline.formula_conversions import (
-        document_variables,
-        record_conversion,
-    )
+    from acessilia_core.pipeline.formula_conversions import record_conversion
 
     formula.metadata[key] = value
-    record_conversion(formula, key, value, document_variables(build_manifest([formula], [])))
+    record_conversion(formula, key, value)
     return formula
 
 
@@ -400,7 +396,9 @@ def test_fast_downward_pilot_reuses_the_current_result_and_redoes_the_stale_one(
     variable = _pilot_formula(
         "f2", text="a = 3", reading_order=2, mathml="<math/>", verbalization="a igual a 3", **READ
     )
-    # The new variable a changes the LaTeX the speech was made from.
+    # The speech was made from another text. The variable a of f2 makes nothing
+    # stale here: the assembly converts again what it marks (#1305).
+    formula.text = r"a(b+d) = \frac{1}{2}"
     actions = _pilot_plan([formula, variable], tmp_path)
     assert actions is not None
     assert sorted(actions) == ["deliver-formula", "deliver-formula", "verbalize-formula"]
