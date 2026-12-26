@@ -401,6 +401,8 @@ class _VisionReading:
     confidence: Any
     reclassified: bool
     equation_number: str | None = None
+    #: The Toolbox could not compare the reading now: nothing is decided yet.
+    unchecked: bool = False
 
 
 def _recognize_provider(toolbox: ToolboxConfig) -> str:
@@ -697,7 +699,7 @@ class _FormulaEnrichment:
                     )
                 # Nothing refused the reading: another run may compare it.
                 element.metadata["formula_recognition_failure"] = "recognizer_unavailable"
-                return _VisionReading(latex="", confidence=None, reclassified=False)
+                return _VisionReading(latex="", confidence=None, reclassified=False, unchecked=True)
             return _VisionReading(
                 latex=gate.accept("vision", checked.latex, checked.agreement),
                 confidence=output.confidence,
@@ -723,8 +725,14 @@ class _FormulaEnrichment:
         guess again. ``ToolboxOperationCancelled`` and
         ``ToolboxProviderOutputInvalid`` propagate from the recognition without
         any fallback (ADR-0035, ADR-0040).
+
+        A vision reading the Toolbox could not compare now decides nothing
+        (#1305): no ``formula_recognition`` is recorded, so the formula is
+        still selected by a resumed run. What ``math.recognize`` refused
+        before is kept in ``formula_recognition_pending`` until then.
         """
         element.metadata.pop("formula_recognition_failure", None)
+        element.metadata.pop("formula_recognition_pending", None)
         async with self.slots:
             await self._report_progress(position, element)
             crop, page_number = await run_blocking(
@@ -768,6 +776,10 @@ class _FormulaEnrichment:
                     element, image_bytes, page_number, gate
                 )
                 if vision_reading.reclassified:
+                    return False
+                if vision_reading.unchecked:
+                    if gate.rejected:
+                        element.metadata["formula_recognition_pending"] = {"rejected": gate.rejected}
                     return False
                 latex, confidence = vision_reading.latex, vision_reading.confidence
                 equation_number = vision_reading.equation_number

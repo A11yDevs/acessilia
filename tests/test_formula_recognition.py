@@ -14,8 +14,10 @@ from pathlib import Path
 from typing import ClassVar
 
 import pytest
+from visual_context_support import unavailable
 
 from acessilia_core.agents.output_schemas import VisionOutput
+from acessilia_core.capability_records import capability_failure_counts
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
     LOG_PDDL_FORMULA_RECOGNIZE_EMPTY,
@@ -30,6 +32,7 @@ from acessilia_core.i18n.stage_messages import (
 from acessilia_core.pipeline.enrichment import formulas as formula_stage
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.toolbox import (
+    ToolboxInvalidInput,
     ToolboxProviderExecutionFailed,
     ToolboxProviderUnavailable,
 )
@@ -657,7 +660,48 @@ async def test_a_vision_reading_the_toolbox_could_not_compare(monkeypatch, cropp
     assert element.text == (text or FAITHFUL)
     if text:
         assert element.metadata["formula_recognition_failure"] == "recognizer_unavailable"
-        assert "vision" not in element.metadata.get("formula_recognition", {}).get("rejected", {})
+        assert "formula_recognition" not in element.metadata
+        assert set(element.metadata["formula_recognition_pending"]["rejected"]) == {"math.recognize"}
+        assert formula_stage.formulas_needing_recognition(manifest) == [element]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("latex", "method"), [(FAITHFUL, "vision"), (r"\int_0^1 f", "text-layer")])
+async def test_a_resumed_run_compares_the_reading_an_outage_left(monkeypatch, cropped, visual_context, latex, method):
+    """RV-02 (#1320): the refusal of the first reader closed the formula for good."""
+    async def enrich():
+        await formula_stage._enrich_formula_latex(manifest, Path("/tmp/doc.pdf"), mode="medio", document=document_config(), vision=vision_config(), toolbox=toolbox_config(), models=model_config(), region_cache=None)
+
+    manifest = _formula_manifest(TEXT_LAYER)
+    _recognizer(monkeypatch, MISREAD)
+    FakeVision.output = VisionOutput(kind="formula", formula_latex=latex, language="und", confidence=0.8)
+    visual_context.fail_with = unavailable()
+    await enrich()
+    assert capability_failure_counts(manifest) == {"ToolboxProviderUnavailable": 1}
+
+    visual_context.fail_with = None
+    await enrich()
+    [element] = manifest.elements
+    assert element.metadata["formula_recognition"]["method"] == method
+    assert "math.recognize" in element.metadata["formula_recognition"]["rejected"]
+    assert not {"formula_recognition_failure", "formula_recognition_pending"} & set(element.metadata)
+    assert capability_failure_counts(manifest) == {}
+    assert formula_stage.formulas_needing_recognition(manifest) == []
+
+
+@pytest.mark.asyncio
+async def test_a_reading_the_toolbox_refuses_is_not_tried_for_ever(monkeypatch, cropped, visual_context):
+    manifest = _formula_manifest(TEXT_LAYER)
+    _recognizer(monkeypatch, MISREAD)
+    FakeVision.output = VisionOutput(kind="formula", formula_latex=FAITHFUL, language="und", confidence=0.8)
+    visual_context.fail_with = ToolboxInvalidInput("refused")
+
+    await formula_stage._enrich_formula_latex(manifest, Path("/tmp/doc.pdf"), mode="medio", document=document_config(), vision=vision_config(), toolbox=toolbox_config(), models=model_config(), region_cache=None)
+
+    [element] = manifest.elements
+    assert element.text == TEXT_LAYER
+    assert element.metadata["formula_recognition"]["rejected"]["vision"] is None
+    assert "formula_recognition_failure" not in element.metadata
 
 
 @pytest.mark.asyncio

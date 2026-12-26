@@ -514,12 +514,26 @@ def parse_collapsed(document: Mapping[str, Any]) -> DeduplicateAnswer:
     return DeduplicateAnswer(text=text)
 
 
+#: Every field of the published ``FormulaReadingResult``; all are required.
+_FORMULA_READING_FIELDS = frozenset(
+    {"contract", "operation", "binding", "latex", "equation_number", "text_layer_agreement"}
+)
+
+
 def parse_formula_reading(document: Mapping[str, Any]) -> FormulaReading:
-    """The reading of a :func:`formula_reading_request`, its number and its agreement."""
-    latex, number = document.get("latex"), document.get("equation_number")
-    score = document.get("text_layer_agreement")
+    """The reading of a :func:`formula_reading_request`, its number and its agreement.
+
+    As strict as the published schema: a field that is missing is not the same
+    as one that is ``null``, and no other field is accepted.
+    """
+    if set(document) != _FORMULA_READING_FIELDS:
+        raise _invalid(f"answered a reading with the fields {sorted(document)}")
+    latex, number = document["latex"], document["equation_number"]
+    score = document["text_layer_agreement"]
     if not isinstance(latex, str) or not (number is None or isinstance(number, str) and number):
         raise _invalid("answered without a reading and its equation number")
+    if len(latex) > MAX_FORMULA_CHARS:
+        raise _invalid(f"answered a reading over {MAX_FORMULA_CHARS} characters")
     if score is not None and (
         isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1
     ):

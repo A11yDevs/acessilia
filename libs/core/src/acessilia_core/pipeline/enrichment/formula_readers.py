@@ -147,6 +147,7 @@ def _accept(
         record_derived(element, "equation_number")
     element.metadata["formula_recognition"]["revision"] = content_revision(element)
     element.metadata.pop("formula_recognition_failure", None)
+    element.metadata.pop("formula_recognition_pending", None)
     # A reading may leave the same text, and so the same revision.
     element.metadata.pop(FORMULA_READING_FAILED, None)
 
@@ -259,6 +260,7 @@ def fold_vision_formula_reading(
     rejected.update(gate.rejected)
     record_refusal(element, "vision.formula", gate.rejected, manifest.source.sha256)
     element.metadata["formula_recognition"] = {"method": "text-layer", "rejected": rejected}
+    element.metadata.pop("formula_recognition_pending", None)
     return "refused"
 
 

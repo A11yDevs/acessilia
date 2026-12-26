@@ -33,6 +33,7 @@ from core_config_support import toolbox_config
 from pddl_support import build_element, build_manifest
 
 from acessilia_core.agents.salvage import RegionOwner
+from acessilia_core.manifest.toolbox_docstruct_capabilities import PROPAGATING_ERRORS
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients import ToolboxVisualContextClient
 from acessilia_sdk.toolbox.errors import ToolboxProviderUnavailable
@@ -47,6 +48,9 @@ from docstruct.visual_text import (
     is_confirmed_logo_description,
     scene_text_residue,
 )
+
+#: One of each error that must reach the caller with its own type (ADR-0040).
+PROPAGATED = [pytest.param(error("synthetic"), id=error.__name__) for error in PROPAGATING_ERRORS]
 
 CONTRACT = "visual-context@1"
 COMPOSITION = "visual-context/1.0.0"

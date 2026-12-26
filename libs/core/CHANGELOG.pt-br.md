@@ -13,7 +13,14 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - Cada conferência é registrada no journal e tem sua decisão gravada para o seu elemento, e
   segue `TOOLBOX_VERIFY_AUTHORITY`. Uma falha deixa o marcador repetível de sempre.
 - Se a Toolbox não responder, uma fórmula com camada de texto fica com ela e registra
-  `recognizer_unavailable`, não uma recusa. Sem camada de texto, a leitura fica como veio.
+  `recognizer_unavailable`, não uma recusa: um job retomado a lê de novo, mesmo que o
+  `math.recognize` já tivesse sido recusado. Sem camada de texto, a leitura fica como veio.
+  Uma fórmula com mais de 100.000 caracteres, ou recusada pela Toolbox, não é tentada de novo.
+- Um erro de autoridade, cancelamento, espera, recuperação ou contrato numa chamada dentro da
+  inspeção de região ou do piloto causal agora chega a quem chamou. A inspeção transformava a
+  maioria deles em falha do método, e o piloto, em defeito que voltava à entrega 2.4.
+- **Uma espera síncrona que termina antes da operação suspende o job para recuperação, em
+  todos os métodos.** O executor a contava como falha do método e podia planejar outro.
 - Um job em andamento pode manter um número dentro do LaTeX; as exportações ainda o reconhecem.
 - **Atualize a Toolbox antes**: uma versão anterior não conhece a operação.
 

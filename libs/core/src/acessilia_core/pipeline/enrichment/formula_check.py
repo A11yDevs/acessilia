@@ -18,10 +18,13 @@ async def check_formula_reading(
 ) -> FormulaReading | None:
     """``latex`` checked against ``text_layer``, or ``None`` without an answer.
 
-    The call is journaled and its decision recorded for ``owner``. An
-    unavailable or refused call is recorded as ``degraded`` and gives ``None``;
-    an authority, cancellation, timeout, recovery or contract error propagates
-    (ADR-0040). Empty LaTeX asks nothing.
+    The call is journaled and its decision recorded for ``owner``. A call
+    without an answer is recorded as ``degraded``. ``None`` means that another
+    try may answer (an outage). An input the Toolbox refuses, or one over its
+    bound, would be refused again: the LaTeX comes back as it was, with no
+    number and no agreement, so a formula with a text layer has no evidence
+    for the reading and refuses it. An authority, cancellation, timeout,
+    recovery or contract error propagates (ADR-0040). Empty LaTeX asks nothing.
     """
     if not latex.strip():
         return FormulaReading("", None, None)
@@ -41,6 +44,8 @@ async def check_formula_reading(
         ports=owner.ports,
         mark=owner.is_element,
     )
+    if outcome.failure is not None and not outcome.failure.retryable:
+        return FormulaReading(latex, None, None)
     return outcome.answer
 
 

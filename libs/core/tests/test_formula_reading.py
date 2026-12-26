@@ -16,6 +16,7 @@ from acessilia_core.pipeline.enrichment.formula_check import (
 )
 from acessilia_core.pipeline.enrichment.formula_recording import separate_read_number
 from acessilia_sdk.toolbox.errors import (
+    ToolboxInvalidInput,
     ToolboxOperationCancelled,
     ToolboxOperationWaitTimeout,
     ToolboxProviderOutputInvalid,
@@ -48,8 +49,14 @@ async def test_an_empty_reading_asks_nothing(visual_context) -> None:
 
 
 @pytest.mark.asyncio
-async def test_no_answer_and_a_formula_too_long_give_none(visual_context) -> None:
-    assert await check_formula_reading("x" * (MAX_FORMULA_CHARS + 1), None, owner=region_owner(), toolbox=TOOLBOX) is None
+async def test_only_an_outage_leaves_the_reading_for_another_try(visual_context) -> None:
+    """An input that would be refused again comes back as it was, with no evidence for it."""
+    too_long = "x" * (MAX_FORMULA_CHARS + 1)
+    owner = region_owner()
+    assert await check_formula_reading(too_long, "x", owner=owner, toolbox=TOOLBOX) == FormulaReading(too_long, None, None)
+    assert [record["applied"] for record in owner.ports.capability_records] == ["degraded"]
+    visual_context.fail_with = ToolboxInvalidInput("refused")
+    assert await check_formula_reading("x (1)", "x", owner=region_owner(), toolbox=TOOLBOX) == FormulaReading("x (1)", None, None)
     visual_context.fail_with = unavailable()
     assert await check_formula_reading("x", None, owner=region_owner(), toolbox=TOOLBOX) is None
 
@@ -57,12 +64,25 @@ async def test_no_answer_and_a_formula_too_long_give_none(visual_context) -> Non
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "wrong", [{"latex": None}, {"equation_number": 1}, {"equation_number": ""},
-              {"text_layer_agreement": 1.5}, {"text_layer_agreement": True}],
+              {"text_layer_agreement": 1.5}, {"text_layer_agreement": True},
+              {"text_layer_agreement": float("nan")}, {"text_layer_agreement": float("inf")},
+              {"latex": "x" * (MAX_FORMULA_CHARS + 1)}, {"note": "another field"}],
 )
 async def test_an_invalid_answer_propagates(visual_context, wrong) -> None:
     visual_context.mutate = lambda document: document.update(wrong)
     with pytest.raises(ToolboxProviderOutputInvalid):
         await check_formula_reading("x = 1", "x = 1", owner=region_owner(), toolbox=TOOLBOX)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing", ["latex", "equation_number", "text_layer_agreement"])
+async def test_a_missing_field_is_not_a_null_one(visual_context, missing) -> None:
+    """RV-03 (#1320): the published schema requires the three, ``null`` or not."""
+    visual_context.mutate = lambda document: document.pop(missing)
+    owner = region_owner()
+    with pytest.raises(ToolboxProviderOutputInvalid):
+        await check_formula_reading("x = 1", None, owner=owner, toolbox=TOOLBOX)
+    assert "adopted" not in [record["applied"] for record in owner.ports.capability_records]
 
 
 @pytest.mark.asyncio
