@@ -372,11 +372,12 @@ def _check_metadata(result: dict[str, Any]) -> None:
             )
 
 
-def _block_readings(sections: Iterable[dict[str, Any]]) -> Iterator[tuple[str, str, str | None]]:
-    """Each block's id, type and text, but for a formula's text."""
+def _block_readings(sections: Iterable[dict[str, Any]]) -> Iterator[tuple[Any, ...]]:
+    """Each block's id, type, text and table, but for a formula's text."""
     for section in sections:
         for block in section.get("blocks", ()):
-            yield block["id"], block["type"], None if block["type"] == "math" else block.get("text")
+            text = None if block["type"] == "math" else block.get("text")
+            yield block["id"], block["type"], text, block.get("table_ast")
         yield from _block_readings(section.get("children", ()))
 
 
