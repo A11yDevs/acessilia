@@ -614,6 +614,31 @@ jobs:
             tests/test_benchmark_adapter_smoke.py \
             --junitxml=var/test-results/benchmark-adapter.xml -q
 
+      # The production image's checks skip these tests (#1263), so this job must
+      # run them: a skipped or deleted one fails here.
+      - name: Reject skipped or missing adapter tests
+        run: |
+          uv run --locked --extra dev python - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          EXPECTED = {
+              "test_external_adapter_uses_current_core_interfaces[structure]",
+              "test_external_adapter_uses_current_core_interfaces[pipeline]",
+          }
+          report = Path("var/test-results/benchmark-adapter.xml")
+          passed, refused = set(), set()
+          for case in ElementTree.parse(report).getroot().iter("testcase"):
+              bad = any(child.tag in {"skipped", "failure", "error"} for child in case)
+              (refused if bad else passed).add(case.attrib["name"])
+          if refused or passed != EXPECTED:
+              raise SystemExit(
+                  f"Benchmark adapter not verified: skipped or failed {sorted(refused)}, "
+                  f"absent {sorted(EXPECTED - passed - refused)}, unexpected {sorted(passed - EXPECTED)}"
+              )
+          print(f"Benchmark adapter verified: {len(passed)} test(s), all passed.")
+          PY
+
       - name: Upload benchmark adapter report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -759,6 +784,37 @@ jobs:
                   "Consulte os motivos exibidos pelo pytest."
               )
           print(f"Relatorio JUnit validado: {report} sem testes pulados.")
+          PY
+
+      # The production image's checks skip these tests too (#1263).
+      - name: Reject missing Dataset tests
+        if: matrix.component == 'app'
+        run: |
+          uv run --locked --extra dev python - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          EXPECTED = {
+              "test_ci_dataset_contract_and_case_readers_when_checkout_is_provided",
+              "test_exported_dataset_tree_without_git_is_supported",
+              "test_missing_degraded_run_task_is_a_reference_error",
+              "test_public_reader_rejects_inconsistent_task_references[math_formula_transcription-eligible_count-90-inconsistent coverage]",
+              "test_public_reader_rejects_inconsistent_task_references[math_formula_transcription-eligible_count-92-inconsistent coverage]",
+              "test_public_reader_rejects_inconsistent_task_references[math_text_quality-record_selector-"
+              '{"type": "json_pointers", "pointers": ["/structure"], "count_mode": "rules"}-'
+              "invalid JSON selector for task 'math_text_quality']",
+          }
+          report = Path("var/test-results/app.xml")
+          cases = ElementTree.parse(report).getroot().iter("testcase")
+          passed = {
+              case.attrib["name"]
+              for case in cases
+              if case.attrib["classname"] == "tests.test_dataset_references"
+              and not any(child.tag in {"skipped", "failure", "error"} for child in case)
+          }
+          if missing := sorted(EXPECTED - passed):
+              raise SystemExit(f"Dataset readers not verified: missing or not passed {missing}")
+          print(f"Dataset readers verified: {len(EXPECTED)} test(s), all passed.")
           PY
 
       - name: Upload component test report

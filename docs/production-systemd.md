@@ -174,6 +174,10 @@ docstruct and SDK suites inside the runtime image when its deployment-related
 path filters match, or via manual dispatch. It does not run on every PR. The
 regular CI workflow continues to run the suites on all supported PRs.
 
+Inside the image, a skipped test fails the job unless it is on the closed list in
+`scripts/ci/check_container_tests.py`, which gives the exact reason and the CI job
+that runs it. A listed test that is gone, or that runs, also fails the job.
+
 ## Rollback
 
 Stop the new core and restore the saved 0.1.0 image, original Compose/environment
