@@ -27,7 +27,7 @@ from acessilia_core.ports import RunPorts
 from backend.config import settings as settings_module
 from backend.config.core_config import FIELD_SETTINGS, core_config_from_settings
 from tests.core_config_support import core_config
-from tests.pddl_support import build_orchestrator
+from tests.pddl_support import build_element, build_manifest, build_orchestrator
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "libs" / "core" / "src" / "acessilia_core"
@@ -267,7 +267,9 @@ def _over_the_limit(monkeypatch, pages: int) -> object:
 
     monkeypatch.setattr(pipeline_preflight, "inspect_source_media", no_inspection)
     orchestrator = build_orchestrator()
-    manifest = SimpleNamespace(pages=[object()] * pages)
+    manifest = build_manifest([build_element("p", "paragraph", text="Text.")], [])
+    manifest.pages = [manifest.pages[0].model_copy(update={"page_number": n}) for n in range(1, pages + 1)]
+    manifest.summary.page_count = pages
     orchestrator.information_structural = SimpleNamespace(process=lambda *a, **k: manifest)
     return orchestrator
 

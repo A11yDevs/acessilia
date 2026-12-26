@@ -158,7 +158,7 @@ class DocumentConfig:
     #: A job that starts now writes its planning manifest under the Core's own
     #: contract, ``core-planning-manifest:1.0.0`` (#908). A job that already
     #: has a manifest keeps its own, whatever this says.
-    core_planning_manifest: bool = False
+    core_planning_manifest: bool = True
 
 
 @dataclass(frozen=True)

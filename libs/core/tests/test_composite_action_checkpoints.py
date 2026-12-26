@@ -400,9 +400,11 @@ def test_a_resume_after_the_classification_changed_obligations_plans_them(monkey
     assert {"verbalize-f-3", "verbalize-f-4"} <= set(mathml)
     assert "A ring of atoms." in payload["text"]
     # The last execution checkpoint holds the manifest the resumed run left.
-    from acessilia_core.manifest.models import ProcessingManifest
+    from acessilia_core.manifest.contracts import ManifestOrigin, read_planning_manifest
 
-    delivered = ProcessingManifest.model_validate(checkpoints.phases["execution"]["manifest"])
+    delivered = read_planning_manifest(
+        checkpoints.phases["execution"]["manifest"], origin=ManifestOrigin.CORE_CHECKPOINT
+    )
     validate_obligation_graph(delivered)
     describe = [item for item in delivered.obligations if item.kind == "describe-image" and item.target_ids == ["f-1"]]
     assert describe and describe[0].selected and describe[0].status == "satisfied"

@@ -22,6 +22,7 @@ from pddl_support import (
 )
 
 from acessilia_core.agents.model_calls import current_model_calls
+from acessilia_core.manifest.contracts import CorePlanningManifest, start_in_contract
 from acessilia_core.pipeline import preflight as pipeline_preflight
 from acessilia_core.pipeline.handlers import (
     formula_recognition as formula_method,
@@ -75,6 +76,11 @@ def _recorders(monkeypatch):
     return calls
 
 
+def _verbalization(manifest):
+    [obligation] = [item for item in manifest.obligations if item.kind == "verbalize-formula"]
+    return obligation
+
+
 #: Enough text that the document is not mostly visual: a mostly visual one
 #: without pictures has its first element described (``description_candidates``).
 _PROSE = build_element(
@@ -83,9 +89,14 @@ _PROSE = build_element(
 )
 
 
+def _extracted(elements, obligations):
+    """The manifest already in a new job's contract, so the run works on this same object (#908)."""
+    return start_in_contract(build_manifest(elements, obligations), CorePlanningManifest)
+
+
 async def _run(monkeypatch, tmp_path, *, config=None, elements=None, obligations=None, **kwargs):
     calls = _recorders(monkeypatch)
-    manifest = build_manifest(
+    manifest = _extracted(
         [*(elements or [build_element("h", "heading", text="Titulo")]), _PROSE.model_copy(deep=True)],
         obligations or [],
     )
@@ -165,7 +176,8 @@ async def test_the_pictures_are_described_inside_the_plan_with_the_run_breaker_a
     assert (facts.document_artifact, facts.scene_artifact) == (False, False)
     enrichment = next(item for item in manifest.obligations if item.kind == "describe-images")
     assert enrichment.target_ids == ["p"]
-    assert enrichment.id in describe_image.dependencies
+    [described] = [item for item in manifest.obligations if item.kind == "describe-image"]
+    assert enrichment.id in described.dependencies
 
 
 @pytest.mark.asyncio
@@ -200,7 +212,7 @@ async def test_the_formulas_are_recognized_inside_the_plan_with_the_run_breaker_
     assert recognize["targets"] == frozenset({"f"})
     enrichment = next(item for item in manifest.obligations if item.kind == "recognize-formulas")
     assert enrichment.target_ids == ["f"]
-    assert enrichment.id in verbalize.dependencies
+    assert enrichment.id in _verbalization(manifest).dependencies
 
 
 @pytest.mark.asyncio
@@ -226,7 +238,7 @@ async def test_the_inline_math_is_marked_inside_the_plan_before_the_formula_conv
     mark = next(call for call in calls if call[0] == "_enrich_inline_math")
     assert mark[3]["targets"] == frozenset({"p"})
     marking = next(item for item in manifest.obligations if item.kind == "mark-inline-math")
-    assert marking.id in verbalize.dependencies
+    assert marking.id in _verbalization(manifest).dependencies
 
 
 @pytest.mark.asyncio
@@ -288,7 +300,7 @@ async def test_the_toolbox_options_of_the_run_reach_each_step(monkeypatch, tmp_p
         return None
 
     monkeypatch.setattr(pipeline_preflight, "inspect_source_media", inspect)
-    manifest = build_manifest([build_element("h", "heading", text="Titulo")], [])
+    manifest = _extracted([build_element("h", "heading", text="Titulo")], [])
     processed = []
 
     def process(*_args, **kwargs):
