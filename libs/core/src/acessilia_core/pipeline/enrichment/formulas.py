@@ -362,24 +362,19 @@ def formulas_needing_recognition(manifest: ProcessingManifest) -> list[ManifestE
     """The formulas to recognize: in a source that can be rendered, the ones
     without LaTeX (``_formulas_needing_latex``) that no recognition has
     recorded yet. The obligation's selection and the step's execution share
-    it (#851 review), so a recognition record is never overwritten."""
-    if manifest.source.media_type not in RENDER_MEDIA_TYPES:
-        return []
-    return [
-        element for element in _formulas_needing_latex(manifest)
-        if "formula_recognition" not in element.metadata
-    ]
-
-
-def formulas_to_recognize(manifest: ProcessingManifest) -> list[str]:
-    """The formulas the formula LaTeX step still has work on, in document order.
+    it (#851 review), so a recognition record is never overwritten.
 
     A formula the vision model found while the plan ran (a picture it read as a
     formula) is one of them when the model's text has no LaTeX markup (#846).
     One whose model LaTeX has markup is not read again: a second, independent
     reading of LaTeX the model already gave is #852.
     """
-    return [element.id for element in formulas_needing_recognition(manifest)]
+    if manifest.source.media_type not in RENDER_MEDIA_TYPES:
+        return []
+    return [
+        element for element in _formulas_needing_latex(manifest)
+        if "formula_recognition" not in element.metadata
+    ]
 
 
 def _formulas_needing_latex(manifest: ProcessingManifest) -> list[ManifestElement]:
