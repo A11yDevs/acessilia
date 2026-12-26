@@ -46,7 +46,7 @@ REVISION = "fusion-candidate/1.0.1"
 #: the Toolbox can move between them in separate deployments. A result naming
 #: another version is an unsupported combination, not a cache miss; the
 #: composition itself refuses a stale runtime the same way (PR #266).
-SUPPORTED_DOCSTRUCT_VERSIONS = ("0.6.3", "0.6.4", "0.6.5", "0.6.6", "0.6.7")
+SUPPORTED_DOCSTRUCT_VERSIONS = ("0.6.3", "0.6.4", "0.6.5", "0.6.6", "0.6.7", "0.6.8")
 
 #: Named presets the contract currently supports. Core never chooses or sees
 #: an individual ``FusionPolicy`` field; ``"default"`` is an opaque name.

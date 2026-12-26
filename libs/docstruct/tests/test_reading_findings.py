@@ -175,7 +175,6 @@ def test_text_under_a_column_without_a_header_is_one_warning():
         {"header": [_row("a", {"text": "b", "colspan": 2})], "body": [_row("1", "2", "3")]},
         id="spanning-header",
     ),
-    pytest.param({"body": [_row("a", "", "c"), _row("1", "2", "3")]}, id="no-header"),
 ])
 def test_an_unnamed_column_with_a_good_reason_has_no_warning(table):
     assert _doubtful(table) == 0
@@ -221,6 +220,62 @@ def test_spans_levels_and_positions_decide_which_column_is_unnamed(table, warnin
     assert _doubtful(table) == warnings
 
 
+def _headed(*texts):
+    return _row(*({"text": text, "header": True} for text in texts))
+
+
+@pytest.mark.parametrize(("body", "warnings"), [
+    # Docling's reading of a header of three columns over a row of five cells.
+    ([
+        _row("Stage", "Owner", "", "", "Deadline"),
+        _row("Collect", "", "Team A", "", "2 days"),
+        _row("Analyse", "Team B", "", "Team C 5 days", "Urgent"),
+    ], 1),
+    ([_headed("a", "", "c"), _row("1", "2", "3")], 1),
+    ([_row("a", "b", "c"), _row("1", "2", "3")], 0),
+    # The first column holds the row headers, so no row is a header.
+    ([
+        _row({"text": "a", "header": True, "scope": "row"}, "", "x"),
+        _row({"text": "b", "header": True, "scope": "row"}, "1", "y"),
+    ], 0),
+    ([_row("a", "", "c")], 0),
+], ids=["read-as-body", "marked-cells", "all-named", "row-headers", "one-row"])
+def test_the_first_row_is_examined_as_the_header_the_exports_make_of_it(body, warnings):
+    assert _doubtful({"body": body}) == warnings
+
+
+def _tall(text, rows=2):
+    return {"text": text, "rowspan": rows}
+
+
+@pytest.mark.parametrize(("table", "warnings"), [
+    # The exports take the first row as the header, and the cell below loses its column.
+    ({"body": [_row(_tall("a"), "", "c"), _row("1", "")]}, 1),
+    ({"body": [_row(_tall("a"), "b", "c"), _row("1", "2")]}, 1),
+    ({"header": [_row(_tall("a"), "b")], "body": [_row("1")]}, 1),
+    # Both ends of the span are in one section.
+    ({"header": [_row(_tall("a"), "b"), _row("c")], "body": [_row("1", "2")]}, 0),
+    ({"body": [_row("a", "b"), _row(_tall("1"), "2"), _row("3")]}, 0),
+    # The span is too long, but the rows below are full or say where their cells are.
+    ({"header": [_row(_tall("a"), "b")], "body": [_row("1", "2")]}, 0),
+    ({"header": [_row(_tall("a"), "b")], "body": [_row(_at("1", 1))]}, 0),
+], ids=["unnamed", "all-named", "marked", "in-header", "in-body", "full-rows", "positions"])
+def test_a_header_cell_that_spans_into_the_body_is_one_warning(table, warnings):
+    assert _doubtful(table) == warnings
+
+
+@pytest.mark.parametrize("section", ["header", "body"])
+def test_the_finding_names_the_section_that_holds_the_header_row(section):
+    rows = [*PADDED["header"], *PADDED["body"]]
+    table = PADDED if section == "header" else {"body": rows}
+
+    [found] = [
+        kwargs for msgid, kwargs in audit_canonical_document(_table(table))["WARNING"]
+        if msgid == MSG_TABLE_AST_WIDTH_INCONSISTENT
+    ]
+    assert (found["section_name"], found["row_index"]) == (section, 0)
+
+
 @pytest.mark.parametrize("section", ["header", "body"])
 @pytest.mark.parametrize("cell", [
     None, 3, {}, {"text": None}, {"text": "x", "metadata": None}, {"text": "x", "colspan": 0},
@@ -250,6 +305,9 @@ def test_the_audit_survives_malformed_rows(table):
     ("pt", "Quadro 2: Prazos", ["Quadro 2: Prazos", "Linha 1: a: 1", "Rodapé: fim"]),
     ("en", "Table 1. Dates", ["Table 1. Dates", "Row 1: a: 1", "Footer: fim"]),
     ("en-US", "Dates", ["Table: Dates", "Row 1: a: 1", "Footer: fim"]),
+    ("pt", "Tabela:Prazos", ["Tabela:Prazos", "Linha 1: a: 1", "Rodapé: fim"]),
+    ("en", "TABLE 1:Dates", ["TABLE 1:Dates", "Row 1: a: 1", "Footer: fim"]),
+    ("pt", "Quadro-resumo", ["Tabela: Quadro-resumo", "Linha 1: a: 1", "Rodapé: fim"]),
     (None, "Tablets sold", ["Table: Tablets sold", "Row 1: a: 1", "Footer: fim"]),
 ])
 def test_the_labels_of_a_table_in_txt(language, caption, expected):

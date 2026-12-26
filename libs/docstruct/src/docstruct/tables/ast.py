@@ -9,6 +9,7 @@ output, which keeps the lib output directly usable without a catalog.
 """
 from __future__ import annotations
 
+import re
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, NamedTuple
@@ -78,8 +79,8 @@ class TableTextLabels(NamedTuple):
 _PORTUGUESE_TEXT_LABELS = TableTextLabels(
     "Tabela: {caption}", "Linha {row_index}: {joined}", "Rodapé: {footer_text}"
 )
-#: First words of a caption that already says it names a table.
-_CAPTION_LABELS = frozenset({"table", "tabela", "quadro"})
+#: The start of a caption that already says it names a table.
+_CAPTION_LABEL = re.compile(r"(?:table|tabela|quadro)(?=[\s.:]|$)", re.IGNORECASE)
 
 
 def table_text_labels(language: object) -> TableTextLabels:
@@ -634,7 +635,7 @@ def linearize_table_for_text(
     caption = table_ast.get("caption")
     if isinstance(caption, str) and caption.strip():
         caption = caption.strip()
-        labelled = caption.split()[0].rstrip(".:").lower() in _CAPTION_LABELS
+        labelled = _CAPTION_LABEL.match(caption)
         lines.append(caption if labelled else labels.caption.format(caption=caption))
 
     header_rows, body_rows, footer_rows = split_header_and_body(table_ast)
@@ -730,15 +731,40 @@ def text_without_header(table_ast: dict[str, Any]) -> bool:
     A header that names some columns and leaves others empty is what a table of
     uneven rows becomes when it is read into one grid. The columns before the
     first named one are the usual unnamed row labels and do not count.
+    The header is the one the exports use: the first row when none is marked.
 
     It never raises: a malformed table is for the structural checks to report.
     """
     table = normalize_table_ast(table_ast) or {}
     try:
-        return _has_text_without_header(table.get("header") or [], table.get("body") or [])
+        header, body, _ = split_header_and_body(table)
+        return _has_text_without_header(header, body)
     except ValueError:
         # Spans or positions past the limits: the cells cannot be placed.
         return False
+
+
+def header_span_enters_body(table_ast: dict[str, Any]) -> bool:
+    """Whether a header cell spans down into a body whose rows count on it.
+
+    Each section is placed on its own columns, so the first body row, short of the
+    cell above it, loses its positions. It happens when the exports take the first
+    row of the body as the header. A span too long over full rows moves nothing.
+
+    It never raises, as ``text_without_header``.
+    """
+    header, body, _ = split_header_and_body(normalize_table_ast(table_ast) or {})
+    try:
+        first_row = max((max(row, default=-1) + 1 for row in _project_text_rows(body[:1])), default=0)
+        if not first_row < len(_effective_headers(header)):
+            return False
+    except ValueError:
+        return False
+    return any(
+        cell.get("rowspan", 1) > len(header) - index
+        for index, row in enumerate(header)
+        for cell in row["cells"]
+    )
 
 
 def _has_text_without_header(header: list[dict[str, Any]], body: list[dict[str, Any]]) -> bool:

@@ -2,6 +2,17 @@
 
 Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
+## 0.3.87 — the doubtful columns of a table with no marked header are reported (#1307, #1312)
+
+- The warning of 0.3.86 examined only a header marked by the reading. When the reading marks
+  none, the exports take the first row as the header, and now the warning does too.
+- A header cell that spans down into the body has the same warning: the row below it is
+  delivered under the wrong columns.
+- The Core accepts Docstruct 0.6.8. With it, a caption whose label has no space after the
+  colon ("Tabela:Chuva") gets no second label in the TXT and the MP3.
+- It must be running before the Toolbox moves to Docstruct 0.6.8. The warning does not
+  depend on the Toolbox; the text of the TXT and the MP3 does.
+
 ## 0.3.86 — a table read into doubtful columns is reported (#1307, #1310, #869)
 
 - A table whose text falls under a column with no header, after the first named one, is

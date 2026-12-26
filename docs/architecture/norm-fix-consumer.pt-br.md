@@ -35,11 +35,11 @@ no detector também foi retirado. O wrapper de fusão segue inventariado como d�
 identidade de processamento/checkpoint. O gate exige capacidade versionada e
 vínculo do provider selecionado. A resposta também precisa provar uma combinação de
 um conjunto fechado: provider 1.0.0 com Docstruct 0.5.8, ou provider 1.1.1 com
-Docstruct 0.6.3, 0.6.4, 0.6.5, 0.6.6 ou 0.6.7. `docstruct` e `norm_fix` precisam ser iguais, e a
+Docstruct 0.6.3, 0.6.4, 0.6.5, 0.6.6, 0.6.7 ou 0.6.8. `docstruct` e `norm_fix` precisam ser iguais, e a
 proveniência registra as versões recebidas. Uma versão do provider repetida em
 `model_versions` precisa coincidir com ela. O conjunto
-tem a combinação original, que também fixa a identidade no diário, as quatro
-publicadas desde então (1.1.1 com 0.6.3, 0.6.4, 0.6.5 e 0.6.6) e a próxima (1.1.1, 0.6.7). As
+tem a combinação original, que também fixa a identidade no diário, as cinco
+publicadas desde então (1.1.1 com 0.6.3, 0.6.4, 0.6.5, 0.6.6 e 0.6.7) e a próxima (1.1.1, 0.6.8). As
 combinações com Docstruct 0.6.0 ficaram só na `develop` da Toolbox, de 29/11/2026 a
 13/12/2026. O algoritmo delas é o mesmo; deixá-las de fora é política de suporte, e
 rollback para elas não é suportado. As versões do Docstruct do conjunto trazem o

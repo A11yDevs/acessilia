@@ -50,6 +50,7 @@ SUPPORTED_EXPORT_VERSIONS = (
     ("1.0.0", "canonical-export/1.1.0", "0.6.5"),
     ("1.0.0", "canonical-export/1.1.0", "0.6.6"),
     ("1.0.0", "canonical-export/1.1.0", "0.6.7"),
+    ("1.0.0", "canonical-export/1.1.0", "0.6.8"),
 )
 #: The same for DOCX and PDF/UA, ``(composition, docstruct)``. Their provider is
 #: the renderer of each deployment, whose toolchain the receipt records.
@@ -58,6 +59,7 @@ SUPPORTED_RENDER_VERSIONS = (
     ("canonical-export/2.0.0", "0.6.5"),
     ("canonical-export/2.0.0", "0.6.6"),
     ("canonical-export/2.0.0", "0.6.7"),
+    ("canonical-export/2.0.0", "0.6.8"),
 )
 #: The ``id`` in the request: a technical value, not the identity of the delivered
 #: document, which keeps its own. Fixed, so equal content is one operation.

@@ -2,6 +2,17 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.87 — as colunas duvidosas de uma tabela sem cabeçalho marcado são avisadas (#1307, #1312)
+
+- O aviso da 0.3.86 só examinava um cabeçalho marcado pela leitura. Quando a leitura não
+  marca nenhum, as exportações usam a primeira linha como cabeçalho, e agora o aviso também.
+- Uma célula do cabeçalho que se estende até o corpo tem o mesmo aviso: a linha abaixo dela
+  é entregue sob as colunas erradas.
+- O Core aceita o Docstruct 0.6.8. Com ele, uma legenda sem espaço depois dos dois-pontos do
+  rótulo ("Tabela:Chuva") não ganha outro rótulo no TXT e no MP3.
+- Precisa estar em execução antes de a Toolbox passar ao Docstruct 0.6.8. O aviso não
+  depende da Toolbox; o texto do TXT e do MP3 depende.
+
 ## 0.3.86 — uma tabela lida em colunas duvidosas é avisada (#1307, #1310, #869)
 
 - Uma tabela cujo texto cai sob uma coluna sem cabeçalho, depois da primeira com nome, é
