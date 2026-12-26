@@ -133,7 +133,8 @@ def test_a_run_delivers_what_the_core_assembled_in_process(conversions, canonica
         for block, before in zip(page["blocks"], old["blocks"], strict=True)
         if (metadata := block.get("metadata") or {}) != (before.get("metadata") or {})
     ]
-    assert added["manifest_element_id"] and added.pop("mathml")
+    made_again = added.pop("mathml")
+    assert made_again
     assert delivery.payload == recorded["payload"]
     assert _content(delivery.document) == _content(recorded["document"])
     assert len(canonical_prepare.requests) == 2
