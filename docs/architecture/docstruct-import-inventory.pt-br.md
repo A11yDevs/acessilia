@@ -31,8 +31,9 @@ plano de redução ao SDK).
   `document.canonical.prepare@1`, a tarefa 12A-4 retirou o Markdown de benchmark
   de cada job a tarefa 12A-3 levou a AST Pandoc do DOCX e do PDF/UA para
   `document.export.docx@2` e `document.export.pdf_ua@2` e a tarefa 12B-3 levou o
-  documento de texto simples para `document.canonical.prepare@1`, **26 arquivos**
-  importam **21 módulos** do Docstruct, e **20 arquivos** importam computação. As contagens
+  documento de texto simples para `document.canonical.prepare@1`, e a divisão de
+  um bloco de versos usa as caixas de `document.structure.repair@1` (#1305), **25 arquivos**
+  importam **20 módulos** do Docstruct, e **19 arquivos** importam computação. As contagens
   abaixo são as anteriores.
 - 43 arquivos importam 50 módulos do Docstruct.
 - **37 arquivos** importam computação (algoritmo ou operação), medidos depois
@@ -59,7 +60,7 @@ plano de redução ao SDK).
 | validação | 1 | Verificação de um documento contra um schema ou regras | Transitória, fixada: a validação de schema fica perto da camada de interoperabilidade; a auditoria do documento vira capacidade |
 | política | 0 | Regras de decisão que o Core usa para coordenar | Não resta nenhuma: a parte estratégica está no Core (ADR-0029); os parâmetros dos algoritmos ficam com a Toolbox |
 | operação | 4 | Composições: montagem canônica, renderização de exportação | Uma capacidade composta da Toolbox, por trás de uma ação planejada |
-| algoritmo | 14 | Algoritmos estruturais sobre o conteúdo do documento e os tipos internos a eles | Uma capacidade atômica da Toolbox, migrada com o método do plano ou o agente que a usa |
+| algoritmo | 13 | Algoritmos estruturais sobre o conteúdo do documento e os tipos internos a eles | Uma capacidade atômica da Toolbox, migrada com o método do plano ou o agente que a usa |
 
 Toda classe, exceto contrato, é fixada: cada importador e cada nome que ele
 importa ficam listados, e a lista só diminui.
@@ -194,7 +195,6 @@ Os importadores se agrupam pela parte do Core que executa a computação. Esta
 | `docstruct.export.page_text` | operação | `pages_text` | `pipeline/payload` |
 | `docstruct.data_uri` | algoritmo | `decode_data_uri` | `pipeline/enrichment/common` |
 | `docstruct.fusion.repetition` | algoritmo | `collapse` | `agents/vision_agent` |
-| `docstruct.fusion.verse` | algoritmo | `split_box_rows` | `pipeline/handlers/structure` (`manifest/detectors/layout` deixou de importar `verse_blocks` quando a detecção de versos passou para `document.structure.repair@1`, #1119; `split_box_rows` permanece com a divisão do próprio manifesto no Core; `agents/fusion_agent` era o último chamador de `verse_blocks` e foi aposentado, #1137) |
 | `docstruct.geometry` | algoritmo | `OrientedBox` | `manifest/detectors/types`, `pipeline/elements` (`pipeline/secondary` deixou de importar `OrientedBox` com o pareamento de caixas, #1130) |
 | `docstruct.geometry.boxes` | algoritmo | `PageBox`, `best_effort_clip` | `pipeline/enrichment/common`, `pipeline/toolbox` (`pipeline/enrichment/inline_math` deixou de importar `holds_point` quando a marcação de matemática inline passou para `document.math.mark_inline@1`, #1132; `pipeline/handlers/unicode_repair` deixou de importar `downward_edges` quando a busca de hospedeiro da sobreposição de negação migrou para `document.text.repair_unicode@1`, #1118) |
 | `docstruct.placeholders` | algoritmo | `UNSTRUCTURED_PAGE_FLAG`, `UNSTRUCTURED_PAGE_LABEL`, `has_meaningful_text`, `is_mostly_visual`, `is_placeholder_visual`, `is_unstructured_page_placeholder` | `manifest/builder`, `pipeline/enrichment/pictures`, `pipeline/handlers/content` |
@@ -230,7 +230,6 @@ A lista é um teto, não uma permissão: um uso novo falha na guarda.
 | `export.page_text.pages_text` | `pipeline/payload` | resposta | Junta o texto das páginas montadas para a entrada de cache e para recusar um documento vazio. Nenhum arquivo entregue sai dele. |
 | `data_uri.decode_data_uri` | `pipeline/enrichment/common` | pedido | Decodifica a imagem que a extração embutiu, para enviá-la ao modelo de visão. |
 | `fusion.repetition.collapse` | `agents/vision_agent` | computação | Corta a repetição de uma resposta truncada do modelo, quando o Core a aproveita. A Toolbox tem `document.text.guard_repetition@1`, mas ela está depreciada. |
-| `fusion.verse.split_box_rows` | `pipeline/handlers/structure` | computação | Divide a caixa de um elemento que o Core separa no manifesto, na proporção das linhas. |
 | `geometry.OrientedBox` | `manifest/detectors/types`, `pipeline/elements` | pedido | Converte uma caixa em frações da página, a unidade dos pedidos e das comparações. |
 | `geometry.boxes.PageBox` | `pipeline/toolbox` | pedido | O tipo de uma caixa, só em anotação. |
 | `geometry.boxes.best_effort_clip` | `pipeline/enrichment/common`, `pipeline/toolbox` | pedido | Diz se uma caixa pode ir para `pdf.render` e com qual origem. Quem recorta é a Toolbox. |
@@ -272,7 +271,6 @@ as acompanha. Uma **computação** sem condição aqui reprova na guarda.
 |---|---|
 | `export.markers.wrap_object_markers` | A montagem ou a exportação da Toolbox recebe a escolha de marcadores do job. |
 | `fusion.repetition.collapse` | Uma operação da Toolbox corta a repetição de uma resposta aproveitada, ou o aproveitamento acaba. A capacidade existente está depreciada: decide-se antes se ela volta. |
-| `fusion.verse.split_box_rows` | Uma operação de estrutura da Toolbox separa o elemento e devolve as caixas. |
 | `text.equations.preserve_equation_number` | A extração devolve o número separado da fórmula. |
 | `text.equations.split_equation_number` | O mesmo, ou quando sair a comparação com a camada de texto. |
 | `text.implicit_products.implicit_product_variables` | `math.convert` e `math.verbalize` recebem as variáveis do documento. |

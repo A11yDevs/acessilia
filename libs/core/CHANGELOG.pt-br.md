@@ -2,6 +2,15 @@
 
 Inglês, versão normativa: [English version](CHANGELOG.md).
 
+## 0.3.89 — a Toolbox divide a caixa de um bloco de versos separado (#1305)
+
+- Quando um bloco de versos ou de registros é separado, cada parte usa a caixa que o
+  `document.structure.repair@1` já devolvia para ela. O Core não a calcula mais com o
+  Docstruct.
+- Quando o tamanho da página é desconhecido, nenhuma caixa é enviada à Toolbox, e cada parte
+  mantém a caixa inteira da origem. Antes, o Core a dividia.
+- Uma resposta sem a caixa de uma parte cujo bloco foi enviado com caixa é recusada.
+
 ## 0.3.88 — os jobs novos gravam o manifesto de planejamento próprio do Core (#908)
 
 - `CORE_PLANNING_MANIFEST_WRITES` e `DocumentConfig.core_planning_manifest` são ligados por
