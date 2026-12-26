@@ -162,10 +162,14 @@ def test_the_file_is_exported_with_every_cell(tmp_path, format_name):
 
 
 @pytest.mark.parametrize("format_name", ["txt", "html", "docx", "pdf_ua"])
-@pytest.mark.parametrize("docstruct", ["0.6.4", "0.6.5", "0.6.6"])
+@pytest.mark.parametrize(
+    ("composition", "docstruct"),
+    [("1.0.0", "0.6.4"), ("1.0.0", "0.6.5"), ("1.0.0", "0.6.6"), ("1.1.0", "0.6.6")],
+)
 def test_the_core_accepts_a_toolbox_before_and_after_the_update(
-    tmp_path, monkeypatch, docstruct, format_name
+    tmp_path, monkeypatch, composition, docstruct, format_name
 ):
+    monkeypatch.setitem(ASSEMBLY_VERSIONS, "composition", f"canonical-prepare/{composition}")
     monkeypatch.setitem(ASSEMBLY_VERSIONS, "docstruct", docstruct)
     monkeypatch.setitem(EXPORT_VERSIONS, "docstruct", docstruct)
 
@@ -176,3 +180,20 @@ def test_the_core_accepts_a_toolbox_before_and_after_the_update(
     )
 
     assert output.is_file()
+
+
+@pytest.mark.parametrize("format_name", ["txt", "html"])
+def test_a_caption_read_as_its_own_element_is_printed_once_as_the_tables(tmp_path, format_name):
+    caption = build_element("c1", "caption", text="Samples-of-water")
+    caption.parent_id = "t1"
+    document = delivered(_run(caption, _table("t1", 1, 1, 2, 2))).document
+
+    output = export_accessible_document(
+        document, tmp_path / "file", format_name=format_name,
+        export=export_config(), toolbox=toolbox_config(),
+    )
+
+    [table] = [block for section in document["sections"] for block in section["blocks"]]
+    assert table["type"] == "table" and table["table_ast"]["caption"] == "Samples-of-water"
+    text = output.read_bytes().decode("utf-8", errors="ignore")
+    assert text.count("Samples-of-water") == 1
