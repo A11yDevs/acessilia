@@ -537,7 +537,7 @@ def _project_section_rows(
             if remaining > 1
         }
 
-        cells = row.get("cells", []) if isinstance(row, dict) else []
+        cells = (row.get("cells") or []) if isinstance(row, dict) else []
         cursor = 0
         for cell in cells:
             if not isinstance(cell, dict):
@@ -728,12 +728,23 @@ def text_without_header(table_ast: dict[str, Any]) -> bool:
     A header that names some columns and leaves others empty is what a table of
     uneven rows becomes when it is read into one grid. The columns before the
     first named one are the usual unnamed row labels and do not count.
+
+    It never raises: a malformed table is for the structural checks to report.
     """
-    headers = _effective_headers(table_ast.get("header") or [])
+    table = normalize_table_ast(table_ast) or {}
+    try:
+        return _has_text_without_header(table.get("header") or [], table.get("body") or [])
+    except ValueError:
+        # Spans or positions past the limits: the cells cannot be placed.
+        return False
+
+
+def _has_text_without_header(header: list[dict[str, Any]], body: list[dict[str, Any]]) -> bool:
+    headers = _effective_headers(header)
     named = [column for column, text in enumerate(headers) if text.strip()]
     if not named:
         return False
-    for row in _project_text_rows(table_ast.get("body") or []):
+    for row in _project_text_rows(body):
         columns: dict[int, list[int]] = {}
         for column, (identity, text) in row.items():
             if text.strip():
