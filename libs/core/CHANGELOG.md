@@ -4,6 +4,27 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
+### Rescue-omitted rejects unreadable replaced-primary evidence (#1231)
+
+- `rescue-omitted` now distinguishes a readable page with no omitted content
+  from unreadable rows in `replaced_primary`. Non-dictionary rows and
+  dictionaries rejected as `ManifestElement` are reported as unreadable
+  evidence instead of being silently treated as no content to restore.
+- All routed pages are checked before calling the Toolbox. If any page has an
+  invalid row, the method makes no Toolbox call and changes no page, preserving
+  the rescue's atomicity.
+- Diagnostics retain each invalid row's index in the original page sequence
+  and include its ID only when it is a bounded, safe string. The failure
+  message is localized in English and Brazilian Portuguese.
+- The existing filtered `replaced_primary` view remains compatible with other
+  consumers: it continues to remove non-dictionary rows and sort dictionaries
+  by reading order. Rescue alone uses the raw rows to diagnose invalid
+  dictionaries and their original indices.
+- An unreadable-evidence failure leaves the critical obligation unsatisfied,
+  allowing the existing execution flow to replan to `human-review`; escalation
+  does not count as content recovery or satisfy the obligation.
+- Public contracts and schemas are unchanged.
+
 ### Rescue-omitted restores selected hierarchy links (#1230)
 
 - Rescued elements now rebuild parent links in a second pass, limited to
