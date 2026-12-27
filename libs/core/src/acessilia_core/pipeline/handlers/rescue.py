@@ -30,9 +30,10 @@ Toolbox's ``document.fusion.compare@1`` since #1130 (C-05, ``D-F2-3``):
 ``operation="rescue_omitted"`` receives the page as the manifest carries it and
 the primary blocks the routed extraction replaced, and answers the insertions
 with their anchors. The Core keeps every mutation it owns -- the manifest
-record validation, the generated ids, ``rescued_by``, the parent reset, the
-splice, the renumbering and the derived needs -- and applies all the insertions
-of the operation at once, after the whole answer was verified. The method
+record validation, the generated ids, ``rescued_by``, reconstruction of
+hierarchy links among selected rescued elements on the same page, the splice,
+the renumbering and the derived needs -- and applies all the insertions of the
+operation at once, after the whole answer was verified. The method
 restores the primary provider's own content and applies no preference between
 the providers, so unlike ``skeleton-order`` it does not require the calibrated
 docling + mineru pair.
@@ -44,6 +45,7 @@ executor selects what a handler adds and replans for it.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -246,6 +248,9 @@ def _handle_rescue_omitted_method(
     assert plan is not None
     secondary, routed, kept = plan.secondary, plan.routed, plan.kept
 
+    donor_identity_counts, primary_source_identities = _rescue_identity_evidence(
+        manifest, secondary, routed
+    )
     donors = {
         page: _primary_elements(secondary.replaced_primary[page], page)
         for page in routed
@@ -285,6 +290,8 @@ def _handle_rescue_omitted_method(
         donors,
         {} if outcome is None else _insertions(outcome.pages),
         present,
+        donor_identity_counts=donor_identity_counts,
+        primary_source_identities=primary_source_identities,
     )
     restored, complete = _splice_rescues(manifest, routed, planned)
     artifact = None
@@ -314,6 +321,31 @@ def _handle_rescue_omitted_method(
         ),
         artifacts=[] if artifact is None else [artifact],
     )
+
+
+def _rescue_identity_evidence(
+    manifest: ProcessingManifest,
+    secondary: _SecondaryExtraction,
+    routed: Sequence[int],
+) -> tuple[dict[int, Counter[str]], dict[str, set[tuple[int, str]]]]:
+    """Prepare donor counts and primary source identities for routed pages."""
+    donor_identity_counts = {
+        page: Counter(
+            row["id"]
+            for row in secondary.replaced_primary[page]
+            if isinstance(row.get("id"), str)
+        )
+        for page in routed
+    }
+    primary_provider = str(
+        (manifest.extractor.configuration or {}).get("toolbox_provider") or ""
+    )
+    primary_source_identities = _primary_source_identity_index(
+        secondary.replaced_primary,
+        manifest.elements,
+        primary_provider=primary_provider,
+    )
+    return donor_identity_counts, primary_source_identities
 
 
 def _rescue_page_inputs(
@@ -419,6 +451,9 @@ def _planned_rescues(
     donors: Mapping[int, list[ManifestElement]],
     answers: Mapping[int, tuple[RescueInsertion, ...]],
     present: set[str],
+    *,
+    donor_identity_counts: Mapping[int, Mapping[str, int]] | None = None,
+    primary_source_identities: Mapping[str, set[tuple[int, str]]] | None = None,
 ) -> dict[int, dict[int, list[ManifestElement]]]:
     """Each page's insertions by anchor index, with the ids the Core generates.
 
@@ -431,6 +466,7 @@ def _planned_rescues(
     existing = set(present)
     provider = str((manifest.extractor.configuration or {}).get("toolbox_provider") or "")
     planned: dict[int, dict[int, list[ManifestElement]]] = {}
+    selected: dict[int, list[tuple[ManifestElement, ManifestElement]]] = {}
     for page in routed:
         current = _page_elements(manifest, page)
         index_by_id = {element.id: index for index, element in enumerate(current)}
@@ -452,9 +488,169 @@ def _planned_rescues(
             )
             existing.add(rescued.id)
             inserts.setdefault(anchor, []).append(rescued)
+            selected.setdefault(page, []).append((donor, rescued))
         if inserts:
             planned[page] = inserts
+    _rebuild_rescued_hierarchy(
+        donors, selected, donor_identity_counts, primary_source_identities
+    )
     return planned
+
+
+def _primary_source_identity_index(
+    replaced_primary: Mapping[int, Sequence[dict[str, Any]]],
+    retained_elements: Sequence[ManifestElement] = (),
+    *,
+    primary_provider: str = "",
+) -> dict[str, set[tuple[int, str]]]:
+    """Index primary source refs from replaced donors and retained pages.
+
+    The extraction artifact identifies every replaced page and stores its
+    original primary rows. Page routing replaces only those pages, so a page
+    outside that set remains from the primary extraction. Elements there may
+    omit ``metadata.provider``; an explicit non-primary provider or fusion
+    marker prevents them from supplying primary identity evidence.
+    """
+    identities: dict[str, set[tuple[int, str]]] = {}
+    for page, rows in replaced_primary.items():
+        for row in rows:
+            source_ref = row.get("source_ref")
+            donor_id = row.get("id")
+            if isinstance(source_ref, str) and isinstance(donor_id, str):
+                identities.setdefault(source_ref, set()).add((page, donor_id))
+    if primary_provider:
+        for element in retained_elements:
+            element_page = element.page_number
+            provider = element.metadata.get("provider")
+            if (
+                element_page is None
+                or element_page in replaced_primary
+                or (provider is not None and provider != primary_provider)
+                or element.metadata.get("fusion_provider")
+                or element.source_ref is None
+            ):
+                continue
+            identities.setdefault(element.source_ref, set()).add(
+                (element_page, element.id)
+            )
+    return identities
+
+
+def _rebuild_rescued_hierarchy(
+    donors: Mapping[int, list[ManifestElement]],
+    selected: Mapping[int, Sequence[tuple[ManifestElement, ManifestElement]]],
+    donor_identity_counts: Mapping[int, Mapping[str, int]] | None = None,
+    primary_source_identities: Mapping[str, set[tuple[int, str]]] | None = None,
+) -> None:
+    """Restore parent links among donors selected in each rescue page batch.
+
+    Edges are considered in donor reading order. A candidate edge is accepted
+    only when its parent is selected on the same page and following already
+    accepted edges from that parent cannot reach the child.
+    """
+    for page, selected_pairs in selected.items():
+        donor_counts = (
+            donor_identity_counts.get(page, {})
+            if donor_identity_counts is not None
+            else Counter(donor.id for donor in donors.get(page, []))
+        )
+        selected_by_id = {
+            donor.id: rescued
+            for donor, rescued in selected_pairs
+            if donor_counts[donor.id] == 1
+        }
+        accepted_parent: dict[str, str] = {}
+        for donor, child in sorted(
+            selected_pairs,
+            key=lambda item: (item[0].reading_order, item[0].id),
+        ):
+            donor_id = donor.id
+            parent_id = donor.parent_id
+            parent = _selected_rescued_parent(
+                donor,
+                child,
+                page,
+                donor_counts,
+                selected_by_id,
+                primary_source_identities,
+            )
+            if parent is None or parent_id is None:
+                continue
+            if _rescued_parent_creates_cycle(donor_id, parent_id, accepted_parent):
+                continue
+            _set_rescued_parent_link(child, parent, donor.parent_ref)
+            accepted_parent[donor_id] = parent_id
+
+
+def _selected_rescued_parent(
+    donor: ManifestElement,
+    child: ManifestElement,
+    page: int,
+    donor_counts: Mapping[str, int],
+    selected_by_id: Mapping[str, ManifestElement],
+    primary_source_identities: Mapping[str, set[tuple[int, str]]] | None,
+) -> ManifestElement | None:
+    """Resolve a selected, unique, same-page parent when its reference agrees."""
+    if donor_counts[donor.id] != 1:
+        return None
+    parent_id = donor.parent_id
+    if parent_id is None or donor_counts.get(parent_id, 0) != 1:
+        return None
+    parent = selected_by_id.get(parent_id)
+    if parent is None or parent.id == child.id:
+        return None
+    if _parent_ref_conflicts(
+        donor.parent_ref,
+        (page, parent_id),
+        primary_source_identities,
+    ):
+        return None
+    return parent
+
+
+def _parent_ref_conflicts(
+    parent_ref: str | None,
+    candidate_identity: tuple[int, str],
+    primary_source_identities: Mapping[str, set[tuple[int, str]]] | None,
+) -> bool:
+    """Whether an explicit parent reference identifies another primary row."""
+    if parent_ref is None or primary_source_identities is None:
+        return False
+    return any(
+        identity != candidate_identity
+        for identity in primary_source_identities.get(parent_ref, set())
+    )
+
+
+def _set_rescued_parent_link(
+    child: ManifestElement,
+    parent: ManifestElement,
+    parent_ref: str | None,
+) -> None:
+    """Apply a parent edge and retain any legacy reference as metadata."""
+    child.parent_id = parent.id
+    child.parent_ref = parent_ref
+    if (
+        child.parent_ref is not None
+        and parent.source_ref is not None
+        and child.parent_ref != parent.source_ref
+    ):
+        child.metadata["original_parent_ref"] = child.parent_ref
+        child.parent_ref = parent.source_ref
+
+
+def _rescued_parent_creates_cycle(
+    child_id: str, parent_id: str, accepted_parent: Mapping[str, str]
+) -> bool:
+    """Whether adding this parent edge reaches the child through accepted edges."""
+    cursor: str | None = parent_id
+    visited: set[str] = set()
+    while cursor is not None and cursor not in visited:
+        if cursor == child_id:
+            return True
+        visited.add(cursor)
+        cursor = accepted_parent.get(cursor)
+    return False
 
 
 def _add_restored_needs(
