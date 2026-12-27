@@ -11,7 +11,8 @@ step 6).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -25,6 +26,7 @@ from acessilia_core.i18n.log_messages import (
 )
 from acessilia_core.logger import logger
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
+from acessilia_core.manifest.toolbox_docstruct_capabilities import PROPAGATING_ERRORS
 from acessilia_core.pipeline.toolbox import _toolbox_render
 from acessilia_core.ports import RunPorts
 from docstruct.data_uri import decode_data_uri
@@ -50,6 +52,35 @@ def should_retry_vision_failure(reason: str | None) -> bool:
     the predicate gives the rule one name and one owner (#590 review).
     """
     return reason in _RETRIED_VISION_FAILURES
+
+
+@asynccontextmanager
+async def propagating_task_group() -> AsyncIterator[asyncio.TaskGroup]:
+    """A ``TaskGroup`` whose failures reach the executor with their own type.
+
+    ``asyncio.TaskGroup`` wraps every failure in an ``ExceptionGroup``; the
+    executor's own policy tests the exception type, so a cancellation, an
+    authority refusal, a wait timeout, a pending recovery or an invalid answer
+    is unwrapped here instead of being handled as an ordinary object's failure
+    (spec §8.1 of #1135). The group's other failures keep their own handling.
+    """
+    try:
+        async with asyncio.TaskGroup() as group:
+            yield group
+    except ExceptionGroup as failed:
+        _raise_propagating(failed)
+        raise
+
+
+def _raise_propagating(failed: BaseException) -> None:
+    """Re-raise the first error of ``failed`` that must reach the executor."""
+    pending: list[BaseException] = [failed]
+    while pending:
+        current = pending.pop(0)
+        if isinstance(current, PROPAGATING_ERRORS):
+            raise current
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
 
 
 async def _retry_failed(

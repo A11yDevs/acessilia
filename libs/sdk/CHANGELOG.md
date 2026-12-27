@@ -7,9 +7,20 @@ can see are recorded here, newest first.
 
 ## Unreleased
 
+- **Added** `ToolboxCanonicalExportClient`, `ToolboxDocxClient` and `ToolboxPdfUaClient`
+  take `object_markers`, the words of the markers around each picture, table and formula
+  (#1305). A Toolbox without the option refuses the request. The development version
+  is 0.9.1, so that a Core that uses the option can require it.
+- **Changed** The four exports refuse an answer whose `provenance.input_fingerprints` does
+  not name the bytes that were sent, before the download (#1305). `source` names only the
+  document, not the options.
 - **Changed** The default provider of `audio.synthesize` is `piper-tts` (ADR-0045);
   it was `edge-tts`. `ToolboxAudioClient.synthesize` takes no `voice` to use the
   provider's default one.
+- **Changed** `read_normalization` also accepts `docstruct-text` 1.1.1 with
+  Docstruct 0.6.8, whose `norm_fix` is the one of 0.6.7 (#1307).
+- **Changed** `read_normalization` also accepts `docstruct-text` 1.1.1 with
+  Docstruct 0.6.7, whose `norm_fix` is the one of 0.6.6 (#1307).
 - **Changed** `read_normalization` also accepts `docstruct-text` 1.1.1 with
   Docstruct 0.6.6, whose `norm_fix` is the one of 0.6.5 (#1302).
 - **Changed** `read_normalization` also accepts `docstruct-text` 1.1.1 with

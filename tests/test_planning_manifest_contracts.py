@@ -382,8 +382,9 @@ async def _stopped_job(monkeypatch, tmp_path):
     counts = dict.fromkeys(("media", "extraction", "enrichment", "planning"), 0)
     orchestrator = _counting_orchestrator(monkeypatch, counts)
     checkpoints = MemoryCheckpoints("job-908")
-    await _run(orchestrator, tmp_path, core_config(), checkpoints)
-    # The new contract is written only when the option is on.
+    # A job that started before the Core's own contract: the option was off then.
+    started_with = core_config(document={"core_planning_manifest": False})
+    await _run(orchestrator, tmp_path, started_with, checkpoints)
     for phase in (PHASE_MANIFEST, PHASE_ENRICHED, PHASE_PLAN, PHASE_EXECUTION):
         assert checkpoints.phases[phase]["manifest"]["$schema"] == HISTORICAL_SCHEMA_ID
     counts.update(dict.fromkeys(("media", "extraction", "enrichment", "planning"), 0))

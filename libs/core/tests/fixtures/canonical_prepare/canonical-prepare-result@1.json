@@ -610,6 +610,7 @@
             "scene_text",
             "empty_list_item",
             "consumed_by_list",
+            "table_caption",
             "not_on_a_page"
           ],
           "title": "Reason",

@@ -52,9 +52,8 @@ def _envelope(format_name: str = "txt") -> dict:
     }
 
 
-def _sent(route) -> dict:
-    """The JSON request inside the last multipart upload."""
-    request = route.calls.last.request
+def _upload(request) -> bytes:
+    """The bytes of the JSON request inside a multipart upload."""
     head = b"Content-Type: " + request.headers["content-type"].encode() + b"\r\n\r\n"
     [upload] = [
         part
@@ -62,7 +61,19 @@ def _sent(route) -> dict:
         if part.get_content_type() == "application/json" and part.get_filename()
     ]
     assert upload.get_filename() == "canonical-export-request.json"
-    return json.loads(upload.get_payload(decode=True))
+    return upload.get_payload(decode=True)
+
+
+def _sent(route) -> dict:
+    """The JSON request of the last call."""
+    return json.loads(_upload(route.calls.last.request))
+
+
+def _answered(request, envelope: dict) -> httpx.Response:
+    """``envelope`` as the answer to ``request``: its provenance names the uploaded bytes."""
+    named = ["sha256:" + hashlib.sha256(_upload(request)).hexdigest()]
+    provenance = {"input_fingerprints": named, **envelope["provenance"]}
+    return httpx.Response(200, json={**envelope, "provenance": provenance})
 
 
 @pytest.fixture
@@ -80,7 +91,7 @@ def toolbox(respx_mock):
 
         def __init__(self) -> None:
             self.execute = respx_mock.post(EXECUTE_URL).mock(
-                side_effect=lambda _request: httpx.Response(200, json=self.answer)
+                side_effect=lambda request: _answered(request, self.answer)
             )
             self.artifact = respx_mock.get(url__startswith=f"{BASE_URL}/v1/artifacts/").mock(
                 side_effect=lambda _request: httpx.Response(200, content=self.stored)
@@ -121,6 +132,59 @@ async def test_the_request_binds_the_document_and_the_file_is_written(
     assert [call.request.url.path.rsplit("/", 1)[-1] for call in toolbox.artifact.calls] == [
         result["document"]["artifact"]["artifact_id"]
     ]
+
+
+@pytest.mark.asyncio
+async def test_the_object_markers_go_as_an_option(client, toolbox, tmp_path):
+    await _export(client, tmp_path / "doc.txt", object_markers=MARKERS)
+
+    options = _sent(toolbox.execute)["authorization"]["options"]
+    assert options == {"lang": "de", "object_markers": MARKERS}
+
+
+MARKERS = {"image": "Bild", "table": "Tabelle", "math": "Formel"}
+
+
+@pytest.mark.parametrize("cache_hit", [False, True])
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ({}, {"object_markers": MARKERS}),
+        ({"object_markers": MARKERS}, {}),
+        ({"object_markers": MARKERS}, {"object_markers": {**MARKERS, "image": "Foto"}}),
+    ],
+    ids=["unmarked-for-marked", "marked-for-unmarked", "other-words"],
+)
+@pytest.mark.asyncio
+async def test_the_answer_to_another_request_about_the_document_is_refused(
+    client, toolbox, tmp_path, first, second, cache_hit
+):
+    """RV1319-01: source, format and digests are all right, and the file is another one."""
+    output = tmp_path / "doc.txt"
+    answer = await _export(client, output, **first)
+    output.write_bytes(b"previous")
+    downloads = toolbox.artifact.call_count
+    toolbox.answer = {**answer, "provenance": {**answer["provenance"], "cache_hit": cache_hit}}
+
+    with pytest.raises(ToolboxContractViolation, match="did not answer the request"):
+        await _export(client, output, **second)
+
+    assert toolbox.artifact.call_count == downloads
+    assert output.read_bytes() == b"previous"
+    await _export(client, output, **first)
+    assert output.read_bytes() == CONTENT
+
+
+@pytest.mark.parametrize(
+    "named", [None, [], "sha256:" + "0" * 64, ["sha256:" + "0" * 64], [None], {}]
+)
+@pytest.mark.asyncio
+async def test_an_answer_that_does_not_name_its_request_is_refused(client, toolbox, tmp_path, named):
+    toolbox.answer = _envelope()
+    toolbox.answer["provenance"]["input_fingerprints"] = named
+    with pytest.raises(ToolboxContractViolation, match="did not answer the request"):
+        await _export(client, tmp_path / "doc.txt")
+    assert not toolbox.artifact.called
 
 
 @pytest.mark.parametrize(

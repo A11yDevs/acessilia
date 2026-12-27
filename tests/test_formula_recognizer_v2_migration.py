@@ -237,11 +237,10 @@ async def test_a_cancellation_is_terminal_and_reaches_no_fallback(monkeypatch) -
         lambda: ToolboxOperationCancelled("operation_cancelled"),
     )
 
-    with pytest.raises(BaseExceptionGroup) as raised:
+    # With its own type, not in an ``ExceptionGroup``: the executor tests the type.
+    with pytest.raises(ToolboxOperationCancelled):
         await _run(manifest)
 
-    [cancelled] = raised.value.exceptions
-    assert isinstance(cancelled, ToolboxOperationCancelled)
     assert RecordingVision.calls == []
     assert "formula_recognition_failure" not in manifest.elements[0].metadata
 
@@ -256,9 +255,8 @@ async def test_output_outside_the_contract_is_a_defect_and_reaches_no_fallback(
         lambda: ToolboxProviderOutputInvalid("math.recognize@2 reported no candidate"),
     )
 
-    with pytest.raises(BaseExceptionGroup) as raised:
+    # With its own type, not in an ``ExceptionGroup``: the executor tests the type.
+    with pytest.raises(ToolboxProviderOutputInvalid):
         await _run(manifest)
 
-    [invalid] = raised.value.exceptions
-    assert isinstance(invalid, ToolboxProviderOutputInvalid)
     assert RecordingVision.calls == []

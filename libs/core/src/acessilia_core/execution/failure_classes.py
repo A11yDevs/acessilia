@@ -26,7 +26,11 @@ from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
 from acessilia_core.execution.models import MethodFailureKind
 from acessilia_core.pipeline.dual_extraction import DualFusionUnavailable
 from acessilia_sdk.toolbox import ToolboxUnavailable
-from acessilia_sdk.toolbox.errors import sent_before_failure
+from acessilia_sdk.toolbox.errors import (
+    ToolboxOperationWaitTimeout,
+    sent_before_failure,
+)
+from acessilia_sdk.toolbox.recovery import ToolboxRecoveryRequired
 
 
 def _causes(exc: BaseException) -> list[BaseException]:
@@ -49,6 +53,15 @@ def transiently_unavailable(exc: BaseException) -> bool:
 def uncertain_outcome(exc: BaseException) -> bool:
     """Some endpoint failed in transport after the request may have left."""
     return any(sent_before_failure(cause) is True for cause in _causes(exc))
+
+
+def recovery_suspension(exc: BaseException) -> ToolboxRecoveryRequired | None:
+    """The suspension that replaces a failure whose operation may still be
+    running, or ``None``: an uncertain outcome, or a synchronous wait that
+    ended before the admitted operation did."""
+    if isinstance(exc, ToolboxOperationWaitTimeout):
+        return ToolboxRecoveryRequired("operation_wait_timeout", http_status=504)
+    return ToolboxRecoveryRequired("uncertain_outcome") if uncertain_outcome(exc) else None
 
 
 def deferred_failure_kind(exc: BaseException) -> MethodFailureKind | None:

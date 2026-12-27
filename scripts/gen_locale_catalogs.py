@@ -2468,9 +2468,9 @@ PLURAL_MESSAGES: tuple[tuple[tuple[str, str], dict[str, tuple[str, str]]], ...] 
         MSG_TABLES_WITH_UNEVEN_ROWS,
         {
             "pt_BR": (
-                "{count} tabela foi entregue como foi lida, com linhas de larguras diferentes: "
+                "{count} tabela foi entregue como foi lida, mas as linhas e as colunas não se alinham: "
                 "uma célula pode estar sob a coluna errada.",
-                "{count} tabelas foram entregues como foram lidas, com linhas de larguras diferentes: "
+                "{count} tabelas foram entregues como foram lidas, mas as linhas e as colunas não se alinham: "
                 "uma célula pode estar sob a coluna errada.",
             )
         },

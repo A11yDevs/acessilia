@@ -5,7 +5,8 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from acessilia_core.manifest.models import ProcessingManifest, validate_obligation_graph
+from acessilia_core.manifest.contracts import ManifestOrigin, read_planning_manifest
+from acessilia_core.manifest.models import validate_obligation_graph
 from acessilia_core.pipeline.obligations import _blocks_delivery
 from tests.differential import build_cases
 from tests.differential.fake_toolbox import FakeToolbox
@@ -50,7 +51,7 @@ def test_permanent_cohort_failure_has_no_accepted_prefix_and_delivers_a_warning(
     assert result["unhandled"] == []
     assert result["cacheable"] is False
     snapshot = job_checkpoints().load("execution")
-    manifest = ProcessingManifest.model_validate(snapshot["manifest"])
+    manifest = read_planning_manifest(snapshot["manifest"], origin=ManifestOrigin.CORE_CHECKPOINT)
     assert [item.text for item in manifest.elements] == texts
     assert all(not item.metadata.get("norm_fixed") for item in manifest.elements)
     [goal] = [item for item in manifest.obligations if item.kind == "normalize-text"]
@@ -66,4 +67,4 @@ def test_permanent_cohort_failure_has_no_accepted_prefix_and_delivers_a_warning(
     else:
         assert calls > 0
     validate_obligation_graph(manifest)
-    ProcessingManifest.model_validate_json(manifest.model_dump_json())
+    type(manifest).model_validate_json(manifest.model_dump_json())

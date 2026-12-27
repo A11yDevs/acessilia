@@ -126,6 +126,15 @@ def test_a_run_delivers_what_the_core_assembled_in_process(conversions, canonica
 
     delivery = delivered(run)
 
+    # That core left the conversion it had made again out of the pages (#1305).
+    [added] = [
+        metadata
+        for page, old in zip(delivery.payload["pages"], recorded["payload"]["pages"], strict=True)
+        for block, before in zip(page["blocks"], old["blocks"], strict=True)
+        if (metadata := block.get("metadata") or {}) != (before.get("metadata") or {})
+    ]
+    made_again = added.pop("mathml")
+    assert made_again
     assert delivery.payload == recorded["payload"]
     assert _content(delivery.document) == _content(recorded["document"])
     assert len(canonical_prepare.requests) == 2
@@ -265,8 +274,8 @@ def test_a_document_without_formulas_takes_one_call(canonical_prepare):
 def test_a_conversion_made_under_other_variables_is_made_again(canonical_prepare, corrected):
     manifest = _formula(mathml=MATHML, verbalization="old")
     formula = manifest.elements[1]
-    record_conversion(formula, "mathml", MATHML, frozenset())
-    record_conversion(formula, "verbalization", "before" if corrected else "old", frozenset())
+    record_conversion(formula, "mathml", MATHML)
+    record_conversion(formula, "verbalization", "before" if corrected else "old")
     manifest.elements[0].text = "Let $h \\neq 0$."
     converter = Converter()
 
@@ -279,6 +288,29 @@ def test_a_conversion_made_under_other_variables_is_made_again(canonical_prepare
     assert "mathml" not in formula.metadata
     assert formula.metadata.get("verbalization") == ("old" if corrected else None)
     assert len(canonical_prepare.requests) == 2
+
+
+def test_a_delivery_from_the_cache_converts_nothing_again(monkeypatch, canonical_prepare):
+    """AR-01 (#1321): the cached pages lacked every conversion the assembly had made again."""
+    asked = []
+    monkeypatch.setattr(canonical_builder, "latex_to_mathml", lambda latex, *_: asked.append(latex) or MATHML)
+    monkeypatch.setattr(canonical_builder, "verbalize_latex", lambda latex, *_: asked.append(latex) or "spoken")
+    manifest = _formula(mathml="<math>old</math>", verbalization="old")
+    evidence = {**READ, "mathml": MATHML, "verbalization": "h"}
+    manifest.elements[0] = build_element("p", "formula", text=r"h \neq 0", metadata=evidence)
+    for key in ("mathml", "verbalization"):
+        record_conversion(manifest.elements[1], key, manifest.elements[1].metadata[key])
+
+    first = delivered(ExecutedRun(manifest, {}))
+    assert asked == ["h\u2062(12+h)"] * 2 and len(canonical_prepare.requests) == 2
+    again = deliver_cached(first.payload, OPTIONS, source_path="/tmp/report.pdf", toolbox=toolbox_config())
+
+    assert len(asked) == 2 and len(canonical_prepare.requests) == 3
+    results = [
+        [(block["metadata"]["mathml"], block["alt_text"]) for block in item.document["sections"][0]["blocks"]]
+        for item in (first, again)
+    ]
+    assert results[0] == results[1]
 
 
 def test_a_formula_without_an_answer_keeps_its_latex(canonical_prepare):
@@ -452,6 +484,28 @@ def test_the_second_answer_must_read_the_same_document(canonical_prepare):
     canonical_prepare.change = change
     with pytest.raises(ToolboxContractViolation, match="second answer: pages"):
         _assemble(_formula())
+
+
+@pytest.mark.parametrize("second", ["Table 2. Others", ""], ids=["another", "lost"])
+def test_the_second_answer_must_give_a_table_the_same_caption(canonical_prepare, second):
+    """In the document itself, whose tables the comparison of the pages does not reach."""
+    caption = build_element("c", "caption", text="Table 1. Samples")
+    caption.parent_id = "t"
+    table = build_element("t", "table", metadata={"table_ast": {"body": [{"cells": [{"text": "a"}]}]}})
+    manifest = build_manifest([caption, table, *_formula().elements], [])
+
+    def change(answer):
+        [found] = [
+            block for section in answer["document"]["document"]["sections"]
+            for block in section["blocks"] if block["type"] == "table"
+        ]
+        assert found["table_ast"]["caption"] == "Table 1. Samples"
+        if len(canonical_prepare.requests) == 2:
+            _signed(answer, lambda _result: found["table_ast"].update(caption=second))
+
+    canonical_prepare.change = change
+    with pytest.raises(ToolboxContractViolation, match="second answer: blocks"):
+        _assemble(manifest)
 
 
 def test_an_unavailable_toolbox_leaves_no_document(monkeypatch, canonical_prepare: CanonicalPrepareRecorder):

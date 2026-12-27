@@ -29,7 +29,10 @@ A capability step calls the handler of its binding
 inside the derived-write log, so a content change it makes invalidates the
 results of the old content (#840). A handler states an expected failure as
 its outcome (``failed``, ``unavailable``); an exception it raises is a defect,
-recorded as ``error`` and never read as a capability failure. Exceptions of
+recorded as ``error`` and never read as a capability failure. An interruption
+and the Toolbox errors that must reach the caller (``PROPAGATING_ERRORS``,
+ADR-0040) are neither: they leave the run with no step recorded, so the call
+stays pending in the checkpoint and a resume reconciles it. Exceptions of
 the journal callback and of the observation propagate: they are not the
 capability's.
 
@@ -55,6 +58,7 @@ from acessilia_core.manifest.derived import (
     snapshot_derived_results,
 )
 from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.manifest.toolbox_docstruct_capabilities import PROPAGATING_ERRORS
 from acessilia_core.planning.causal_formulas import (
     POLICY_PREDICATES,
     REPRESENTATION_PREDICATES,
@@ -241,6 +245,8 @@ def _call(
         )
     except CausalCallInterrupted:
         raise  # a shutdown stops the job; the pending call is reconciled on resume
+    except PROPAGATING_ERRORS:
+        raise  # the caller decides; the call stays pending, as in a shutdown
     except Exception as exc:  # noqa: BLE001 - recorded as a defect, never as a capability failure
         return True, ("error", f"{type(exc).__name__}: {exc}")
     return True, (_CALLED[outcome.status], outcome.message)

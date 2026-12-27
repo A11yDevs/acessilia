@@ -85,10 +85,7 @@ from acessilia_core.manifest.models import (
     ProcessingManifest,
 )
 from acessilia_core.pipeline.enrichment.formulas import _recognize_provider
-from acessilia_core.pipeline.formula_conversions import (
-    conversion_is_current,
-    document_variables,
-)
+from acessilia_core.pipeline.formula_conversions import conversion_is_current
 from acessilia_core.pipeline.handlers.messages import (
     MSG_CAUSAL_DEGRADED,
     MSG_CAUSAL_UNDELIVERED,
@@ -96,6 +93,7 @@ from acessilia_core.pipeline.handlers.messages import (
 )
 from acessilia_core.planning.causal_catalogue import CausalCatalogue, causal_catalogue
 from acessilia_core.planning.profiles import CAUSAL_PROFILE
+from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox import CatalogSnapshot
 
 #: The obligation every formula carries (``manifest.builder``), which the stage routes.
@@ -174,6 +172,7 @@ def run_causal_formula_stage(
     planner: CausalPlanner,
     store: CausalCheckpointStore | None,
     vision: FormulaVisionReader | None = None,
+    ports: RunPorts | None = None,
     allow_degraded_delivery: bool = True,
     incompatible: IncompatiblePolicy = "reject",
     corrupted: IncompatiblePolicy | None = None,
@@ -187,7 +186,7 @@ def run_causal_formula_stage(
     """
     catalogue = causal_catalogue(snapshot, config, vision_reader=vision is not None)
     source = FormulaSource.bound(manifest, source_file, data_dir)
-    registry = formula_action_registry(config, source=source, vision=vision)
+    registry = formula_action_registry(config, source=source, vision=vision, ports=ports)
     report = run_causal_loop(
         manifest, planner, registry, offered=catalogue.offered, allow_degraded_delivery=allow_degraded_delivery,
         checkpoint=store, incompatible=incompatible, corrupted=corrupted, strict_evidence=True, review_allowed=True,
@@ -212,14 +211,13 @@ def set_aside_unvalidated(manifest: ProcessingManifest) -> tuple[str, ...]:
     history of every conversion replaced. A value already there that is not
     that shape is kept under ``"previous"``, never overwritten.
     """
-    variables = document_variables(manifest)
     moved: list[str] = []
     for element in manifest.elements:
         if element.type != "formula":
             continue
         for key in _CONVERSIONS:
             value = element.metadata.get(key)
-            if value is None or conversion_is_current(element, key, variables, strict=True):
+            if value is None or conversion_is_current(element, key, strict=True):
                 continue
             _unvalidated(element.metadata)[key] = value
             del element.metadata[key]

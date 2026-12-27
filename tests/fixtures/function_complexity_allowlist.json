@@ -108,9 +108,6 @@
     "libs/docstruct/src/docstruct/tables/ast.py::_normalize_row": {
       "complexity": 18
     },
-    "libs/docstruct/src/docstruct/tables/ast.py::_project_section_rows": {
-      "complexity": 17
-    },
     "libs/docstruct/src/docstruct/tables/ast.py::_project_text_rows": {
       "complexity": 22
     },

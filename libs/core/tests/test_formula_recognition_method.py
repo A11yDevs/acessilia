@@ -2,7 +2,7 @@
 
 Until 0.3.14 the orchestrator read the formulas' LaTeX before planning. Now a
 ``recognize-formulas`` obligation, added when the document has formulas to
-recognize or equation labels to separate, is satisfied by the
+recognize, is satisfied by the
 ``formula-recognizer`` method, which runs the same step. These tests pin the
 obligation, its place in the plan, the method, and its equivalence with the
 step before planning.
@@ -111,28 +111,25 @@ def test_the_obligation_covers_the_formulas_the_step_has_work_on() -> None:
         ("f-empty", ""),                          # no LaTeX: recognized
         ("f-text", "s ( t ) = t 3"),              # text layer: recognized
         ("f-latex", r"\frac{a}{b}"),              # LaTeX, nothing to do
-        ("f-numbered", r"\frac{a}{b} \qquad (2)"),  # LaTeX with a label to separate
     )
     _by_id(manifest, "f-text").metadata["formula_recognition"] = {"method": "text-layer"}
 
     enrichment = reconcile_document_step(manifest, FORMULA_RECOGNITION)
 
     assert (enrichment.id, enrichment.kind) == ("obligation-recognize-formulas", "recognize-formulas")
-    assert enrichment.target_ids == ["f-empty", "f-numbered"]
+    assert enrichment.target_ids == ["f-empty"]
     assert enrichment.admissible_methods == ["formula-recognizer", "human-review"]
     assert _by_id(manifest, "verbalize-f-empty").dependencies == [enrichment.id]
     assert _by_id(manifest, "verbalize-f-latex").dependencies == []
 
 
-def test_a_source_without_pages_to_render_only_separates_labels() -> None:
-    """A DOCX formula is not recognized (no crop), as before planning; its
-    equation label is still separated."""
+def test_a_source_without_pages_to_render_gets_no_obligation() -> None:
+    """A DOCX formula is not recognized (no crop), as before planning; the
+    extraction already separated its equation label (#1305)."""
     docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    manifest = _formulas_manifest(("f-empty", ""), ("f-numbered", r"x = 1 \qquad (4)"), media_type=docx)
+    manifest = _formulas_manifest(("f-empty", ""), ("f-text", "x = 1"), media_type=docx)
 
-    enrichment = reconcile_document_step(manifest, FORMULA_RECOGNITION)
-
-    assert enrichment.target_ids == ["f-numbered"]
+    assert reconcile_document_step(manifest, FORMULA_RECOGNITION) is None
 
 
 def test_a_manifest_whose_formulas_were_recognized_gets_no_obligation() -> None:
@@ -194,20 +191,20 @@ def test_two_document_steps_share_an_element_only_in_their_order(element_type) -
 # The method.
 
 
-def test_the_method_recognizes_and_separates_and_reports_each_formula(monkeypatch) -> None:
-    calls = _recognizer(monkeypatch)
-    manifest = _formulas_manifest(("f-empty", ""), ("f-numbered", r"\frac{c}{d} \qquad (2)"))
+def test_the_method_recognizes_and_reports_each_formula(monkeypatch) -> None:
+    calls = _recognizer(monkeypatch, r"\frac{a}{b} \qquad (2)")
+    manifest = _formulas_manifest(("f-empty", ""), ("f-latex", r"\frac{c}{d}"))
 
     updated, report = _in_executor(manifest)
 
     assert calls == [b"f-empty"]
     step = _step(report, "obligation-recognize-formulas")
     assert step.status == "succeeded"
-    assert step.message == n(*MSG_FORMULAS_RECOGNIZED, 2).format(
-        count=2, recognized=1, methods="math.recognize: 1", numbered=1, pictures=0, left="-"
+    assert step.message == n(*MSG_FORMULAS_RECOGNIZED, 1).format(
+        count=1, recognized=1, methods="math.recognize: 1", numbered=1, pictures=0, left="-"
     )
     assert _by_id(updated, "f-empty").text == r"\frac{a}{b}"
-    assert _by_id(updated, "f-numbered").metadata["equation_number"] == "2"
+    assert _by_id(updated, "f-empty").metadata["equation_number"] == "2"
 
 
 def test_an_admission_rejection_defers_the_method(monkeypatch) -> None:
@@ -290,28 +287,14 @@ def test_a_formula_the_fallback_reads_as_a_picture_replaces_its_obligations(monk
     assert _by_id(updated, "f-1").type == "picture"
 
 
-def test_a_formula_selected_for_its_label_is_not_recognized_again(monkeypatch) -> None:
-    """#851 review, item 2: the selection and the execution share one policy.
-    A formula with a recognition record is a target only for its equation
-    label: the label is separated, and the recognizer is not called again
-    nor the record overwritten."""
-    calls = _recognizer(monkeypatch)
-    manifest = _formulas_manifest(("f-1", "s ( t ) = t (2)"))
-    record = {"method": "text-layer", "rejected": {"math.recognize": 0.1}}
-    _by_id(manifest, "f-1").metadata["formula_recognition"] = dict(record)
-    enrichment = reconcile_document_step(manifest, FORMULA_RECOGNITION)
-    handler = build_method_registry().get("formula-recognizer")
+def test_a_formula_with_a_recognition_record_is_not_a_target() -> None:
+    """#851 review, item 2: a recorded recognition is never run again."""
+    manifest = _formulas_manifest(("f-1", "s ( t ) = t"))
+    _by_id(manifest, "f-1").metadata["formula_recognition"] = {
+        "method": "text-layer", "rejected": {"math.recognize": 0.1}
+    }
 
-    result = handler(manifest, enrichment.id, config=CONFIG, ports=RunPorts.none())
-
-    assert enrichment.target_ids == ["f-1"]
-    assert calls == []
-    formula = _by_id(manifest, "f-1")
-    assert formula.metadata["formula_recognition"] == record
-    assert formula.metadata["equation_number"] == "2"
-    assert result.message == n(*MSG_FORMULAS_RECOGNIZED, 1).format(
-        count=1, recognized=0, methods="-", numbered=1, pictures=0, left="-"
-    )
+    assert reconcile_document_step(manifest, FORMULA_RECOGNITION) is None
 
 
 def test_the_step_announces_itself_once(monkeypatch) -> None:
@@ -459,7 +442,6 @@ def test_only_ordered_document_steps_share_pending_elements() -> None:
             build_element("prose", "paragraph", text=_PROSE),
             build_element("p-1", "picture", text=""),
             build_element("f-1", "formula", text=""),
-            build_element("f-2", "formula", text=r"x \qquad (1)"),
             build_element("t-1", "table", text="a b"),
         ],
         [],
@@ -473,7 +455,7 @@ def test_only_ordered_document_steps_share_pending_elements() -> None:
     }
 
     assert shared == {(FORMULA_CLASSIFICATION.kind, FORMULA_RECOGNITION.kind): {"f-1"}}
-    assert set().union(*pending.values()) == {"p-1", "f-1", "f-2", "t-1"}
+    assert set().union(*pending.values()) == {"p-1", "f-1", "t-1"}
 
 
 def test_the_method_leaves_the_formulas_as_the_step_before_planning_did(monkeypatch) -> None:
@@ -484,7 +466,7 @@ def test_the_method_leaves_the_formulas_as_the_step_before_planning_did(monkeypa
 
     def build():
         return _formulas_manifest(
-            ("f-empty", ""), ("f-numbered", r"\frac{c}{d} \qquad (2)"), ("f-latex", r"\sqrt{x}"),
+            ("f-empty", ""), ("f-latex", r"\sqrt{x}"),
         )
 
     before = build()
@@ -561,14 +543,3 @@ def test_a_failing_admission_observer_does_not_change_the_deferred_result(monkey
     assert result.failure_kind == "admission_rejected"
     assert result.success is False
     assert manifest.elements[-1].metadata["formula_recognition_failure"] == "admission_rejected"
-
-
-def test_the_vision_fallback_agrees_with_the_text_layer_without_the_equation_number() -> None:
-    """RV-04 (#1131): the fallback's reading is compared with the text layer as
-    the gate did before the split moved to ``math.recognize@2``. A tag on the
-    reading must not lower the agreement below the threshold: ``x = 1 (123)``
-    scored 1.0 split and 0.667 unsplit, against a 0.75 default."""
-    agreement = formula_stage._local_agreement("x = 1 (123)", "x = 1")
-
-    assert agreement == formula_stage._local_agreement("x = 1", "x = 1")
-    assert agreement is not None and agreement >= 0.75

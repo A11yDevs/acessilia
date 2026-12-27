@@ -3,6 +3,7 @@
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](0037-causal-planning-profile.pt-br.md)
 
 - **Status:** Proposed
+- **Disposition:** kept Proposed until 0.4.0, by maintainer decision of 2026-12-14 ([#1068](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7705518056)). It is experimental, and its acceptance needs the Fast Downward backend and acceptance criteria. Release 0.3.0 does not require it.
 - **Date:** 2026-11-30
 - **Components:** core, Toolbox
 - **Issues:** [#934](https://github.com/A11yDevs/acessilia/issues/934), [#640](https://github.com/A11yDevs/acessilia/issues/640), [#735](https://github.com/A11yDevs/acessilia/issues/735), [#619](https://github.com/A11yDevs/acessilia/issues/619), [#1009](https://github.com/A11yDevs/acessilia/issues/1009), [#1010](https://github.com/A11yDevs/acessilia/issues/1010)

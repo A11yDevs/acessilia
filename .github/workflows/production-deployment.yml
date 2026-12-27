@@ -12,6 +12,7 @@ on:
       - 'tests/test_production*'
       - 'tests/test_staging_update.py'
       - 'tests/test_compose_config.py'
+      - 'scripts/ci/check_container_tests.py'
       - '.github/workflows/production-deployment.yml'
   workflow_dispatch:
 
@@ -61,7 +62,7 @@ jobs:
             -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
             acessilia-production-checks sh -ec '
               apt-get update
-              apt-get install -y --no-install-recommends git jq
+              apt-get install -y --no-install-recommends git jq procps
               # The runtime venv is created by uv and ships without pip. The
               # base image has pip; use it to install the test dependencies
               # into the venv. pip 24 requires --python before the subcommand.
@@ -71,9 +72,23 @@ jobs:
               "$BASE_PYTHON" -m pip --python /app/.venv/bin/python install --no-cache-dir ".[dev]" PyYAML
               groupadd --gid "$CHECK_GID" checks
               useradd --uid "$CHECK_UID" --gid "$CHECK_GID" --create-home checks
-              runuser -u checks -- python -m pytest -m "not e2e" --junitxml=/tmp/core-results.xml
-              runuser -u checks -- python -m pytest libs/docstruct/tests --junitxml=/tmp/docstruct-results.xml
-              runuser -u checks -- python -m pytest libs/sdk/tests --junitxml=/tmp/sdk-results.xml
-              runuser -u checks -- python -m pytest libs/core/tests --junitxml=/tmp/core-library-results.xml
-              python -c "from xml.etree import ElementTree as E; from pathlib import Path; reports = list(Path(\"/tmp\").glob(\"*-results.xml\")); assert len(reports) == 4; assert sum(int(s.get(\"skipped\", 0)) for p in reports for s in E.parse(p).iter(\"testsuite\")) == 0"
+              export REPORTS=/tmp/reports
+              mkdir "$REPORTS" /tmp/checkout-run
+              chown checks "$REPORTS" /tmp/checkout-run
+              # These two are about the source checkout, not the installed
+              # packages, so they run apart, from the sources (#1263).
+              RUNTIME=tests/test_causal_planning_baseline.py::test_runtime_of_this_checkout_is_accepted
+              COMPARATOR=tests/test_compare_pipelines.py::test_comparator_starts_as_a_script_without_repository_on_pythonpath
+              runuser -u checks -- python -m pytest -m "not e2e" --deselect "$RUNTIME" --deselect "$COMPARATOR" --junitxml="$REPORTS/app.xml"
+              # The backend is the installed one: its directories cannot be
+              # created in the image, so the script gets others.
+              runuser -u checks -- env \
+                PYTHONPATH=libs/core/src:libs/docstruct/src:libs/sdk/src \
+                DATA_DIR=/tmp/checkout-run/data LOGS_DIR=/tmp/checkout-run/logs TEMP_DIR=/tmp/checkout-run/temp \
+                python -m pytest "$RUNTIME" "$COMPARATOR" --junitxml="$REPORTS/checkout.xml"
+              runuser -u checks -- python -m pytest libs/docstruct/tests --junitxml="$REPORTS/docstruct.xml"
+              runuser -u checks -- python -m pytest libs/sdk/tests --junitxml="$REPORTS/sdk.xml"
+              runuser -u checks -- python -m pytest libs/core/tests --junitxml="$REPORTS/core.xml"
+              # A skipped test must be on the closed list, and a listed one skipped.
+              python scripts/ci/check_container_tests.py "$REPORTS"
             '

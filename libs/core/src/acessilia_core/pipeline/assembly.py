@@ -49,6 +49,7 @@ from acessilia_core.pipeline.assembly_wire import (
     section_metadata,
 )
 from acessilia_core.pipeline.formula_conversions import (
+    CONVERSION_KINDS,
     drop_conversions,
     recorded_conversions,
 )
@@ -69,6 +70,10 @@ SUPPORTED_ASSEMBLY_VERSIONS = (
     ("1.0.0", "canonical-prepare/1.0.0", "0.6.4"),
     ("1.0.0", "canonical-prepare/1.0.0", "0.6.5"),
     ("1.0.0", "canonical-prepare/1.0.0", "0.6.6"),
+    # Puts the caption the extraction ties to a table into its ``table_ast`` (#1308).
+    ("1.0.0", "canonical-prepare/1.1.0", "0.6.6"),
+    ("1.0.0", "canonical-prepare/1.1.0", "0.6.7"),
+    ("1.0.0", "canonical-prepare/1.1.0", "0.6.8"),
 )
 #: The Toolbox gets a fixed document id, so equal content is one cache entry.
 _DOCUMENT_ID = "document"
@@ -153,6 +158,7 @@ def assemble_manifest(
     if stale or conversions:
         last = call(projection, conversions=conversions)
         _check_same_reading(first, last, same_elements=not stale)
+        _keep_in_pages(last["pages"], stale, first["math"]["expressions"], conversions)
     _check_every_element(last, projection)
     _log_left_out(last, manifest)
     return _completed(last, last["pages"], projection)
@@ -342,6 +348,28 @@ def _converted(
     return [entry for entry in found.values() if "mathml" in entry or "speech" in entry]
 
 
+def _keep_in_pages(
+    pages: Iterable[dict[str, Any]],
+    stale: set[tuple[str, str]],
+    expressions: Iterable[dict[str, Any]],
+    conversions: Iterable[dict[str, Any]],
+) -> None:
+    """Give the pages the conversions made again, in place of the ones dropped.
+
+    The pages are what the processing cache keeps: without them, every delivery
+    from the cache would convert the same formulas again (#1305).
+    """
+    made = {item["latex"]: item for item in conversions if item["display"]}
+    latex = {item["block_id"]: item["latex"] for item in expressions if item["display"]}
+    for page in pages:
+        for metadata in block_metadata(page["blocks"]):
+            owner = metadata.get("manifest_element_id")
+            entry = made.get(latex.get(owner), {})
+            for key, kind in CONVERSION_KINDS.items():
+                if (owner, kind) in stale and kind in entry:
+                    metadata[key] = entry[kind]
+
+
 # -- Acceptance ---------------------------------------------------------------
 
 
@@ -370,11 +398,12 @@ def _check_metadata(result: dict[str, Any]) -> None:
             )
 
 
-def _block_readings(sections: Iterable[dict[str, Any]]) -> Iterator[tuple[str, str, str | None]]:
-    """Each block's id, type and text, but for a formula's text."""
+def _block_readings(sections: Iterable[dict[str, Any]]) -> Iterator[tuple[Any, ...]]:
+    """Each block's id, type, text and table, but for a formula's text."""
     for section in sections:
         for block in section.get("blocks", ()):
-            yield block["id"], block["type"], None if block["type"] == "math" else block.get("text")
+            text = None if block["type"] == "math" else block.get("text")
+            yield block["id"], block["type"], text, block.get("table_ast")
         yield from _block_readings(section.get("children", ()))
 
 

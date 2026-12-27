@@ -15,9 +15,9 @@ metadata, the box becomes page fractions, one ownership call runs per page, and
 pictures get their context from the same page's decisions. A test asserting the
 Core's projection compares against these payloads.
 
-``repetition_collapsed`` is ``false`` here exactly because the Core never asks
-for the collapse; a test that needs ``true`` rewrites the answer
-(``mutate``), which is the contract-violation case.
+Only a salvaged answer asks for ``collapse_repetition`` (#1305). For any other
+request, a ``true`` ``repetition_collapsed`` is a contract violation, which a
+test writes with ``mutate``.
 """
 
 from __future__ import annotations
@@ -25,15 +25,22 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import pytest
 from core_config_support import toolbox_config
+from pddl_support import build_element, build_manifest
 
+from acessilia_core.agents.salvage import RegionOwner
+from acessilia_core.manifest.toolbox_docstruct_capabilities import PROPAGATING_ERRORS
+from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients import ToolboxVisualContextClient
 from acessilia_sdk.toolbox.errors import ToolboxProviderUnavailable
+from docstruct.fusion.repetition import collapse, token_norm
 from docstruct.geometry.boxes import OrientedBox
+from docstruct.text.equations import split_equation_number
+from docstruct.text.latex import bare_latex, latex_text_agreement
 from docstruct.visual_text import (
     analyze_visual_text_ownership,
     collect_picture_context,
@@ -41,6 +48,13 @@ from docstruct.visual_text import (
     is_confirmed_logo_description,
     scene_text_residue,
 )
+
+
+def propagated_errors() -> list[Any]:
+    """One of each error that must reach the caller with its own type (ADR-0040)."""
+    return [pytest.param(error("synthetic"), id=error.__name__) for error in PROPAGATING_ERRORS]
+
+
 
 CONTRACT = "visual-context@1"
 COMPOSITION = "visual-context/1.0.0"
@@ -51,6 +65,7 @@ MAX_PAGES = 2_000
 MAX_ELEMENTS = 20_000
 MAX_REQUEST_BYTES = 8 * 1024 * 1024
 MAX_DESCRIPTION = 100_000
+MAX_COLLAPSE_CHARS = 6_000
 
 
 def canonical_json(value: Any) -> str:
@@ -192,9 +207,14 @@ def _squash(text: str) -> str:
 
 
 def _deduplicate_description(request: Mapping[str, Any]) -> dict[str, Any]:
+    base, cut = request["description"], 0
     if request["collapse_repetition"]:
-        raise ValueError("the Core never asks for the repetition collapse in C-10")
-    base = request["description"].strip()
+        sources = [request["scene_text"], request["surrounding_text"]]
+        in_sources = sum(len(text) for texts in sources for text in texts)
+        if in_sources and len(base) + in_sources > MAX_COLLAPSE_CHARS:
+            raise ValueError("input is too large to collapse repetition")
+        base, cut = collapse(base, [token_norm(" ".join(texts)).split() for texts in sources], 5, 12)
+    base = base.strip()
     text = deduplicate_picture_description(base, request["surrounding_text"])
     return {
         "text": text,
@@ -213,7 +233,17 @@ def _deduplicate_description(request: Mapping[str, Any]) -> dict[str, Any]:
                 described=request["described"],
             )
         ),
-        "repetition_collapsed": False,
+        "repetition_collapsed": cut > 0,
+    }
+
+
+def _check_formula_reading(request: Mapping[str, Any]) -> dict[str, Any]:
+    latex, number = split_equation_number(bare_latex(request["latex"]))
+    text_layer = (request["text_layer"] or "").strip()
+    return {
+        "latex": latex,
+        "equation_number": number,
+        "text_layer_agreement": latex_text_agreement(latex, text_layer) if latex and text_layer else None,
     }
 
 
@@ -221,6 +251,7 @@ def _deduplicate_description(request: Mapping[str, Any]) -> dict[str, Any]:
 OPERATIONS = {
     "analyze_ownership": _analyze_ownership,
     "deduplicate_description": _deduplicate_description,
+    "check_formula_reading": _check_formula_reading,
 }
 
 
@@ -336,3 +367,14 @@ __all__ = [
     "toolbox_config",
     "unavailable",
 ]
+
+
+class Records(list):
+    """The run's ``CapabilityRecords`` port, kept in memory."""
+
+    record = list.append
+
+
+def region_owner(operations=None, target: str = "pic-1", **fields) -> RegionOwner:
+    ports = replace(RunPorts.none(), operations=operations, capability_records=Records())
+    return RegionOwner(build_manifest([build_element("pic-1", "picture")], []), target, ports, **fields)

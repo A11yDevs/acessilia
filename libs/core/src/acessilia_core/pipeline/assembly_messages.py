@@ -30,8 +30,8 @@ WARNING_NO_TEXT_IN_DOCUMENT = (
 #: Canonical English singular/plural msgids for content delivered as it was
 #: read although it looks misread, and for where to check it.
 MSG_TABLES_WITH_UNEVEN_ROWS: tuple[str, str] = (
-    "{count} table was delivered as read, with rows of different widths: a cell may be under the wrong column.",
-    "{count} tables were delivered as read, with rows of different widths: a cell may be under the wrong column.",
+    "{count} table was delivered as read, but its rows and columns do not line up: a cell may be under the wrong column.",
+    "{count} tables were delivered as read, but their rows and columns do not line up: a cell may be under the wrong column.",
 )
 MSG_CODE_WITHOUT_INDENTATION: tuple[str, str] = (
     "{count} code block was delivered without indentation, which may have been lost in reading.",

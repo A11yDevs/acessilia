@@ -74,7 +74,6 @@ from acessilia_core.pipeline.enrichment.formula_recording import (
 from acessilia_core.pipeline.enrichment.formulas import (
     _formula_recognition_crop,
     _recognize_provider,
-    _separate_equation_numbers,
     formulas_needing_recognition,
     normalize_latex,
 )
@@ -517,7 +516,6 @@ async def recognize_with_commitment(
     """
     if step is None or recognitions is None:
         raise CommitmentRefused("a logical decision requires a plan step and identified calls")
-    _separate_equation_numbers(manifest, targets)
     formulas = _formulas_to_decide(manifest, targets)
     if not formulas:
         return False

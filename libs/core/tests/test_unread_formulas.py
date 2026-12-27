@@ -14,7 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from assembly_support import OPTIONS, delivered, delivered_payload
+from assembly_support import OPTIONS, assembled_pages, delivered, delivered_payload
 from canonical_document_support import build_canonical_document
 from core_config_support import core_config, toolbox_config
 from pddl_support import (
@@ -40,10 +40,7 @@ from acessilia_core.manifest.models import (
 from acessilia_core.pipeline import canonical_builder, preflight
 from acessilia_core.pipeline.delivery import ExecutedRun, deliver_cached
 from acessilia_core.pipeline.enrichment import formulas as formula_stage
-from acessilia_core.pipeline.formula_conversions import (
-    document_variables,
-    record_conversion,
-)
+from acessilia_core.pipeline.formula_conversions import record_conversion
 from acessilia_core.pipeline.formula_crop import FormulaCrop
 from acessilia_core.pipeline.handlers import (
     formula as formula_handlers,
@@ -255,7 +252,7 @@ def test_an_old_conversion_of_the_flattened_text_is_not_delivered():
     """A checkpoint from before the rule holds the wrong MathML and speech as this core's own results."""
     formula = _formula(mathml="<math><mn>12</mn></math>", verbalization="1 2 a t 2")
     for key in ("mathml", "verbalization"):
-        record_conversion(formula, key, formula.metadata[key], frozenset())
+        record_conversion(formula, key, formula.metadata[key])
     manifest = _manifest(formula, status="satisfied")
 
     assert send_unread_to_review(manifest) == ["o-1"]
@@ -309,9 +306,20 @@ def test_a_step_that_asks_for_a_replan_gives_up_only_on_what_it_recorded(monkeyp
     assert [item.id for item in conversions if item.admissible_methods == ["human-review"]] == expected
 
 
-def test_an_unread_formula_is_no_variable_evidence():
-    assert document_variables(_manifest(_formula("g = 7"))) == frozenset()
-    assert document_variables(_manifest(_formula("g = 7", **READ))) == frozenset({"g"})
+@pytest.mark.parametrize("read", [False, True])
+def test_an_unread_formula_is_no_variable_evidence(read):
+    formula = _formula("g(12+g)", **READ)
+    formula.metadata["mathml"] = "<math/>"
+    record_conversion(formula, "mathml", "<math/>")
+    evidence = _formula("g = 7", **(READ if read else {}))
+    evidence.id = "evidence"
+    evidence.reading_order = 3
+    manifest = _manifest(formula)
+    manifest.elements.append(evidence)
+    manifest.pages[0].element_ids.append("evidence")
+    assembled_pages(manifest)
+    assert ("mathml" in formula.metadata) is not read
+
 
 
 def _pandoc_nodes(value):

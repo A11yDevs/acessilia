@@ -389,7 +389,7 @@
       "id": "numeric-table-rows",
       "normalized_schema_valid": true,
       "baseline_outcome": "exported",
-      "baseline_text": "Main\nRow 1: Count: 1; Value: 2\nChild\nChild text.",
+      "baseline_text": "Main\nLinha 1: Count: 1; Value: 2\nChild\nChild text.",
       "strict_outcome": "exported",
       "changes": [
         {

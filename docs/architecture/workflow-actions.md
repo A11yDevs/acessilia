@@ -331,12 +331,11 @@ the manifest. **The enrichment migration needs no domain change.**
    with a formula: the order before planning.
 
    What M3 restores for a formula found during the plan (#846) is what the
-   step did: its equation label separated and, when the model's text has no
-   LaTeX markup, a reading. LaTeX the model already gave is not read again,
+   step did: a reading when the model's text has no LaTeX markup. Its equation
+   label is separated when the model answers (#1305). LaTeX the model already gave is not read again,
    as before; an independent second reading is research (#852). The step's
    selection and its execution share one policy
-   (`formulas_needing_number_separation`, `formulas_needing_recognition`),
-   so a formula selected only for its label is not read again. Inside the
+   (`formulas_needing_recognition`). Inside the
    step the strategy stays fixed (`math.recognize`, then the vision
    fallback); the plan chooses, orders and accounts the step, not that
    strategy. `math.recognize`'s outage is paid once per obligation: a
@@ -425,28 +424,21 @@ the manifest. **The enrichment migration needs no domain change.**
      `_check_unsatisfied` judges what was found as for any run: a critical
      obligation fails the job, a refinement leaves a warning.
 
-   At delivery, the payload projection drops only the conversions whose
-   marked LaTeX changes (#871): it compares the implicit products under the
-   variables each conversion recorded with the payload's canonical context
-   (`pipeline/formula_conversions.py`). A conversion no new variable
+   Since core 0.3.93 the plan converts each formula without marking the implicit
+   products (#1305). At delivery, the assembly (`document.canonical.prepare@1`)
+   finds the variables of the delivered document, marks the products and answers
+   which recorded conversions they change (#871). The core
+   (`pipeline/assembly.py`, `pipeline/formula_conversions.py`) drops only those,
+   converts the marked LaTeX again and asks for the document once more with the
+   results, which also go to the pages the cache keeps. A conversion no variable
    affects keeps its result; so does one whose origin is unknown (the extractor
    or a legacy checkpoint), or one a later step corrected (the recorded digest
-   no longer matches). The evidence
-   is read from the spans `docstruct.text.math_spans` recognizes, not from the
-   bare `$` character, so Portuguese currency (`R$ 10,00`) is not variable
-   evidence. The payload builder repeats the selective invalidation against
-   the projected pages, using `docstruct.canonical.payload_math_variables`, so
-   evidence a later planned step adds is weighed and content the payload
-   excludes is not. The `verbalize-formula` obligation
-   stays `satisfied`: the step's method ran
-   and its evidence holds. The canonical build regenerates only what was
-   dropped, from the final manifest (`_enrich_math_blocks`, with the
-   run's math enricher: the same Toolbox conversions, and the variables of
-   every formula and inline span); without them the formula keeps its
-   LaTeX, as when the planned methods degrade. The
-   regeneration is a projection of the final manifest, not a new semantic
-   decision, so it stays outside the plan; ADR-0036 records the decision and
-   why reopening the obligations is not adopted here (#871).
+   no longer matches). The `verbalize-formula` obligation stays `satisfied`: the
+   step's method ran and its evidence holds. If the second conversion fails, the
+   formula keeps its LaTeX, as when the planned methods degrade. The regeneration
+   is a projection of the final manifest, not a new semantic decision, so it
+   stays outside the plan; ADR-0036 records the decision and why reopening the
+   obligations is not adopted here (#871).
 3. **Infrastructure stays out of the domain** (ADR-0029). The region cache is
    already in `RunPorts`. The breaker, the progress hook and the text-span
    reader are locals today. The proposal is to make them a per-run

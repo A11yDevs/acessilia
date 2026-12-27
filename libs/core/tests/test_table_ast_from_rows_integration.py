@@ -208,4 +208,4 @@ def test_a_whitespace_table_keeps_its_blank_cell_and_exports_it(
     table, html, txt = _exported(block)
     assert table["table_ast"] == {"body": [{"cells": [{"text": ""}]}]}
     assert '<table id="element-000001"><tbody><tr><td></td></tr></tbody></table>' in html
-    assert txt == "Row 1: "
+    assert txt == "Linha 1: "

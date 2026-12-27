@@ -59,12 +59,14 @@ The separation is intentional, and the purity tests enforce it:
    capability contracts. A single package would force a release of one whenever
    the other changes.
 
-The intended relationship is the reverse: **the SDK may use docstruct's pure
-algorithms in-process**, for example to build or validate canonical models.
-That is not a local executor: operational capabilities (Pandoc, TeX Live,
-veraPDF, PyMuPDF rendering, media inspection, OCR, AI models) run only in the
-Toolbox, and the SDK has no local executors and no `[local]` extra for them
-([ADR-0003](../docs/adr/0003-remote-only-operational-capabilities.md)).
+The intended relationship is the reverse, and it is limited to contracts: **the
+SDK and the core use docstruct in-process only for its contract modules**, to read
+and validate the document models. They compute no document content with it. That
+computation runs in the Toolbox, which holds docstruct as a library
+([ADR-0028](../docs/adr/0028-operational-execution-in-the-toolbox.md)). So do the
+other operational capabilities (Pandoc, TeX Live, veraPDF, PyMuPDF rendering, media
+inspection, OCR, AI models): the SDK has no local executors and no `[local]` extra
+for them ([ADR-0003](../docs/adr/0003-remote-only-operational-capabilities.md)).
 
 ## Tests
 

@@ -11,7 +11,7 @@ from acessilia_core.export.markers import (
     MSG_OBJECT_MARKER_FORMULA,
     MSG_OBJECT_MARKER_IMAGE,
     MSG_OBJECT_MARKER_TABLE,
-    with_object_markers,
+    object_marker_words,
 )
 from acessilia_core.export.pandoc_exporter import export_accessible_document
 from acessilia_core.i18n import t
@@ -68,11 +68,10 @@ def _in_order(text: str, *parts: str) -> bool:
 @pytest.mark.parametrize("format_name", ["html", "txt"])
 def test_a_delivered_format_carries_the_markers_around_each_object(tmp_path, format_name):
     image, table = t(MSG_OBJECT_MARKER_IMAGE), t(MSG_OBJECT_MARKER_TABLE)
-    marked = with_object_markers(_canonical(), True, export_config())
 
     path = export_accessible_document(
-        marked, tmp_path / f"deck.{format_name}", format_name=format_name, title="Deck",
-        toolbox=toolbox_config(),
+        _canonical(), tmp_path / f"deck.{format_name}", format_name=format_name, title="Deck",
+        toolbox=toolbox_config(), object_markers=object_marker_words(True, export_config()),
     )
 
     text = path.read_text(encoding="utf-8")
@@ -82,23 +81,30 @@ def test_a_delivered_format_carries_the_markers_around_each_object(tmp_path, for
     )
 
 
-def test_the_pandoc_document_of_docx_and_pdf_ua_carries_them_too():
-    from docstruct.export.pandoc_ast import build_pandoc_ast
+@pytest.mark.parametrize("format_name", ["txt", "html", "docx", "pdf_ua"])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_every_export_asks_the_toolbox_for_the_markers_only_when_they_are_on(
+    canonical_export, tmp_path, format_name, enabled
+):
+    export = export_config(toolbox_docx_enabled=True, toolbox_pdf_ua_enabled=True)
 
-    image = t(MSG_OBJECT_MARKER_IMAGE)
-    ast = build_pandoc_ast(with_object_markers(_canonical(), True, export_config()))
+    export_accessible_document(
+        _canonical(), tmp_path / "deck", format_name=format_name, export=export,
+        toolbox=toolbox_config(), object_markers=object_marker_words(enabled, export),
+    )
 
-    assert f"[{image}]" in str(ast) and f"[/{image}]" in str(ast)
-
-
-def test_a_formula_is_marked_as_a_formula():
-    document = _canonical()
-    document["sections"][0]["blocks"].append({"id": "m-1", "type": "math", "text": "x = y"})
-
-    blocks = with_object_markers(document, True, export_config())["sections"][0]["blocks"]
-
-    formula = t(MSG_OBJECT_MARKER_FORMULA)
-    assert [b.get("text") for b in blocks[-3:]] == [f"[{formula}]", "x = y", f"[/{formula}]"]
+    [request] = canonical_export.requests
+    options = request["authorization"]["options"]
+    if enabled:
+        assert options["object_markers"] == {
+            "image": t(MSG_OBJECT_MARKER_IMAGE),
+            "table": t(MSG_OBJECT_MARKER_TABLE),
+            "math": t(MSG_OBJECT_MARKER_FORMULA),
+        }
+    else:
+        assert "object_markers" not in options
+    # The Toolbox adds them: the document goes as it is.
+    assert "marker" not in json.dumps(request["document"])
 
 
 @pytest.mark.parametrize(
@@ -107,12 +113,9 @@ def test_a_formula_is_marked_as_a_formula():
     ids=["off", "on-by-setting", "job-turns-off", "job-turns-on"],
 )
 def test_the_job_choice_wins_over_the_setting(setting, job, marked):
-    document = _canonical()
+    words = object_marker_words(job, export_config(object_markers_enabled=setting))
 
-    result = with_object_markers(document, job, export_config(object_markers_enabled=setting))
-
-    assert (result is not document) is marked
-    assert (len(result["sections"][0]["blocks"]) == 8) is marked
+    assert (words is not None) is marked
 
 
 def test_markers_are_off_by_default(monkeypatch):
@@ -136,7 +139,7 @@ async def test_the_worker_marks_what_a_reader_gets_and_stores_the_document_unmar
 
     def recorder(name):
         def export(document, destination, *a, **kw):
-            exported[kw.get("format_name", name)] = document
+            exported[kw.get("format_name", name)] = {"document": document, "markers": kw["object_markers"]}
             destination.write_text("output")
 
         return export
@@ -161,16 +164,12 @@ async def test_the_worker_marks_what_a_reader_gets_and_stores_the_document_unmar
     finally:
         executor._executor.shutdown(wait=True)
 
-    def markers(document):
-        return [block["text"] for block in document["sections"][0]["blocks"] if block.get("metadata", {}).get("object_marker")]
-
-    image, table = t(MSG_OBJECT_MARKER_IMAGE), t(MSG_OBJECT_MARKER_TABLE)
-    expected = [f"[{image}]", f"[/{image}]", f"[{table}]", f"[/{table}]"]
+    words = object_marker_words(True, export_config())
+    stored = json.loads(manager.obter("marked")["resultado"])
     assert manager.obter("marked")["status"] == "done"
     for name in ["export_txt", "html", "export_docx", "export_pdf_ua"]:
-        assert markers(exported[name]) == expected, name
-    stored = json.loads(manager.obter("marked")["resultado"])
-    assert markers(stored) == []
+        assert exported[name] == {"document": stored, "markers": words}, name
+    assert "marker" not in json.dumps(stored)
 
 
 @pytest.mark.asyncio

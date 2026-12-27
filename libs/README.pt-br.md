@@ -59,12 +59,14 @@ A separação é intencional, e os testes de pureza a garantem:
    contratos de capacidade da Toolbox. Um pacote único exigiria uma nova versão
    de um sempre que o outro mudasse.
 
-A relação prevista é a inversa: **a SDK pode usar os algoritmos puros da
-docstruct no próprio processo**, por exemplo para montar ou validar modelos
-canônicos. Isso não é um executor local: capacidades operacionais (Pandoc, TeX
-Live, veraPDF, renderização com PyMuPDF, inspeção de mídias, OCR, modelos de
-IA) rodam só na Toolbox, e a SDK não tem executores locais nem um extra
-`[local]` para elas
+A relação prevista é a inversa, e limita-se a contratos: **a SDK e o core usam a
+docstruct no próprio processo só pelos módulos de contrato**, para ler e validar os
+modelos do documento. Não calculam conteúdo do documento com ela. Esse cálculo roda
+na Toolbox, que tem a docstruct como biblioteca
+([ADR-0028](../docs/adr/0028-operational-execution-in-the-toolbox.pt-br.md)). O mesmo
+vale para as outras capacidades operacionais (Pandoc, TeX Live, veraPDF,
+renderização com PyMuPDF, inspeção de mídias, OCR, modelos de IA): a SDK não tem
+executores locais nem um extra `[local]` para elas
 ([ADR-0003](../docs/adr/0003-remote-only-operational-capabilities.pt-br.md)).
 
 ## Testes

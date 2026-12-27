@@ -53,7 +53,7 @@ from typing import Literal
 
 from acessilia_core.agents.model_calls import ModelCallClosed
 from acessilia_core.agents.output_schemas import VisionOutput
-from acessilia_core.config import CoreConfig
+from acessilia_core.config import CoreConfig, ToolboxConfig
 from acessilia_core.hashing import file_sha256
 from acessilia_core.logger import logger
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
@@ -72,10 +72,10 @@ from acessilia_core.pipeline.enrichment.formula_readers import (
     recognize_formula_crop,
     record_refusal,
 )
-from acessilia_core.pipeline.formula_conversions import document_variables
 from acessilia_core.pipeline.handlers.common import write_atomic_artifact
 from acessilia_core.pipeline.handlers.formula import convert_formula, verbalize_formula
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_formula_crop
+from acessilia_core.ports import RunPorts
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.toolbox import ToolboxError
 from acessilia_sdk.toolbox.errors import (
@@ -198,14 +198,13 @@ def _each_formula(
 
 
 def _per_formula(
-    produce: Callable[[ManifestElement, frozenset[str]], str], what: str
+    produce: Callable[[ManifestElement], str], what: str
 ) -> CausalActionHandler:
     """A handler that runs ``produce`` on each formula of the step."""
 
     def handler(manifest: ProcessingManifest, element_ids: tuple[str, ...]) -> ActionOutcome:
-        variables = document_variables(manifest)
         return _each_formula(
-            manifest, element_ids, lambda element: "produced" if produce(element, variables) else "failed", what
+            manifest, element_ids, lambda element: "produced" if produce(element) else "failed", what
         )
 
     return handler
@@ -339,7 +338,7 @@ def _reader(
 
 
 def _vision_reading(
-    reader: FormulaVisionReader, agreement_min: float
+    reader: FormulaVisionReader, toolbox: ToolboxConfig, agreement_min: float, ports: RunPorts | None
 ) -> Callable[[ProcessingManifest, ManifestElement, bytes, int], CropReading]:
     """The vision reader folded into the formula; a shutdown of the runner interrupts the job."""
 
@@ -350,7 +349,9 @@ def _vision_reading(
             raise CausalCallInterrupted(f"the model runner closed: {exc}") from exc
         if output is None:
             return "unanswered"
-        return fold_vision_formula_reading(manifest, element, image, page, output, agreement_min=agreement_min)
+        return fold_vision_formula_reading(
+            manifest, element, image, page, output, toolbox=toolbox, agreement_min=agreement_min, ports=ports
+        )
 
     return read
 
@@ -360,6 +361,7 @@ def formula_action_registry(
     *,
     source: FormulaSource | None = None,
     vision: FormulaVisionReader | None = None,
+    ports: RunPorts | None = None,
 ) -> CausalActionRegistry:
     """The pilot's production handlers, calling the run's Toolbox.
 
@@ -367,14 +369,15 @@ def formula_action_registry(
     ``math.recognize@2`` and ``vision.formula@1`` read the crops in its data
     directory (``vision.formula@1`` also needs a ``vision`` reader). A
     capability without a handler is not offered (``execution.causal_loop``).
+    ``ports`` journals the check of the vision model's reading.
     """
     agreement_min = config.document.formula_text_agreement_min
     handlers: dict[str, CausalActionHandler] = {
         "math.convert@2": _per_formula(
-            lambda element, variables: convert_formula(element, variables, toolbox=config.toolbox), "MathML"
+            lambda element: convert_formula(element, toolbox=config.toolbox), "MathML"
         ),
         "math.verbalize@2": _per_formula(
-            lambda element, variables: verbalize_formula(element, variables, toolbox=config.toolbox), "speech"
+            lambda element: verbalize_formula(element, toolbox=config.toolbox), "speech"
         ),
     }
     if source is not None:
@@ -389,6 +392,6 @@ def formula_action_registry(
         )
         if vision is not None:
             handlers["vision.formula@1"] = _reader(
-                _vision_reading(vision, agreement_min), "LaTeX by vision", source.data_dir
+                _vision_reading(vision, config.toolbox, agreement_min, ports), "LaTeX by vision", source.data_dir
             )
     return CausalActionRegistry(handlers)

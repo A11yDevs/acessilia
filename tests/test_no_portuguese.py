@@ -88,6 +88,9 @@ GLOBAL_EXEMPT_STRINGS = ("português brasileiro",)
 # Tuple of (relative_file_path, substring). Add new entries here when
 # adding intentional detection patterns that match Portuguese words.
 EXEMPT_STRINGS: list[tuple[str, str]] = [
+    # What a Portuguese reader hears before the footer of a table (#869).
+    ("libs/docstruct/src/docstruct/tables/ast.py", "Rodapé: {footer_text}"),
+    ("libs/docstruct/tests/test_reading_findings.py", "Rodapé: fim"),
     # The structural repair provider (#1119) and the fusion comparison provider
     # (#1130); the file's other variables are documented the same way, in
     # Portuguese.

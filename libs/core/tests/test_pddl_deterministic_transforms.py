@@ -193,6 +193,7 @@ class TestVerseChunksReachTheManifest:
             [element],
             [_obligation("chunk-verse", ["el-1"], ["verse-chunker"])],
         )
+        manifest.pages[0].width, manifest.pages[0].height = 600, 800
 
         result = _handle_chunk_verse_method(manifest, "o-1", config=_config())
 
@@ -221,6 +222,41 @@ class TestVerseChunksReachTheManifest:
         blocks = _payload(tmp_path, manifest)["pages"][0]["blocks"]
         assert [block["text"] for block in blocks] == [first.text, second.text]
         assert all(block["metadata"]["verse"] is True for block in blocks)
+
+    @pytest.mark.parametrize(
+        ("origin", "top", "bottom"), [("TOPLEFT", 20, 720), ("BOTTOMLEFT", 720, 20)],
+    )
+    def test_each_chunk_gets_the_box_the_toolbox_gave_it(
+        self, structure_repair, origin, top, bottom
+    ) -> None:
+        """#1305: the box comes back in the units and the origin of the source."""
+        element = _element("el-1", "paragraph", text=_VERSE_TEXT)
+        element.provenance = [Provenance(page_number=1, bbox=BoundingBox(
+            left=10, top=top, right=500, bottom=bottom, coord_origin=origin,
+        ))]
+        manifest = _manifest(
+            [element], [_obligation("chunk-verse", ["el-1"], ["verse-chunker"])],
+        )
+        manifest.pages[0].width, manifest.pages[0].height = 600, 800
+
+        assert _handle_chunk_verse_method(manifest, "o-1", config=_config()).success
+        first, second = (item.provenance[0].bbox for item in manifest.elements)
+        lines = [(item.text or "").count("\n") + 1 for item in manifest.elements]
+        cut = top + (bottom - top) * lines[0] / sum(lines)
+        for box, upper, lower in ((first, top, cut), (second, cut, bottom)):
+            assert (box.left, box.top, box.right, box.bottom) == pytest.approx((10, upper, 500, lower))
+            assert box.coord_origin == origin
+
+    def test_without_the_page_size_each_chunk_keeps_the_source_box(self, structure_repair) -> None:
+        """No fractions can be sent, so the Toolbox has no box to divide."""
+        element = _element("el-1", "paragraph", text=_VERSE_TEXT)
+        element.provenance = [_box()]
+        manifest = _manifest(
+            [element], [_obligation("chunk-verse", ["el-1"], ["verse-chunker"])],
+        )
+
+        assert _handle_chunk_verse_method(manifest, "o-1", config=_config()).success
+        assert [item.provenance[0].bbox for item in manifest.elements] == [_box().bbox] * 2
 
     def test_it_fails_when_the_target_is_not_a_record(self, structure_repair) -> None:
         element = _element("el-1", "paragraph", text="A short paragraph.")

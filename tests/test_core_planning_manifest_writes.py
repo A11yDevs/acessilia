@@ -83,14 +83,15 @@ def pipeline(monkeypatch, tmp_path):
 # --- what a new job writes ----------------------------------------------------------------------
 
 
-def test_the_option_is_off_by_default(monkeypatch):
+def test_the_option_is_on_by_default(monkeypatch):
     from backend.config.core_config import core_config_from_settings
     from backend.config.settings import Settings
 
     monkeypatch.delenv("CORE_PLANNING_MANIFEST_WRITES", raising=False)
-    assert core_config_from_settings(Settings()).document.core_planning_manifest is False
-    monkeypatch.setenv("CORE_PLANNING_MANIFEST_WRITES", "true")
     assert core_config_from_settings(Settings()).document.core_planning_manifest is True
+    assert core_config().document.core_planning_manifest is True
+    monkeypatch.setenv("CORE_PLANNING_MANIFEST_WRITES", "false")
+    assert core_config_from_settings(Settings()).document.core_planning_manifest is False
 
 
 @pytest.mark.asyncio

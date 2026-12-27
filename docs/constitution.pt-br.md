@@ -2,7 +2,7 @@
 
 Também disponível em **inglês (EUA)**: [English version](constitution.md)
 
-- **Versão:** 5.0.0 (2026-12-23). Veja no [histórico de alterações](#9-histórico-de-alterações)
+- **Versão:** 5.0.1 (2026-12-26). Veja no [histórico de alterações](#9-histórico-de-alterações)
   como as versões são numeradas.
 
 ## 1. Propósito
@@ -10,7 +10,7 @@ Entregar a conversão de documentos e imagens para formatos acessíveis por meio
 - **Extração e planejamento determinísticos** (ordenação e validação de tarefas baseada em PDDL)
 - **Processamento de IA multiagente** (agentes especializados coordenados pelo Agno para visão, dados e descrições)
 - Descrições de alta qualidade em inglês (EUA) ou português brasileiro (determinadas pelo locale do usuário)
-- Simples experiência de usuário baseada no Telegram, com degradação progressiva em falhas de IA
+- Uma experiência de usuário simples, com degradação progressiva em falhas de IA, por canais intercambiáveis: Telegram, painel web e linha de comando
 
 ## 2. Princípios inegociáveis
 1. Alinhamento ao código-fonte: cada regra desta constituição deve ser rastreável até módulos reais.
@@ -258,6 +258,11 @@ As versões seguem `MAJOR.MINOR.PATCH`:
 
 O texto sem versão anterior a 2026-10-18 conta como **1.0.0**.
 
+- **5.0.1 (2026-12-26):** o propósito cita Telegram, painel web e linha de comando
+  como canais, em vez de apresentar o Telegram como propósito (achado A10 do
+  [quadro do G01](architecture/g01-disposition-ledger.md); decisão do mantenedor
+  registrada em [#1322](https://github.com/A11yDevs/acessilia/pull/1322)).
+  Nenhum princípio muda.
 - **5.0.0 (2026-12-23):** o contrato 4.7 e a resiliência 5.5 proíbem a execução
   sem plano válido ([#1212](https://github.com/A11yDevs/acessilia/issues/1212),
   DN-01 na [#1068](https://github.com/A11yDevs/acessilia/issues/1068); decisão do

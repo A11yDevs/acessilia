@@ -1,6 +1,6 @@
 """Test-only copy of the Toolbox's ``operations/canonical_pages.py``.
 
-Copied from A11yDevs/acessilia-toolbox at ``10ee1511``; only this docstring and
+Copied from A11yDevs/acessilia-toolbox at ``647a9d8``; only this docstring and
 the models' import differ. It answers ``document.canonical.prepare@1`` for the
 tests (``canonical_prepare_support.py``), because the Core has no assembly of its
 own. Do not edit it here: copy it again when the capability's version changes.
@@ -347,9 +347,12 @@ class _Assembly:
         ]
         blocks = self._blocks(prepared, letterhead_blocks)
         dedupe_callout_titles(blocks)
+        # Read before the captions move: ``blocks_text`` leaves out a table's own caption.
+        text = blocks_text(blocks, image_text=self.texts.image_in_page_text)
+        blocks = self._with_table_captions(blocks)
         return {
             "page_number": number,
-            "text": blocks_text(blocks, image_text=self.texts.image_in_page_text),
+            "text": text,
             "blocks": blocks,
         }
 
@@ -386,6 +389,37 @@ class _Assembly:
                 self.omitted[element.id] = "empty_list_item"
             blocks.extend(self._block(kept) for kept in _text_kept_by_picture(element))
         return self._merged(blocks)
+
+    def _with_table_captions(self, blocks: list[Block]) -> list[Block]:
+        """Move the caption the extractor tied to a table on this page into the table.
+
+        The exporters tie a caption to its table only from ``table_ast``. A table
+        with several captions, or that already has another one, keeps them as
+        paragraphs: none is lost, and which one names the table stays open.
+        """
+        tables = {block["id"]: block for block in blocks if block["type"] == "table"}
+        captions: dict[str, list[Block]] = {}
+        for block in blocks:
+            element = self.by_id.get(block["id"])
+            if element is None or element.type != "caption" or block["type"] != "paragraph":
+                continue
+            parent = element.parent_id
+            if parent is not None and parent in tables and (element.text or "").strip():
+                captions.setdefault(parent, []).append(block)
+        moved = set()
+        for table_id, found in captions.items():
+            table = tables[table_id]
+            text = found[0]["text"].strip()
+            current = str(table["table_ast"].get("caption") or "").strip()
+            if len(found) > 1 or current not in ("", text):
+                continue
+            table["table_ast"] = {**table["table_ast"], "caption": text}
+            if spans := found[0]["metadata"].get("inline_math"):
+                own = table["metadata"].get("inline_math") or []
+                table["metadata"]["inline_math"] = [*own, *(s for s in spans if s not in own)]
+            moved.add(found[0]["id"])
+        self._omit(moved, "table_caption")
+        return [block for block in blocks if block["id"] not in moved]
 
     def _merged(self, blocks: list[Block]) -> list[Block]:
         """Join each list's items, recording the ones that lost their own block."""

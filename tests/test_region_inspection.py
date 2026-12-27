@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import fitz
 import pytest
 from assembly_support import assembled_pages, delivered, delivered_payload
+from visual_context_support import propagated_errors
 
 from acessilia_core.agents.model_calls import ModelCallRejected, current_model_calls
 from acessilia_core.agents.output_schemas import VisionOutput
@@ -256,6 +257,31 @@ def test_the_region_handler_replaces_a_failed_description(inspection, kind):
     assert updated.metadata["vision_description_complete"] is True
     assert "vision_failure_reason" not in updated.metadata
     assert "vision_failure_detail" not in updated.metadata
+
+
+def test_an_inspected_formula_leaves_its_number_apart(inspection):
+    manifest, _, vision = inspection
+    vision.response = VisionOutput(kind="formula", formula_latex=r"x=y\tag{4}", language="und", confidence=0.9)
+
+    inspection_handlers._handle_pymupdf_region_method(
+        manifest, "o-1", config=core_config(), ports=RunPorts.none()
+    )
+
+    updated = next(item for item in manifest.elements if item.id == "unknown")
+    assert (updated.text, updated.metadata["equation_number"]) == ("x=y", "4")
+    assert updated.metadata["latex_markup"] is True
+
+
+@pytest.mark.parametrize("error", propagated_errors())
+def test_an_error_of_the_formula_check_escapes_the_region_method(inspection, visual_context, error):
+    """RV-01 (#1320): a failed method would let the executor replan into another one."""
+    manifest, _, vision = inspection
+    vision.response = VisionOutput(kind="formula", formula_latex="x=y", language="und", confidence=0.9)
+    visual_context.fail_with = error
+    before = manifest.elements[0].model_dump()
+    with pytest.raises(type(error)):
+        inspection_handlers._handle_pymupdf_region_method(manifest, "o-1", config=core_config(), ports=RunPorts.none())
+    assert manifest.elements[0].model_dump() == before
 
 
 @pytest.mark.asyncio

@@ -25,6 +25,119 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   value is retained as `metadata["original_parent_ref"]`.
 - The `document.fusion.compare@1` contract is unchanged.
 
+## 0.3.93 — only the Toolbox marks the implicit products (#1305)
+
+- During the plan, `mathml` and `latex-verbalizer` convert each formula as it is. The
+  assembly (`document.canonical.prepare@1`) already finds the document's variables, marks the
+  products and says which conversions they change; the Core makes those again (ADR-0036).
+- The delivered MathML and speech use the same marked LaTeX as before. A formula with an
+  implicit product costs one more call for each. If that call fails, the formula keeps its
+  LaTeX and the document gets the warning it already had. The document is also asked for
+  twice, as already happened with inline formulas.
+- The pages the cache keeps now carry the conversions the assembly made again, so a delivery
+  from the cache does not repeat them.
+- No Toolbox update is needed. A checkpoint with conversions made under other variables is
+  still read.
+- This was the last of the eight computations with Docstruct accepted as an exception for
+  0.3.0: none is left in the Core, and the guard refuses a new one.
+
+## 0.3.92 — the Toolbox checks the formulas the vision model reads (#1305)
+
+- `document.visual.context@1` (`check_formula_reading`) separates the equation number of a
+  formula the vision model read and compares it with the text layer. The Core did both with
+  Docstruct. The threshold and the choice of the reading stay in the Core.
+- The number leaves the LaTeX as soon as the model answers, also for a picture or a region
+  read as a formula. The formula step no longer has targets only to separate a number: the
+  extraction already separates its own (`document.structure.arrange@1`).
+- Each check is journaled and its decision recorded for its element, and it follows
+  `TOOLBOX_VERIFY_AUTHORITY`. A failed check leaves the usual retryable marker.
+- If the Toolbox does not answer, a formula with a text layer keeps it and records
+  `recognizer_unavailable`, not a refusal: a resumed job reads it again, even when
+  `math.recognize` had been refused before. Without a text layer, the reading is kept as it
+  came. A formula over 100,000 characters, or one the Toolbox refuses, is not tried again.
+- An authority, cancellation, timeout, recovery or contract error of a call inside the region
+  inspection or the causal pilot now reaches the caller. The inspection turned most of them
+  into a failed method, and the pilot into a defect that fell back to the 2.4 delivery.
+- **A synchronous wait that ends before its operation suspends the job for recovery, in every
+  method.** The executor counted it as a failed method and could plan another one.
+- A job in progress may keep a number inside the LaTeX; the exports still recognize it.
+- **Update the Toolbox first**: an older one does not know the operation.
+
+## 0.3.91 — the Toolbox adds the object markers (#1305)
+
+- With `OBJECT_MARKERS_ENABLED` or the job's `object_markers`, the four exports ask the
+  Toolbox to enclose each picture, table and formula in markers. The Core did it before the
+  call. The delivered files do not change, except that an object the format leaves out no
+  longer leaves its markers behind.
+- An answer to another export of the same document, such as the one without markers, is
+  refused before its file is downloaded. The Core requires `acessilia-sdk>=0.9.1,<0.10`.
+- **Update the Toolbox first**: an older one refuses an export with markers. Exports without
+  them send the same request as before.
+
+## 0.3.90 — the Toolbox cuts the repetition of a salvaged description (#1305)
+
+- When every try of the vision model leaves a description cut off, the Core keeps the part
+  that arrived. `document.visual.context@1` now cuts its repetition; the Core did it with
+  Docstruct. `document.text.guard_repetition@1` stays deprecated.
+- This replaces the local exception kept as OQ-4 of #1135.
+- The whole text goes in one request. A text over 6,000 characters needs a Toolbox with
+  acessilia-toolbox#385; an older one refuses it, and that description is not salvaged.
+- The call is journaled for its element, its decision is recorded, and it follows
+  `TOOLBOX_VERIFY_AUTHORITY`, like the other calls to this capability.
+- If the Toolbox does not answer, that description is not salvaged: the picture is recorded
+  as not described, its failure names both causes, and the result is not cached.
+- In the formula stages, a cancellation, an authority refusal, a wait timeout, a pending
+  recovery or an invalid answer now reaches the executor with its own type, as it already
+  did for pictures.
+
+## 0.3.89 — the Toolbox divides the box of a split verse block (#1305)
+
+- When a verse or record block is split, each part takes the box that
+  `document.structure.repair@1` already returned for it. The Core no longer computes it with
+  Docstruct.
+- When the page's size is unknown, no box is sent to the Toolbox, and each part keeps the
+  whole box of the source. The Core used to divide it.
+- An answer without the box of a part whose block was sent with one is refused.
+
+## 0.3.88 — new jobs write the Core's own planning manifest (#908)
+
+- `CORE_PLANNING_MANIFEST_WRITES` and `DocumentConfig.core_planning_manifest` are on by
+  default. A new job's checkpoints hold `core-planning-manifest:1.0.0`, an identity only
+  the Core publishes, so the exception of ADR-0031 no longer covers it.
+- A job already started keeps its contract until it ends. The delivered files do not change.
+- Before going back to a version older than 0.3.68, turn the option off and let the new
+  jobs end: see `docs/core-planning-manifest.md`.
+
+## 0.3.87 — the doubtful columns of a table with no marked header are reported (#1307, #1312)
+
+- The warning of 0.3.86 examined only a header marked by the reading. When the reading marks
+  none, the exports take the first row as the header, and now the warning does too.
+- A header cell that spans down into the body has the same warning: the row below it is
+  delivered under the wrong columns.
+- The Core accepts Docstruct 0.6.8. With it, a caption whose label has no space after the
+  colon ("Tabela:Chuva") gets no second label in the TXT and the MP3.
+- It must be running before the Toolbox moves to Docstruct 0.6.8. The warning does not
+  depend on the Toolbox; the text of the TXT and the MP3 does.
+
+## 0.3.86 — a table read into doubtful columns is reported (#1307, #1310, #869)
+
+- A table whose text falls under a column with no header, after the first named one, is
+  delivered with the warning that tables with uneven rows already had. Its sentence now
+  says that rows and columns do not line up, which covers both cases.
+- The Core accepts Docstruct 0.6.7. With it, the TXT and the MP3 of a Portuguese document
+  label a table in Portuguese ("Tabela:", "Linha 1:"), not in English, and a caption that
+  starts with its own label ("Tabela 1. ...") gets no other.
+- It must be running before the Toolbox moves to Docstruct 0.6.7. The warning does not
+  depend on the Toolbox; the text of the TXT and the MP3 does.
+
+## 0.3.85 — a caption read as its own element belongs to its table (#1308)
+
+- The Core accepts composition `canonical-prepare/1.1.0` of the Toolbox beside 1.0.0. It
+  puts the caption that the extraction ties to a table into `table_ast.caption`; it was a
+  paragraph beside the table, which no screen reader announces with it.
+- It must be running before the Toolbox moves to that composition. Until then nothing
+  changes in the delivered files.
+
 ## 0.3.84 — the MP3 is spoken by Piper (ADR-0045)
 
 - The default provider of `audio.synthesize` is `piper-tts`, which runs on the server.

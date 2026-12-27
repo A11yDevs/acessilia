@@ -54,6 +54,8 @@ MAX_PAGES = 2_000
 MAX_ELEMENTS = 20_000
 MAX_REQUEST_BYTES = 8 * 1024 * 1024
 MAX_DESCRIPTION = 100_000
+#: The characters of a formula's LaTeX, and of its text layer.
+MAX_FORMULA_CHARS = 100_000
 MAX_ELEMENT_TEXT = 1_000_000
 
 #: The published answer vocabulary (``visual-context-result@1``).
@@ -127,6 +129,16 @@ class DeduplicateAnswer:
     """One verified ``deduplicate_description`` answer: the text to adopt."""
 
     text: str
+
+
+@dataclass(frozen=True)
+class FormulaReading:
+    """A formula's LaTeX without its equation number, and what was observed of it."""
+
+    latex: str
+    equation_number: str | None
+    #: From 0 to 1; ``None`` when there was nothing to compare.
+    agreement: float | None
 
 
 # ── Request projection ───────────────────────────────────────────────────────
@@ -312,8 +324,8 @@ def deduplicate_request(
 ) -> dict[str, Any]:
     """One ``deduplicate_description`` request; ``collapse_repetition`` is off.
 
-    The Core never asks for the repetition collapse: turning it on would change
-    the text it produces today (spec §6 of #1135).
+    Turning it on would change the text of every description (spec §6 of
+    #1135). Only a salvaged answer asks for it (:func:`collapse_request`).
     """
     if len(description) > MAX_DESCRIPTION:
         raise VisualContextRequestTooLarge(
@@ -330,6 +342,42 @@ def deduplicate_request(
         "described": True,
         "classified_as_logo": classified_as_logo,
         "collapse_repetition": False,
+    }
+
+
+def collapse_request(*, element_id: str, text: str) -> dict[str, Any]:
+    """A ``deduplicate_description`` request that only cuts ``text``'s repetition.
+
+    No adjacent text and no scene text: nothing is deduplicated, and no
+    repetition is excused as the source's own (#1305). Without them the
+    capability's bound is the description's, so the text goes whole.
+    """
+    if len(text) > MAX_DESCRIPTION:
+        raise VisualContextRequestTooLarge(
+            f"element {element_id} cut description ({len(text)} characters)", [element_id]
+        )
+    return {
+        "contract": CONTRACT,
+        "operation": "deduplicate_description",
+        "description": text,
+        "scene_text": [],
+        "surrounding_text": [],
+        "mentioned_elements": [],
+        "described": True,
+        "classified_as_logo": None,
+        "collapse_repetition": True,
+    }
+
+
+def formula_reading_request(*, element_id: str, latex: str, text_layer: str | None) -> dict[str, Any]:
+    """The ``check_formula_reading`` request of one formula the vision model read (#1305)."""
+    if max(len(latex), len(text_layer or "")) > MAX_FORMULA_CHARS:
+        raise VisualContextRequestTooLarge(f"formula {element_id}", (element_id,))
+    return {
+        "contract": CONTRACT,
+        "operation": "check_formula_reading",
+        "latex": latex,
+        "text_layer": text_layer,
     }
 
 
@@ -445,7 +493,7 @@ def parse_ownership(
 def parse_deduplicate(document: Mapping[str, Any]) -> DeduplicateAnswer:
     """The answer's text, with the ``repetition_collapsed`` contract guard.
 
-    The Core always sends ``collapse_repetition=false``; an answer that reports
+    This request always sends ``collapse_repetition=false``; an answer that reports
     it collapsed the description contradicts the request and is a contract
     violation, never a text to adopt (spec §6, fail closed).
     """
@@ -456,3 +504,38 @@ def parse_deduplicate(document: Mapping[str, Any]) -> DeduplicateAnswer:
     if not isinstance(text, str):
         raise _invalid("answered without a text")
     return DeduplicateAnswer(text=text)
+
+
+def parse_collapsed(document: Mapping[str, Any]) -> DeduplicateAnswer:
+    """The text of a :func:`collapse_request`, cut or not."""
+    text = document.get("text")
+    if not isinstance(text, str) or type(document.get("repetition_collapsed")) is not bool:
+        raise _invalid("answered without a text and whether its repetition was cut")
+    return DeduplicateAnswer(text=text)
+
+
+#: Every field of the published ``FormulaReadingResult``; all are required.
+_FORMULA_READING_FIELDS = frozenset(
+    {"contract", "operation", "binding", "latex", "equation_number", "text_layer_agreement"}
+)
+
+
+def parse_formula_reading(document: Mapping[str, Any]) -> FormulaReading:
+    """The reading of a :func:`formula_reading_request`, its number and its agreement.
+
+    As strict as the published schema: a field that is missing is not the same
+    as one that is ``null``, and no other field is accepted.
+    """
+    if set(document) != _FORMULA_READING_FIELDS:
+        raise _invalid(f"answered a reading with the fields {sorted(document)}")
+    latex, number = document["latex"], document["equation_number"]
+    score = document["text_layer_agreement"]
+    if not isinstance(latex, str) or not (number is None or isinstance(number, str) and number):
+        raise _invalid("answered without a reading and its equation number")
+    if len(latex) > MAX_FORMULA_CHARS:
+        raise _invalid(f"answered a reading over {MAX_FORMULA_CHARS} characters")
+    if score is not None and (
+        isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1
+    ):
+        raise _invalid("answered an agreement that is not between 0 and 1")
+    return FormulaReading(latex, number, score)

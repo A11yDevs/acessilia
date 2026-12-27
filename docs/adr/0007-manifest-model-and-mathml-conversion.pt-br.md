@@ -177,8 +177,8 @@ Implementação e critérios de aceite:
 - O manifesto do core tem identidade própria desde a
   [#908](https://github.com/A11yDevs/acessilia/issues/908):
   `core-planning-manifest:1.0.0`, que a Toolbox não publica nem aceita. Jobs
-  novos só o gravam com `CORE_PLANNING_MANIFEST_WRITES` ligada (o padrão é
-  desligada). O `processing-manifest:1.1.0` continua legível para os jobs
+  novos o gravam enquanto `CORE_PLANNING_MANIFEST_WRITES` estiver ligada, o
+  padrão desde o Core 0.3.88. O `processing-manifest:1.1.0` continua legível para os jobs
   existentes. Veja
   [O manifesto de planejamento do Core](../core-planning-manifest.pt-br.md).
 

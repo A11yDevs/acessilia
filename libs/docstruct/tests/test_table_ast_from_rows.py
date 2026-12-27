@@ -270,7 +270,7 @@ def test_exporters_do_not_make_a_blank_first_row_a_header() -> None:
     assert body in html
     assert "<thead>" not in markdown
     assert body in markdown
-    assert document_to_txt_lines(document) == ["T", "Row 1:  | ", "Row 2: a | b"]
+    assert document_to_txt_lines(document) == ["T", "Linha 1:  | ", "Linha 2: a | b"]
 
     table = _find_pandoc_node(build_pandoc_ast(document), "Table")
     assert table is not None

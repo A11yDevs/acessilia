@@ -25,8 +25,10 @@ from reading_support import (
     vision,
     with_crop,
 )
+from visual_context_support import unavailable
 
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
+from acessilia_core.agents.salvage import RegionOwner
 from acessilia_core.execution.causal_actions import (
     ActionOutcome,
     CausalCallInterrupted,
@@ -364,6 +366,16 @@ def test_a_vision_reading_without_markup_is_latex(tmp_path):
     assert _facts(manifest) == {"has-latex"}
 
 
+def test_a_vision_reading_the_toolbox_could_not_compare_is_no_answer(tmp_path, visual_context):
+    visual_context.fail_with = unavailable()
+    manifest = build_manifest([cropped(tmp_path)], [])
+    before = manifest.elements[0].model_copy(deep=True)
+    outcome = call(registry(tmp_path, reader=lambda image, page: vision()), "vision.formula@1", manifest)
+    assert outcome.status not in ("succeeded", "declined")
+    assert manifest.elements[0].text == before.text
+    assert "formula_recognition" not in manifest.elements[0].metadata
+
+
 def test_a_vision_reading_after_a_math_refusal_keeps_every_refused_reading(tmp_path):
     refused = {"math.recognize": {"math.recognize": 0.1}}
     manifest = build_manifest([cropped(tmp_path, refused=refused)], [])
@@ -433,7 +445,8 @@ def model(monkeypatch):
     """The vision model call behind the adapter: ``answers`` in call order."""
     answers: list = []
 
-    async def describe(vision_agent, breaker, image_bytes, page_number, total_pages, mode):
+    async def describe(vision_agent, breaker, image_bytes, page_number, total_pages, mode, *, owner):
+        assert owner.target_id.startswith("crop:") and not owner.is_element
         answer = answers.pop(0)
         if isinstance(answer, BaseException):
             raise answer
@@ -444,7 +457,10 @@ def model(monkeypatch):
 
 
 def _reader(open_breaker=False):
-    return vision_formula_reader(object(), SimpleNamespace(open=open_breaker), total_pages=1, mode="fast")
+    return vision_formula_reader(
+        object(), SimpleNamespace(open=open_breaker), total_pages=1, mode="fast",
+        owner=lambda region: RegionOwner(build_manifest([], []), region, is_element=False),
+    )
 
 
 def test_the_adapter_returns_the_model_answer(model):

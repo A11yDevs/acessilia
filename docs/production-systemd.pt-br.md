@@ -175,6 +175,10 @@ core, docstruct e SDK dentro da imagem de execução quando seus filtros de
 arquivos de implantação correspondem, ou por disparo manual. Não executa em
 todo PR. O CI normal continua executando as suítes em todos os PRs suportados.
 
+Dentro da imagem, um teste pulado reprova o job, a não ser que esteja na lista
+fechada de `scripts/ci/check_container_tests.py`, que traz o motivo exato e o job do
+CI que o executa. Um teste da lista que deixe de existir, ou que rode, também reprova.
+
 ## Rollback
 
 Parar o core novo e restaurar imagem 0.1.0, Compose/ambiente originais e dados
