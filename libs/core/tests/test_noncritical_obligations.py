@@ -21,9 +21,12 @@ from pddl_support import (
 from structure_repair_support import structure_toolbox
 
 from acessilia_core.agents.model_calls import current_model_calls
-from acessilia_core.execution.messages import EXE_COMPLETED_OBLIGATIONS_UNSATISFIED
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import t
+from acessilia_core.i18n.obligation_messages import (
+    MSG_OPEN_OBLIGATIONS,
+    OBLIGATION_NAMES,
+)
 from acessilia_core.i18n.stage_messages import (
     STAGE_PAGE,
     STAGE_PAGE_UNKNOWN,
@@ -202,7 +205,7 @@ async def test_job_finishes_with_warning_when_only_refinements_remain(
     assert payload["canonical_metadata"]["pddl_execution_status"] in {
         "failed", "replan-required",
     }
-    assert any("normalize-text" in warning for warning in payload["technical_warnings"])
+    assert any(t(OBLIGATION_NAMES["normalize-text"]) in warning for warning in payload["technical_warnings"])
     assert _open_ids(payload) == ["o-refine"]
     assert _heading_levels(payload) == [1, 2, 2]
 
@@ -219,7 +222,7 @@ async def test_an_omitted_block_left_open_fails_the_job(monkeypatch, tmp_path):
         "o-rescue", "rescue-omitted-block", ["rescue-omitted", "human-review"]
     )
 
-    with pytest.raises(RuntimeError, match="rescue-omitted-block"):
+    with pytest.raises(RuntimeError, match=t(OBLIGATION_NAMES["rescue-omitted-block"])):
         await _run(
             _orchestrator(max_replans=2), _headings_manifest(rescue), monkeypatch, tmp_path
         )
@@ -252,12 +255,10 @@ def test_the_job_error_groups_open_obligations_by_kind_and_page():
     summary = _unsatisfied_summary(manifest)
 
     expected = "; ".join([
-        f"refine-reading-order ({t(STAGE_PAGES).format(pages='1, 2')})",
-        f"describe-image ({t(STAGE_PAGE_UNKNOWN)})",
+        f"{t(OBLIGATION_NAMES['refine-reading-order'])} ({t(STAGE_PAGES).format(pages='1, 2')})",
+        f"{t(OBLIGATION_NAMES['describe-image'])} ({t(STAGE_PAGE_UNKNOWN)})",
     ])
-    assert summary == t(EXE_COMPLETED_OBLIGATIONS_UNSATISFIED).format(
-        unsatisfied=expected
-    )
+    assert summary == t(MSG_OPEN_OBLIGATIONS).format(items=expected)
 
 
 @pytest.mark.asyncio
@@ -276,12 +277,12 @@ async def test_a_judge_verdict_for_the_secondary_provider_does_not_fail_the_job(
     )
 
     assert _open_ids(payload) == ["o-adjudicate"]
-    assert any("adjudicate-page" in warning for warning in payload["technical_warnings"])
+    assert any(t(OBLIGATION_NAMES["adjudicate-page"]) in warning for warning in payload["technical_warnings"])
 
 
 @pytest.mark.asyncio
 async def test_open_reading_order_still_fails_the_job(monkeypatch, tmp_path):
-    with pytest.raises(RuntimeError, match="refine-reading-order"):
+    with pytest.raises(RuntimeError, match=t(OBLIGATION_NAMES["refine-reading-order"])):
         await _run(
             _orchestrator(max_replans=2),
             _headings_manifest(_reading_order()),
@@ -308,7 +309,7 @@ async def test_job_still_fails_when_a_critical_obligation_remains(
         extra_elements=[build_element("table", "table", reading_order=10)],
     )
 
-    with pytest.raises(RuntimeError, match="linearize-table"):
+    with pytest.raises(RuntimeError, match=t(OBLIGATION_NAMES["linearize-table"])):
         await _run(_orchestrator(max_replans=2), manifest, monkeypatch, tmp_path)
 
 
@@ -360,7 +361,7 @@ async def test_an_image_the_model_could_not_describe_does_not_fail_the_job(
     ]
     assert len(alt_texts) == 2 and all(alt_texts)
     summary = payload["canonical_metadata"]["pddl_unsatisfied_summary"]
-    assert f"describe-image ({t(STAGE_PAGE).format(page=23)})" in summary
+    assert f"{t(OBLIGATION_NAMES['describe-image'])} ({t(STAGE_PAGE).format(page=23)})" in summary
 
 
 @pytest.mark.asyncio
@@ -369,7 +370,7 @@ async def test_a_document_with_no_image_described_still_fails(monkeypatch, tmp_p
     orchestrator = _orchestrator(max_replans=2)
     orchestrator.executor.registry.register("vision-description", _describes())
 
-    with pytest.raises(RuntimeError, match="describe-image"):
+    with pytest.raises(RuntimeError, match=t(OBLIGATION_NAMES["describe-image"])):
         await _run(orchestrator, _two_images_manifest(), monkeypatch, tmp_path)
 
 
@@ -421,10 +422,10 @@ async def test_an_unverbalized_formula_keeps_its_latex_and_does_not_fail_the_job
 
     assert _open_ids(payload) == ["o-formula"]
     assert any(
-        "verbalize-formula" in warning for warning in payload["technical_warnings"]
+        t(OBLIGATION_NAMES["verbalize-formula"]) in warning for warning in payload["technical_warnings"]
     )
     summary = payload["canonical_metadata"]["pddl_unsatisfied_summary"]
-    assert f"verbalize-formula ({t(STAGE_PAGE).format(page=26)})" in summary
+    assert f"{t(OBLIGATION_NAMES['verbalize-formula'])} ({t(STAGE_PAGE).format(page=26)})" in summary
 
 
 @pytest.mark.asyncio
@@ -505,7 +506,7 @@ async def test_a_formula_with_no_readable_content_still_fails(monkeypatch, tmp_p
     orchestrator = _orchestrator(max_replans=2)
     _failing_formula_methods(orchestrator)
 
-    with pytest.raises(RuntimeError, match="verbalize-formula"):
+    with pytest.raises(RuntimeError, match=t(OBLIGATION_NAMES["verbalize-formula"])):
         await _run(orchestrator, _formula_manifest(None), monkeypatch, tmp_path)
 
 
@@ -532,9 +533,9 @@ async def test_replan_skips_exhausted_refinement_and_rescues_another_one(
     payload = await _run(orchestrator, manifest, monkeypatch, tmp_path)
 
     assert payload["canonical_metadata"]["pddl_execution_status"] == "completed"
-    assert any("normalize-text" in warning for warning in payload["technical_warnings"])
+    assert any(t(OBLIGATION_NAMES["normalize-text"]) in warning for warning in payload["technical_warnings"])
     assert not any(
-        "describe-image" in warning for warning in payload["technical_warnings"]
+        t(OBLIGATION_NAMES["describe-image"]) in warning for warning in payload["technical_warnings"]
     )
     assert _open_ids(payload) == ["o-refine"]
 

@@ -1260,8 +1260,10 @@ msgid "Logo. {lines}."
 msgstr "Logotipo. {lines}."
 
 #, python-brace-format
-msgid "Text visible in the image: {fragments}."
-msgstr "Texto visível na imagem: {fragments}."
+msgid "Automatic text recognition, not confirmed, read in the image: {fragments}."
+msgstr ""
+"O reconhecimento automático de texto, sem confirmação, leu na imagem: "
+"{fragments}."
 
 msgid "image"
 msgstr "imagem"
@@ -2279,6 +2281,64 @@ msgid ""
 msgstr ""
 "O PDF/UA foi entregue sem a auditoria de acessibilidade, que não pôde ser"
 " concluída."
+
+#, python-brace-format
+msgid "What could not be settled automatically: {items}"
+msgstr "O que não pôde ser resolvido automaticamente: {items}"
+
+msgid "image description"
+msgstr "descrição de imagem"
+
+msgid "table reading"
+msgstr "leitura de tabela"
+
+msgid "formula reading"
+msgstr "leitura de fórmula"
+
+msgid "check of the formula regions"
+msgstr "conferência das regiões de fórmula"
+
+msgid "math inside the text"
+msgstr "matemática dentro do texto"
+
+msgid "differences between two readings of the page"
+msgstr "diferenças entre duas leituras da página"
+
+msgid "combination of two readings of the document"
+msgstr "combinação de duas leituras do documento"
+
+msgid "text missing from one of the readings"
+msgstr "texto ausente em uma das leituras"
+
+msgid "choice between two readings of a table"
+msgstr "escolha entre duas leituras de uma tabela"
+
+msgid "reading order"
+msgstr "ordem de leitura"
+
+msgid "heading levels"
+msgstr "níveis dos títulos"
+
+msgid "short blocks at the end of the page"
+msgstr "blocos curtos no fim da página"
+
+msgid "division of a long verse"
+msgstr "divisão de um verso longo"
+
+msgid "line numbers in the margin"
+msgstr "números de linha na margem"
+
+msgid "text clean-up"
+msgstr "limpeza do texto"
+
+msgid "characters of an old PDF"
+msgstr "caracteres de um PDF antigo"
+
+msgid "page with no recognized content"
+msgstr "página sem conteúdo reconhecido"
+
+msgid "content of an unknown type"
+msgstr "conteúdo de tipo desconhecido"
 
 #, python-brace-format
 msgid "Failed to generate MP3: {error}"

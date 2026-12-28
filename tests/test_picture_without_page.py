@@ -24,6 +24,7 @@ from PIL import Image
 from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.i18n import t
+from acessilia_core.i18n.obligation_messages import OBLIGATION_NAMES
 from acessilia_core.manifest.models import Obligation
 from acessilia_core.pipeline import preflight as pipeline_preflight
 from acessilia_core.pipeline.assembly_messages import MSG_UNDESCRIBED_PICTURE_ALT
@@ -355,7 +356,7 @@ async def test_a_docx_whose_only_picture_has_no_image_is_delivered_for_review(
     assert open_obligation["id"] == "o-describe-image"
     assert open_obligation["escalated"] is True
     assert open_obligation["recovery"] == "human-review"
-    assert "describe-image" in metadata["pddl_unsatisfied_summary"]
+    assert t(OBLIGATION_NAMES["describe-image"]) in metadata["pddl_unsatisfied_summary"]
     alt_texts = [
         block["alt_text"]
         for page in payload["pages"]
@@ -374,5 +375,5 @@ async def test_a_single_picture_the_model_or_the_render_failed_still_fails(
     monkeypatch, tmp_path, reason
 ):
     """Unchanged: no picture described because the model or the Toolbox is down."""
-    with pytest.raises(RuntimeError, match="describe-image"):
+    with pytest.raises(RuntimeError, match=t(OBLIGATION_NAMES["describe-image"])):
         await _run(_undescribed_docx(reason), monkeypatch, tmp_path)

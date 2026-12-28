@@ -74,7 +74,7 @@ def _record(monkeypatch, stage) -> dict[str, list]:
         seen["slots"].append(value)
         return asyncio.Semaphore(value)
 
-    async def retry(_failed, _attempt, *, kind, breaker, delay_seconds):
+    async def retry(_failed, _attempt, *, kind, breaker, delay_seconds, **_kwargs):
         seen["delay"].append(delay_seconds)
         return 0
 
