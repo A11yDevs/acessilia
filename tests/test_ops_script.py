@@ -86,6 +86,7 @@ exit 0
     "curl": _LOGGING_STUB
     + """url="${*: -1}"
 case "$url" in
+  *api.github.com*workflows/ci.yml/runs*) printf '%s' "${GH_CI_RUNS:?}" ;;
   *api.github.com*actions/runs*) cat "$GH_FIXTURES/runs.json" ;;
   *api.github.com*base=main*) cat "$GH_FIXTURES/main.json" ;;
   *api.github.com*base=develop*) cat "$GH_FIXTURES/develop.json" ;;
@@ -150,6 +151,8 @@ def server(tmp_path):
             "PATH": f"{bin_dir}:{env['PATH']}",
             "OPS_LOG": str(tmp_path / "ops.log"),
             "OPS_RUN_USER_DIR": str(tmp_path / "run"),
+            # The stubbed services never come up unless a test says so.
+            "OPS_STARTUP_TIMEOUT": "0",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_AUTHOR_NAME": "t",
             "GIT_AUTHOR_EMAIL": "t@example.com",
@@ -184,6 +187,7 @@ def server(tmp_path):
         return subprocess.run(
             [str(clone / "scripts" / "ops.sh"), *args],
             env={**env, **extra},
+            stdin=subprocess.DEVNULL,
             check=check,
             capture_output=True,
             text=True,
@@ -972,7 +976,20 @@ esac
         assert "refs/heads/chore/sync-release-0.2.0" not in branches
 
 
+def _advance_release(server) -> None:
+    """A fix merged into release/0.2.0 that develop does not have."""
+    seed, env = server["seed"], server["env"]
+    for args in (
+        ["checkout", "-q", "--detach", "origin/release/0.2.0"],
+        ["commit", "-q", "--allow-empty", "-m", "fix: only in the release"],
+        ["push", "-q", "origin", "HEAD:refs/heads/release/0.2.0"],
+        ["checkout", "-q", "develop"],
+    ):
+        subprocess.run(["git", *args], cwd=seed, env=env, check=True)
+
+
 def test_bhs_sync_pr_description_requires_preserving_release_history(server):
+    _advance_release(server)
     gh = server["home"].parent / "bin" / "gh"
     gh.write_text("""#!/usr/bin/env bash
 case "$*" in
@@ -988,9 +1005,10 @@ esac
 
 
 def test_bhs_finish_can_reopen_sync_after_main_was_already_merged(server):
+    _advance_release(server)
     seed = server["seed"]
     subprocess.run(
-        ["git", "push", "origin", "develop:main"],
+        ["git", "push", "origin", "origin/release/0.2.0:refs/heads/main"],
         cwd=seed,
         env=server["env"],
         check=True,
@@ -1009,3 +1027,207 @@ esac
     description = server["log"].read_text()
     assert "--base\ndevelop\n" in description
     assert "--base\nmain\n" not in description
+
+
+def test_bhs_finish_opens_no_sync_pr_when_develop_has_the_release(server):
+    """GitHub refuses a pull request without commits; it used to fail the script."""
+    gh = server["home"].parent / "bin" / "gh"
+    gh.write_text("""#!/usr/bin/env bash
+case "$*" in
+  "pr list"*) echo NONE ;;
+  "pr create"*) printf '%s\\n' "$@" >> "$OPS_LOG" ;;
+  *) exit 99 ;;
+esac
+""")
+
+    result = server["run"]("bhs", "finish", "0.2.0")
+
+    assert "develop already contains release/0.2.0; no sync PR needed" in result.stdout
+    assert "track develop" in result.stdout
+    calls = server["log"].read_text()
+    assert "--base\nmain\n" in calls
+    assert "--base\ndevelop\n" not in calls
+    branches = _git("for-each-ref", "--format=%(refname)", "refs/heads", cwd=server["origin"])
+    assert "chore/sync-release-0.2.0" not in branches
+
+
+def _merged_release(server, *, fix_only_in_release: bool = False) -> str:
+    """release/0.2.0 merged into main, and gh reporting no sync PR."""
+    seed, env = server["seed"], server["env"]
+    if fix_only_in_release:
+        _advance_release(server)
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=seed, env=env, check=True, capture_output=True)
+
+    git("fetch", "-q", "origin")
+    git("checkout", "-q", "--orphan", "main")
+    git("commit", "-q", "-m", "main")
+    git("merge", "-q", "--no-ff", "--allow-unrelated-histories", "-m", "release: 0.2.0", "origin/release/0.2.0")
+    git("push", "-q", "origin", "main")
+    gh = server["home"].parent / "bin" / "gh"
+    gh.write_text("""#!/usr/bin/env bash
+case "$*" in
+  *mergeCommit.oid*) echo "$BHS_MERGE_SHA" ;;
+  "pr list"*"--base main"*) echo MERGED ;;
+  "pr list"*) echo "${BHS_SYNC_STATE:-NONE}" ;;
+  "api "*) echo 2 ;;
+  *) exit 99 ;;
+esac
+""")
+    return _git("rev-parse", "main", cwd=seed)
+
+
+def test_bhs_cleanup_closes_a_release_that_took_no_fix(server):
+    merge = _merged_release(server)
+
+    result = server["run"]("bhs", "finish", "0.2.0", "--cleanup", BHS_MERGE_SHA=merge)
+
+    assert "no sync PR needed" in result.stdout
+    assert result.stdout.index("Staging must already track develop") < result.stdout.index("Deleting")
+    assert _git("rev-parse", "v0.2.0", cwd=server["origin"]) == merge
+    branches = _git("for-each-ref", "--format=%(refname)", "refs/heads", cwd=server["origin"])
+    assert "refs/heads/release/0.2.0" not in branches
+
+
+@pytest.mark.parametrize("state", ["NONE", "OPEN", "CLOSED"])
+def test_bhs_cleanup_still_requires_the_sync_of_a_fix(server, state):
+    merge = _merged_release(server, fix_only_in_release=True)
+
+    result = server["run"](
+        "bhs", "finish", "0.2.0", "--cleanup", check=False, BHS_MERGE_SHA=merge, BHS_SYNC_STATE=state
+    )
+
+    assert result.returncode == 1
+    assert "still pending" in result.stderr
+    assert _git("tag", "--list", cwd=server["origin"]) == ""
+
+
+@pytest.mark.parametrize("annotated", [False, True], ids=["lightweight", "annotated"])
+@pytest.mark.parametrize("at_merge", [False, True], ids=["elsewhere", "at-the-merge"])
+def test_bhs_cleanup_checks_where_an_existing_tag_points(server, annotated, at_merge):
+    merge = _merged_release(server)
+    origin = server["origin"]
+    target = merge if at_merge else "develop"
+    options = ["-a", "-m", "tag"] if annotated else []
+    subprocess.run(
+        ["git", "tag", *options, "v0.2.0", target], cwd=origin, env=server["env"], check=True
+    )
+
+    result = server["run"](
+        "bhs", "finish", "0.2.0", "--cleanup", check=False, BHS_MERGE_SHA=merge
+    )
+
+    branches = _git("for-each-ref", "--format=%(refname)", "refs/heads", cwd=origin)
+    if at_merge:
+        assert result.returncode == 0, result.stderr
+        assert "refs/heads/release/0.2.0" not in branches
+    else:
+        assert result.returncode == 1
+        assert "not to the merge of the release into main" in result.stderr
+        assert "refs/heads/release/0.2.0" in branches
+
+
+@pytest.mark.parametrize(
+    ("runs", "expected"),
+    [
+        ('{"workflow_runs": [{"status": "completed", "conclusion": "success"}]}', "CI passed on develop"),
+        ('{"workflow_runs": [{"status": "completed", "conclusion": "failure"}]}', "has not passed: failure"),
+        ('{"workflow_runs": [{"status": "in_progress", "conclusion": null}]}', "has not passed: in_progress"),
+        ('{"workflow_runs": []}', "has not passed: not run"),
+        ("", "Could not check the CI of develop"),
+    ],
+)
+def test_bhs_start_reports_the_ci_of_develop(server, runs, expected):
+    # The seed has no pyproject.toml: the cut stops after the report.
+    result = server["run"]("bhs", "start", "0.4.0", check=False, GH_CI_RUNS=runs, OPS_TOOLBOX_REPO=str(server["origin"]))
+
+    assert expected in result.stdout
+
+
+def _status_fixtures(tmp_path) -> str:
+    fixtures = tmp_path / "gh"
+    fixtures.mkdir()
+    (fixtures / "runs.json").write_text('{"workflow_runs": []}')
+    (fixtures / "open.json").write_text("[]")
+    (fixtures / "main.json").write_text('[{"state": "closed", "merged_at": null}]')
+    (fixtures / "develop.json").write_text("[]")
+    return str(fixtures)
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        ("", " published"),
+        ("manifest unknown", "not published yet"),
+        ("no such manifest: ghcr.io/x", "not published yet"),
+        ("unauthorized", "could not be checked"),
+    ],
+)
+def test_bhs_status_tells_a_missing_image_from_a_failed_lookup(server, tmp_path, error, expected):
+    docker = server["home"].parent / "bin" / "docker"
+    docker.write_text(f"#!/usr/bin/env bash\n[ -z '{error}' ] || {{ echo '{error}' >&2; exit 1; }}\n")
+
+    result = server["run"]("bhs", "status", GH_FIXTURES=_status_fixtures(tmp_path))
+
+    image = next(line for line in result.stdout.splitlines() if "Image:" in line)
+    assert image.endswith(expected) or expected in image
+    # A pull request closed without a merge is not a closing PR.
+    assert "Closing PRs: main NONE, develop NONE" in result.stdout
+
+
+def test_track_refuses_an_earlier_branch_of_the_same_name(server):
+    clone, env = server["clone"], server["env"]
+    for args in (
+        ["checkout", "-q", "-b", "release/0.2.0"],
+        ["commit", "-q", "--allow-empty", "-m", "earlier cut"],
+        ["checkout", "-q", "develop"],
+    ):
+        subprocess.run(["git", *args], cwd=clone, env=env, check=True)
+    before = _env_lines(clone)
+
+    result = server["run"]("track", "release/0.2.0", check=False)
+
+    assert result.returncode == 1
+    assert "git branch -m release/0.2.0 old-release-0.2.0" in result.stderr
+    assert _git("rev-parse", "--abbrev-ref", "HEAD", cwd=clone) == "develop"
+    assert _env_lines(clone) == before
+
+
+def test_track_updates_a_local_branch_without_upstream(server):
+    clone = server["clone"]
+    _git("branch", "--no-track", "release/0.2.0", "origin/release/0.2.0", cwd=clone)
+    _advance_release(server)
+
+    server["run"]("track", "release/0.2.0")
+
+    assert _git("log", "-1", "--format=%s", cwd=clone) == "fix: only in the release"
+
+
+def test_track_waits_until_the_services_answer(server):
+    flag = server["home"] / "up"
+    curl = server["home"].parent / "bin" / "curl"
+    curl.write_text(f"#!/usr/bin/env bash\n[ -e '{flag}' ] || {{ touch '{flag}'; exit 7; }}\n")
+
+    result = server["run"]("track", "develop", OPS_STARTUP_TIMEOUT="20", OPS_STARTUP_POLL="0.1")
+
+    assert "Services up" in result.stdout
+
+
+def test_track_fails_when_the_services_never_answer(server):
+    result = server["run"](
+        "track", "develop", check=False, OPS_STARTUP_TIMEOUT="1", OPS_STARTUP_POLL="0.2"
+    )
+
+    assert result.returncode == 1
+    assert "did not answer within 1 s" in result.stderr
+
+
+def test_track_waits_for_a_running_update_and_the_timer_does_not(server):
+    engine = server["seed"] / "scripts" / "staging-update.sh"
+    engine.write_text('#!/usr/bin/env bash\necho "wait=${UPDATE_LOCK_WAIT:-none}"\n')
+    for args in (["commit", "-qam", "engine"], ["push", "-q", "origin", "develop"]):
+        subprocess.run(["git", *args], cwd=server["seed"], env=server["env"], check=True)
+
+    assert "wait=600" in server["run"]("track", "develop").stdout
+    assert "wait=none" in server["run"]("auto-update", "start").stdout
