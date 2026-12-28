@@ -68,6 +68,13 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   obrigação.
 - Contratos públicos e schemas não foram alterados.
 
+### O texto que só o OCR leu em uma foto é dado como não confirmado
+
+- O texto que o OCR leu em uma foto, e que a descrição não menciona, era acrescentado como
+  "Texto visível na imagem". Em uma execução na homologação, uma foto sem letras recebeu
+  "Aaun". A frase agora diz que o reconhecimento automático leu o texto e que ele não foi
+  confirmado. O que se acrescenta não muda, para não perder um letreiro real.
+
 ### Rescue-omitted restaura vínculos hierárquicos selecionados (#1230)
 
 - Os elementos resgatados agora reconstroem os vínculos com o pai em uma

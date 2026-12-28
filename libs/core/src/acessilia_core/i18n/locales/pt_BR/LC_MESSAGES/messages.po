@@ -1260,8 +1260,10 @@ msgid "Logo. {lines}."
 msgstr "Logotipo. {lines}."
 
 #, python-brace-format
-msgid "Text visible in the image: {fragments}."
-msgstr "Texto visível na imagem: {fragments}."
+msgid "Automatic text recognition, not confirmed, read in the image: {fragments}."
+msgstr ""
+"O reconhecimento automático de texto, sem confirmação, leu na imagem: "
+"{fragments}."
 
 msgid "image"
 msgstr "imagem"
