@@ -272,7 +272,7 @@ class _PictureEnrichment:
             try:
                 vision_output = await self.agent.describe_region(
                     image_bytes=image_bytes,
-                    # A whole presentation slide gets the page prompt and budget.
+                    # A whole presentation slide gets the page prompt.
                     classification=(
                         "full_page_image" if element.metadata.get("slide_visual") else "embedded_image"
                     ),

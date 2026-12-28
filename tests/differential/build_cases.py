@@ -91,6 +91,8 @@ CASES: dict[str, dict[str, Any]] = {
             ]}),
             element("p2", "paragraph", PROSE * 2, 440, 540, 4),
         ],
+        # The PDF has text under t2: a structured table with none is read again (#1364).
+        "text_spans": {"1": [_line(_span("Time Position 0 s 0 m", "Helvetica", 80.0, baseline=370.0))]},
         "vision": {"t1": {"kind": "table", "rows": [
             {"cells": [{"text": "Quantity", "header": True, "scope": "col"},
                        {"text": "Value", "header": True, "scope": "col"}]},

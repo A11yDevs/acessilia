@@ -14,6 +14,19 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - O cliente agora é fechado no event loop que o abriu, e um teste faz a chamada por uma
   conexão real mantida aberta.
 
+### Uma resposta descontrolada do modelo de visão ocupa o modelo por menos tempo (#370)
+
+- Um slide mostrado como uma só imagem recebe o limite de saída de uma imagem
+  (`VISION_REGION_MAX_TOKENS`, 2000), e não o geral (4096). Na página 23 do caso 006, uma
+  tabela periódica, o modelo se repetiu: uma resposta chegou ao limite de 10 minutos, e
+  outra levou 8 minutos antes de ser pedida de novo. As descrições aceitas tinham no máximo
+  1.600 caracteres.
+- O campo `mentioned_elements` tem no máximo 40 itens de 80 caracteres, e `warnings`, 10 de
+  300. Os limites vão no schema, e um servidor que decodifica por ele para ali. Se um
+  provedor os ignora, as listas são encurtadas e a resposta é mantida.
+- As descrições de slides mostrados como uma só imagem são pedidas de novo uma vez, porque a
+  chave do cache de regiões inclui o limite.
+
 ### As imagens de um documento vão ao modelo de visão com até 1280 pixels (#370)
 
 - O lado maior do recorte de uma imagem passa de 2000 para 1280 pixels quando a origem é um
@@ -23,6 +36,22 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   2000: em uma foto, a descrição feita com 1280 deixou de citar uma grua.
 - Os recortes de tabelas e fórmulas não mudam. As descrições de imagens cujo recorte
   diminui são pedidas de novo uma vez, porque a chave do cache de regiões é a imagem.
+
+### Tabelas que são só uma imagem são lidas de novo pelo modelo de visão (#1364)
+
+- O reconhecimento de texto não guarda os expoentes: no slide 6 do caso 006, 10⁸ m foi
+  entregue como "108m" e 10¹⁷ m como "1011 m", sem aviso. Uma tabela estruturada sem texto
+  sob ela no PDF, ou em uma origem que é uma imagem, agora é lida de novo da imagem, uma
+  vez, com até 1280 pixels.
+  A nova leitura substitui o texto reconhecido quando tem palavras suficientes em comum.
+- No máximo 10 tabelas de um documento são lidas de novo por esse motivo. Uma tabela acima do
+  limite, ou cuja nova leitura falhou ou foi recusada, fica com o texto reconhecido, e o
+  leitor é avisado das páginas a conferir (`canonical_metadata.pddl_unread_image_tables`).
+- Quando a Toolbox falha ao ler a camada de texto, nenhuma tabela é lida de novo e o resultado
+  não vai para o cache, então o próximo pedido tenta outra vez. A `document.text.spans` é
+  informada como capacidade opcional de `table-enrichment`.
+- Segue a opção `TABLE_VISUAL_REVIEW`, como a revisão de tabelas mal lidas. Cada tabela leva
+  de um minuto e meio a quatro minutos no servidor de homologação, que usa CPU.
 
 ### A conferência das regiões de fórmula é repetida, e o leitor sabe o que não foi conferido (#1341)
 
