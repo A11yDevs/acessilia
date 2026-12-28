@@ -4,14 +4,6 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
-### A job that stops and cannot go on says so in the reader's language
-
-- After a restart, a job that cannot prove what the Toolbox already ran is suspended. Its
-  error was an English sentence about reconciliation; it now says that the processing was
-  interrupted and that the file must be sent again. When a job is suspended does not change.
-- The answer to an empty upload is translated too, and a test fails if a phrase is written
-  straight in `t("...")` without being in the catalog.
-
 ### Pictures of a document are sent to the vision model at up to 1280 pixels (#370)
 
 - The longest side of a picture crop is 1280 pixels instead of 2000 when the source is a
@@ -47,6 +39,14 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   search for the refused ones ended early. The job adds it to `avisos`.
 - A resumed job no longer restores `erros`: it delivers every file again, so a notice of the
   interrupted delivery could be false.
+
+### A job that stops and cannot go on says so in the reader's language
+
+- After a restart, a job that cannot prove what the Toolbox already ran is suspended. Its
+  error was an English sentence about reconciliation; it now says that the processing was
+  interrupted and that the file must be sent again. When a job is suspended does not change.
+- The answer to an empty upload is translated too, and a test fails if a phrase is written
+  straight in `t("...")` without being in the catalog.
 
 ### No wait before asking again for an invalid answer (#370)
 
