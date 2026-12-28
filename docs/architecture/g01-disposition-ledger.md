@@ -16,7 +16,7 @@ counterpart ([acessilia-toolbox#389](https://github.com/A11yDevs/acessilia-toolb
 | ID | Disposition | State |
 |---|---|---|
 | A01 | Constitution 5.0.0 forbids execution without a valid plan ([#1237](https://github.com/A11yDevs/acessilia/pull/1237)) | Resolved |
-| A02 | ADRs 0028, 0029, 0030 and 0038 Accepted. 0027 Proposed until 2027-03-31, 0037 until 0.4.0, 0042 and 0043 until after 0.3.0 ([decision of 2026-12-14](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7705518056)). 0044 Proposed until the G07/G08 run ([D1](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7709823220)) | Resolved; 0044 is reassessed after the run |
+| A02 | ADRs 0028, 0029, 0030 and 0038 Accepted. 0027 Proposed until 2027-03-31, 0037 until 0.4.0, 0042 and 0043 until after 0.3.0 ([decision of 2026-12-14](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7705518056)). 0044 Accepted on 2026-12-28 for the single-host pilot, after the G07/G08 run that [D1](https://github.com/A11yDevs/acessilia/issues/1068#issuecomment-7709823220) required | Resolved |
 | A03 | ADR-0028 Accepted; P2, P3 and principle 2.5 amended in constitution 4.0.0 | Resolved |
 | A04 | The last eight Docstruct computations left the Core ([#1305](https://github.com/A11yDevs/acessilia/issues/1305)); `libs/README.md` limits in-process use to the contract modules | Resolved in the documents; the migration evidence belongs to G02 and G03 |
 | A05 | ADR-0027 keeps its disposition. The Toolbox constitution names REST as the primary transport of 0.3.0, by addendum | Resolved: [acessilia-toolbox#389](https://github.com/A11yDevs/acessilia-toolbox/pull/389) merged |
