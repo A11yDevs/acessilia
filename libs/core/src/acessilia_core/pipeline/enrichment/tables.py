@@ -70,6 +70,10 @@ from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients.pdf import RENDER_MEDIA_TYPES
 
+#: Longest side of a table crop: its cells are small text the model must copy, so
+#: it keeps the size the readings were checked at, larger than a picture's.
+_TABLE_MAX_SIDE = 2000
+
 
 class _TableReader:
     """The state ``_enrich_table_structures`` shares across one document's tables."""
@@ -195,6 +199,7 @@ class _TableReader:
             _source_artifact_id(self.manifest),
             self.manifest.source.media_type,
             toolbox=self.toolbox,
+            max_side=_TABLE_MAX_SIDE,
         )
         if not image_bytes:
             _record_table_read_failure(element, "crop_unavailable")
