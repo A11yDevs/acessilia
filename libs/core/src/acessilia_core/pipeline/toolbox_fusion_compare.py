@@ -72,6 +72,7 @@ from acessilia_core.manifest.toolbox_docstruct_capabilities import (
     DETERMINISTIC_ERRORS as _SHARED_DETERMINISTIC_ERRORS,
     PROPAGATING_ERRORS,
     manifest_revision,
+    open_client,
     outcome_unknown,
     retryable as _shared_retryable,
     terminal_state as _shared_terminal_state,
@@ -99,7 +100,6 @@ from acessilia_core.remote_call_correlation import (
     call_request_fingerprint,
     call_target_slot,
 )
-from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.clients import ToolboxFusionCompareClient
 from acessilia_sdk.toolbox.errors import (
@@ -513,11 +513,8 @@ def _answer(
         # A kept-alive connection belongs to the event loop that opened it:
         # closing it from a later ``run_sync`` raises ``Event loop is closed``
         # and discards the answer already received.
-        client = make_toolbox_client(ToolboxFusionCompareClient, toolbox)
-        try:
+        async with open_client(ToolboxFusionCompareClient, toolbox) as client:
             return await client.compare(request, use_remote_cache=toolbox.use_remote_cache)
-        finally:
-            await client.close()
 
     fingerprint = _journal_fingerprint(request, target_id=target_id)
     operations = None if ports is None else ports.operations
