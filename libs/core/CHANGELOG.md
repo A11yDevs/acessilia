@@ -63,6 +63,16 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   processing identity, so results and enrichment checkpoints stored before are redone.
   Capabilities, schemas and the Toolbox are unchanged.
 
+### Work left open is named in the reader's words
+
+- The job's `avisos`, the result e-mail and the error of a failed job named what a run left
+  open by its identifier in the planning domain, as in `adjudicate-page (page 1)`. They now
+  say "differences between two readings of the page (page 1)", in the server's locale.
+- `i18n/obligation_messages.py` has the name of every kind that can be left open. The
+  identifiers stay in `canonical_metadata.pddl_unsatisfied_obligations`.
+- `canonical_metadata.pddl_unsatisfied_summary` keeps its place and meaning; only its text
+  changes. A caller that looked for a kind in it must read `pddl_unsatisfied_obligations`.
+
 ### Rescue-omitted rejects unreadable replaced-primary evidence (#1231)
 
 - `rescue-omitted` now distinguishes a readable page with no omitted content

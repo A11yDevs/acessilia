@@ -2246,6 +2246,64 @@ msgstr ""
 " be completed."
 
 #, python-brace-format
+msgid "What could not be settled automatically: {items}"
+msgstr "What could not be settled automatically: {items}"
+
+msgid "image description"
+msgstr "image description"
+
+msgid "table reading"
+msgstr "table reading"
+
+msgid "formula reading"
+msgstr "formula reading"
+
+msgid "check of the formula regions"
+msgstr "check of the formula regions"
+
+msgid "math inside the text"
+msgstr "math inside the text"
+
+msgid "differences between two readings of the page"
+msgstr "differences between two readings of the page"
+
+msgid "combination of two readings of the document"
+msgstr "combination of two readings of the document"
+
+msgid "text missing from one of the readings"
+msgstr "text missing from one of the readings"
+
+msgid "choice between two readings of a table"
+msgstr "choice between two readings of a table"
+
+msgid "reading order"
+msgstr "reading order"
+
+msgid "heading levels"
+msgstr "heading levels"
+
+msgid "short blocks at the end of the page"
+msgstr "short blocks at the end of the page"
+
+msgid "division of a long verse"
+msgstr "division of a long verse"
+
+msgid "line numbers in the margin"
+msgstr "line numbers in the margin"
+
+msgid "text clean-up"
+msgstr "text clean-up"
+
+msgid "characters of an old PDF"
+msgstr "characters of an old PDF"
+
+msgid "page with no recognized content"
+msgstr "page with no recognized content"
+
+msgid "content of an unknown type"
+msgstr "content of an unknown type"
+
+#, python-brace-format
 msgid "Failed to generate MP3: {error}"
 msgstr "Failed to generate MP3: {error}"
 

@@ -64,6 +64,16 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   processamento, então resultados e checkpoints de enriquecimento anteriores são refeitos.
   Capabilities, schemas e a Toolbox não mudam.
 
+### O que ficou em aberto aparece nas palavras do leitor
+
+- Os `avisos` do job, o e-mail de resultado e o erro de um job que falhou citavam o que ficou
+  em aberto pelo identificador do domínio de planejamento, como em `adjudicate-page (página 1)`.
+  Agora dizem "diferenças entre duas leituras da página (página 1)", no idioma do servidor.
+- `i18n/obligation_messages.py` tem o nome de cada tipo que pode ficar em aberto. Os
+  identificadores continuam em `canonical_metadata.pddl_unsatisfied_obligations`.
+- `canonical_metadata.pddl_unsatisfied_summary` mantém o lugar e o significado; só o texto
+  muda. Quem procurava um tipo nele deve ler `pddl_unsatisfied_obligations`.
+
 ### Rescue-omitted rejeita evidências ilegíveis de replaced_primary (#1231)
 
 - `rescue-omitted` agora distingue uma página legível sem conteúdo omitido de

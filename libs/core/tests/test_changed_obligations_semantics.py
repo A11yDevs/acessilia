@@ -34,6 +34,7 @@ from acessilia_core.execution.executor import ExecutorAgent, MethodRegistry
 from acessilia_core.execution.messages import EXE_OBLIGATION_CHANGED
 from acessilia_core.execution.models import MethodResult
 from acessilia_core.i18n import t
+from acessilia_core.i18n.obligation_messages import OBLIGATION_NAMES
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.pipeline.obligations import (
     TABLE_ENRICHMENT_OBLIGATION_ID,
@@ -477,7 +478,7 @@ def test_a_discovery_that_waits_for_the_failed_work_still_stops(monkeypatch, tmp
 
     orchestrator.executor.registry.register("human-review", finding_a_dependent)
 
-    with pytest.raises(RuntimeError, match="review-structure"):
+    with pytest.raises(RuntimeError, match=t(OBLIGATION_NAMES["review-structure"])):
         _run(orchestrator, manifest, tmp_path, monkeypatch)
 
     assert "o-found-1" not in calls

@@ -304,6 +304,10 @@ from acessilia_core.i18n.log_messages import (
     MSG_TOOLBOX_EXTRACTION_TIMEOUT,
     MSG_VISION_TRUNCATION_NOTICE,
 )
+from acessilia_core.i18n.obligation_messages import (
+    MSG_OPEN_OBLIGATIONS,
+    OBLIGATION_NAMES,
+)
 from acessilia_core.i18n.stage_messages import (
     STAGE_ANALYZING_FILE,
     STAGE_ANALYZING_STRUCTURAL,
@@ -1071,6 +1075,9 @@ MESSAGES: tuple[str, ...] = (
     NOTICE_PDF_UA_MISSING,
     NOTICE_MP3_MISSING,
     NOTICE_PDF_UA_NOT_AUDITED,
+    # What a run left open (libs/core/src/acessilia_core/i18n/obligation_messages.py).
+    MSG_OPEN_OBLIGATIONS,
+    *dict.fromkeys(OBLIGATION_NAMES.values()),
     LOG_MP3_GENERATION_FAILED,
     LOG_JOB_COMPLETED,
     LOG_JOB_CANCELLED,
@@ -2377,6 +2384,25 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         NOTICE_PDF_UA_MISSING: (
             "Não foi possível gerar o PDF/UA, o único PDF do pacote: o pacote segue sem PDF."
         ),
+        MSG_OPEN_OBLIGATIONS: "O que não pôde ser resolvido automaticamente: {items}",
+        "image description": "descrição de imagem",
+        "table reading": "leitura de tabela",
+        "formula reading": "leitura de fórmula",
+        "check of the formula regions": "conferência das regiões de fórmula",
+        "math inside the text": "matemática dentro do texto",
+        "differences between two readings of the page": "diferenças entre duas leituras da página",
+        "combination of two readings of the document": "combinação de duas leituras do documento",
+        "text missing from one of the readings": "texto ausente em uma das leituras",
+        "choice between two readings of a table": "escolha entre duas leituras de uma tabela",
+        "reading order": "ordem de leitura",
+        "heading levels": "níveis dos títulos",
+        "short blocks at the end of the page": "blocos curtos no fim da página",
+        "division of a long verse": "divisão de um verso longo",
+        "line numbers in the margin": "números de linha na margem",
+        "text clean-up": "limpeza do texto",
+        "characters of an old PDF": "caracteres de um PDF antigo",
+        "page with no recognized content": "página sem conteúdo reconhecido",
+        "content of an unknown type": "conteúdo de tipo desconhecido",
         NOTICE_MP3_MISSING: "Não foi possível gerar o áudio MP3: o pacote segue sem ele.",
         NOTICE_PDF_UA_NOT_AUDITED: (
             "O PDF/UA foi entregue sem a auditoria de acessibilidade, que não pôde ser concluída."

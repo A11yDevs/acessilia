@@ -6,6 +6,8 @@ import pytest
 from assembly_support import delivered_payload
 
 from acessilia_core.agents.model_calls import current_model_calls
+from acessilia_core.i18n import t
+from acessilia_core.i18n.obligation_messages import OBLIGATION_NAMES
 from acessilia_core.pipeline import preflight as pipeline_preflight
 from acessilia_core.pipeline.handlers import (
     content as content_handlers,
@@ -91,7 +93,7 @@ def test_diagnostic_payload_warns_about_failed_or_pending_execution(tmp_path, me
         planner_backend="internal", execution_report=report, comparison=None,
     )
     assert payload["technical_warnings"]
-    assert "linearize-table" in payload["technical_warnings"][0]
+    assert t(OBLIGATION_NAMES["linearize-table"]) in payload["technical_warnings"][0]
 
 
 @pytest.mark.asyncio
@@ -108,7 +110,7 @@ async def test_orchestration_rejects_failed_or_exhausted_plan(monkeypatch, tmp_p
     monkeypatch.setattr(pipeline_preflight, "inspect_source_media", noop)
     monkeypatch.setattr(picture_method, "_enrich_picture_descriptions", noop)
     monkeypatch.setattr(_table_method, "_enrich_table_structures", noop)
-    with pytest.raises(RuntimeError, match="linearize-table"):
+    with pytest.raises(RuntimeError, match=t(OBLIGATION_NAMES["linearize-table"])):
         await orchestrator.execute(tmp_path / "doc.pdf", tmp_path, config=core_config(), model_calls=current_model_calls(), ports=RunPorts.none())
 
 
@@ -146,7 +148,7 @@ async def test_failed_plan_marks_api_job_error_without_caching_or_download(
         await executor.run(worker.ApiJob("failed-plan", source, "doc.pdf"))
         status = manager.obter("failed-plan")
         assert status["status"] == "error"
-        assert any("linearize-table" in error for error in status["erros"])
+        assert any(t(OBLIGATION_NAMES["linearize-table"]) in error for error in status["erros"])
         assert not status.get("download_url")
         assert job_store.load_record("failed-plan")["status"]["status"] == "error"
         assert not source.exists()
