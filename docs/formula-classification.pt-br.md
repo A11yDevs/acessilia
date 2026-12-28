@@ -43,7 +43,35 @@ critério calibrado de aceitação. Uma descrição útil devolvida pelo fallbac
 visual matemático também reclassifica a região como imagem, com
 `reason: "recognition_fallback"` (`"candidate_inspection"` nesta checagem).
 
+- **Resposta cortada:** um modelo preso em repetição preenche o limite de saída,
+  e o JSON termina no meio. Uma fórmula cortada nunca é usada: quando as duas
+  tentativas são cortadas, a região fica `unclassified` com
+  `reason: "answer_truncated"`, segue o caminho de fórmula como qualquer região
+  sem resposta, e a execução é informada como degradada, então o resultado não
+  vai para o cache. A descrição cortada de um desenho é mantida até a última
+  frase inteira, com confiança 0 e um aviso, somente quando a resposta informou
+  `classification_uncertain` antes do corte: com `false` ela vira imagem, e com
+  `true` a região fica `unresolved`. Sem o campo, a região continua como fórmula,
+  com `reason: "answer_truncated"`.
+
 ## Custo operacional e limites
+
+`FORMULA_CHECK_MAX_TOKENS` (1000) limita a saída de cada tentativa. O que uma
+região pode custar:
+
+| Limite | Valor |
+|---|---|
+| Tentativas de resposta | 2 (a segunda só depois de uma resposta inutilizável) |
+| Chamadas extras | 1 após timeout, 2 após limite de taxa, 1 após recusa local de admissão, 1 após estouro de contexto |
+| Tokens de saída de um modelo em repetição | 2 × `FORMULA_CHECK_MAX_TOKENS` |
+| Espera de cada chamada | `MODEL_CALL_TIMEOUT_SECONDS` + 30 s, incluída a espera por vaga |
+| Regiões seguidas sem resposta utilizável | `VISION_BREAKER_THRESHOLD` (3); as demais são puladas |
+
+A 3 tokens/s, a menor velocidade documentada para o servidor de modelo em CPU, uma
+tentativa limitada leva cerca de 6 minutos com a imagem, abaixo dos 600 s após os
+quais o gateway VLM desiste. O limite anterior, de 4096 tokens, não cabia nesse
+tempo. Se respostas legítimas atingirem o limite, elas aparecem como
+`answer_truncated`: nesse caso, aumente a variável.
 
 Cada candidato acrescenta uma inspeção visual antes do OCR matemático. São
 reutilizados os controles de concorrência, falha do provedor e cache dependente

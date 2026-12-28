@@ -88,11 +88,6 @@ MSG_ACCESSIBLE_PACKAGE_READY: str = (
 )
 #: Title of the list of points to check, appended to the completion reply of a document with warnings.
 MSG_PACKAGE_CHECK_ORIGINAL: str = "⚠️ Check in the original document:"
-#: Warning appended to the completion reply when the package has no PDF because PDF/UA failed.
-MSG_PACKAGE_PDF_UA_MISSING: str = (
-    "⚠️ The PDF/UA could not be generated, the package's only PDF: "
-    "the package continues without a PDF."
-)
 #: Line appended to the completion reply naming the address the package was e-mailed to; {email} substituted at call time.
 MSG_PACKAGE_EMAIL_CONFIGURED: str = "E-mail configured: {email}"
 #: Generic error reply returned when an unexpected exception interrupts file processing mid-flight.

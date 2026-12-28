@@ -42,6 +42,7 @@ PROCESSING_FIELDS: frozenset[str] = frozenset({
     "models.openrouter_max_tokens",
     "models.toolbox_vlm_provider",
     "models.vision_region_max_tokens",
+    "models.formula_check_max_tokens",
     "models.data_agent_max_tokens",
     "vision.table_visual_review",
     "vision.pdf_split_dpi",

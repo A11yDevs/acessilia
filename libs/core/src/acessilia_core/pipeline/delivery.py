@@ -144,7 +144,8 @@ def _document(
 
     It carries the source's name and type, never where the file was.
     """
-    metadata = payload.get("canonical_metadata")
+    recorded = payload.get("canonical_metadata")
+    metadata = recorded if isinstance(recorded, dict) else {}
     warnings = payload.get("technical_warnings")
     return {
         **assembled.document,
@@ -154,7 +155,7 @@ def _document(
             "type": Path(source_path).suffix.lstrip(".").lower(),
         },
         "metadata": {
-            **(metadata if isinstance(metadata, dict) else {}),
+            **metadata,
             "page_count": payload.get("page_count"),
             "mode": payload.get("mode"),
             "pages": assembled.pages,
@@ -163,7 +164,7 @@ def _document(
             *(str(item) for item in (warnings if isinstance(warnings, list) else ())),
             *([WARNING_NO_TEXT_IN_DOCUMENT] if assembled.minimal_section else ()),
             *converter.warnings(),
-            *reading_warnings(assembled.document),
+            *reading_warnings({**assembled.document, "metadata": metadata}),
         ],
         "audit": {
             "generated_by": "canonical_builder",

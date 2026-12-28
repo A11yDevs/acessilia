@@ -68,6 +68,14 @@ from acessilia_core.export.messages import (
     MSG_PDF_UA_DISABLED,
     MSG_UNSUPPORTED_EXPORT_FORMAT,
 )
+from acessilia_core.i18n.delivery_messages import (
+    MSG_PDF_UA_FORMULAS_LEFT_AS_TEXT,
+    MSG_PDF_UA_FORMULAS_REFUSED,
+    NOTICE_DOCX_MISSING,
+    NOTICE_MP3_MISSING,
+    NOTICE_PDF_UA_MISSING,
+    NOTICE_PDF_UA_NOT_AUDITED,
+)
 from acessilia_core.i18n.log_messages import (
     API_AUDIT_NOT_CONFIGURED,
     API_CANCEL_STATE_INVALID,
@@ -89,7 +97,6 @@ from acessilia_core.i18n.log_messages import (
     EMAIL_AUDIT_MORE_RULES,
     EMAIL_AUDIT_NON_COMPLIANT,
     EMAIL_AUDIT_RULE,
-    EMAIL_AUDIT_UNAVAILABLE,
     EMAIL_CONFIRMATION_BODY,
     EMAIL_CONFIRMATION_SUBJECT,
     EMAIL_FAILURE_BODY,
@@ -196,6 +203,7 @@ from acessilia_core.i18n.log_messages import (
     LOG_PDDL_TABLE_REREAD_ACCEPTED,
     LOG_PDDL_TABLE_REREAD_REJECTED,
     LOG_PDDL_TABLES_ENRICHED,
+    LOG_PDDL_VISION_RETRY_PASS_FORMULAS,
     LOG_PDDL_VISION_RETRY_PASS_PICTURES,
     LOG_PDDL_VISION_RETRY_PASS_TABLES,
     LOG_PDF_UA_AUDIT_FAILED,
@@ -362,6 +370,7 @@ from acessilia_core.manifest.models import (
 from acessilia_core.pipeline.assembly_messages import (
     MSG_CHECK_ORIGINAL_PAGES,
     MSG_CODE_WITHOUT_INDENTATION,
+    MSG_FORMULA_REGIONS_NOT_CHECKED,
     MSG_LETTERHEAD_TEXT,
     MSG_SCENE_TEXT_IN_PICTURE,
     MSG_TABLES_WITH_UNEVEN_ROWS,
@@ -482,7 +491,6 @@ from frontend.telegram.messages import (
     MSG_OLLAMA_UNEXPECTED,
     MSG_PACKAGE_CHECK_ORIGINAL,
     MSG_PACKAGE_EMAIL_CONFIGURED,
-    MSG_PACKAGE_PDF_UA_MISSING,
     MSG_PHOTO_RECEIVED,
     MSG_PROCESS_FAILED_BASE,
     MSG_PROCESSING_ERROR_GENERIC,
@@ -672,7 +680,6 @@ MESSAGES: tuple[str, ...] = (
     MSG_DOWNLOAD_LINK_EMAILED,
     MSG_ACCESSIBLE_PACKAGE_READY,
     MSG_PACKAGE_CHECK_ORIGINAL,
-    MSG_PACKAGE_PDF_UA_MISSING,
     MSG_PACKAGE_EMAIL_CONFIGURED,
     MSG_PROCESSING_ERROR_GENERIC,
     MSG_PROCESS_FAILED_BASE,
@@ -1021,7 +1028,6 @@ MESSAGES: tuple[str, ...] = (
     EMAIL_AUDIT_NON_COMPLIANT,
     EMAIL_AUDIT_RULE,
     EMAIL_AUDIT_MORE_RULES,
-    EMAIL_AUDIT_UNAVAILABLE,
     LOG_CANONICAL_JSON_SAVE_FAILED,
     LOG_TASK_CANCELLED_BY_USER,
     LOG_PIPELINE_ERROR,
@@ -1060,6 +1066,11 @@ MESSAGES: tuple[str, ...] = (
     LOG_DOWNLOAD_TOKEN_DIR_MISSING,
     LOG_PDF_UA_GENERATION_FAILED,
     LOG_HTML_TOO_MANY_IMAGES,
+    # What a delivered job lacks (libs/core/src/acessilia_core/i18n/delivery_messages.py).
+    NOTICE_DOCX_MISSING,
+    NOTICE_PDF_UA_MISSING,
+    NOTICE_MP3_MISSING,
+    NOTICE_PDF_UA_NOT_AUDITED,
     LOG_MP3_GENERATION_FAILED,
     LOG_JOB_COMPLETED,
     LOG_JOB_CANCELLED,
@@ -1543,10 +1554,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "✅ Pacote acessível gerado!\n\n📥 Link para download (válido por 7 dias):\n{url}"
         ),
         MSG_PACKAGE_CHECK_ORIGINAL: "⚠️ Confira no documento original:",
-        MSG_PACKAGE_PDF_UA_MISSING: (
-            "⚠️ Não foi possível gerar o PDF/UA, o único PDF do pacote: "
-            "o pacote segue sem PDF."
-        ),
         MSG_PACKAGE_EMAIL_CONFIGURED: "E-mail configurado: {email}",
         MSG_PROCESSING_ERROR_GENERIC: "❌ Erro ao processar o arquivo. Tente novamente.",
         MSG_PROCESS_FAILED_BASE: "❌ Erro no processamento.",
@@ -2266,7 +2273,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         EMAIL_AUDIT_NON_COMPLIANT: "{profile}: {rules} regra(s) não atendida(s) ({checks} ocorrência(s))",
         EMAIL_AUDIT_RULE: "{specification}, cláusula {clause} (teste {test}): {description} ({checks} ocorrência(s))",
         EMAIL_AUDIT_MORE_RULES: "... e mais {count} regra(s), listadas no relatório do pacote ZIP",
-        EMAIL_AUDIT_UNAVAILABLE: "Auditoria indisponível: {error}",
         LOG_CANONICAL_JSON_SAVE_FAILED: (
             "Não foi possível salvar o JSON canônico: {error}"
         ),
@@ -2366,6 +2372,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
         LOG_PDF_UA_GENERATION_FAILED: (
             "Falha ao gerar o PDF/UA: {error}"
+        ),
+        NOTICE_DOCX_MISSING: "Não foi possível gerar o DOCX: o pacote segue sem ele.",
+        NOTICE_PDF_UA_MISSING: (
+            "Não foi possível gerar o PDF/UA, o único PDF do pacote: o pacote segue sem PDF."
+        ),
+        NOTICE_MP3_MISSING: "Não foi possível gerar o áudio MP3: o pacote segue sem ele.",
+        NOTICE_PDF_UA_NOT_AUDITED: (
+            "O PDF/UA foi entregue sem a auditoria de acessibilidade, que não pôde ser concluída."
         ),
         LOG_HTML_TOO_MANY_IMAGES: (
             "O HTML não foi gerado porque o documento tem imagens demais"
@@ -2486,8 +2500,46 @@ PLURAL_MESSAGES: tuple[tuple[tuple[str, str], dict[str, tuple[str, str]]], ...] 
         },
     ),
     (
+        MSG_FORMULA_REGIONS_NOT_CHECKED,
+        {
+            "pt_BR": (
+                "{count} região lida como fórmula não pôde ser conferida: pode ser um desenho.",
+                "{count} regiões lidas como fórmulas não puderam ser conferidas: podem ser desenhos.",
+            )
+        },
+    ),
+    (
+        MSG_PDF_UA_FORMULAS_REFUSED,
+        {
+            "pt_BR": (
+                "{count} fórmula aparece como código LaTeX no PDF/UA, porque o gerador do PDF a recusou.",
+                "{count} fórmulas aparecem como código LaTeX no PDF/UA, porque o gerador do PDF as recusou.",
+            )
+        },
+    ),
+    (
+        MSG_PDF_UA_FORMULAS_LEFT_AS_TEXT,
+        {
+            "pt_BR": (
+                "{count} fórmula aparece como código LaTeX no PDF/UA: a busca pelas fórmulas que o gerador "
+                "do PDF recusa terminou antes do fim, então ela pode ser válida.",
+                "{count} fórmulas aparecem como código LaTeX no PDF/UA: a busca pelas fórmulas que o gerador "
+                "do PDF recusa terminou antes do fim, então algumas podem ser válidas.",
+            )
+        },
+    ),
+    (
         MSG_CHECK_ORIGINAL_PAGES,
         {"pt_BR": ("Confira a página {pages} do original.", "Confira as páginas {pages} do original.")},
+    ),
+    (
+        LOG_PDDL_VISION_RETRY_PASS_FORMULAS,
+        {
+            "pt_BR": (
+                "{count} região de fórmula não conferida pelo modelo; nova tentativa em {delay}s",
+                "{count} regiões de fórmula não conferidas pelo modelo; nova tentativa em {delay}s",
+            )
+        },
     ),
     (
         LOG_PDDL_VISION_RETRY_PASS_PICTURES,

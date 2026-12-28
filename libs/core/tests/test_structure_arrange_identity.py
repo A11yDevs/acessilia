@@ -22,12 +22,13 @@ KEY = "toolbox_structure_arrange_provider"
 #: ``stage_identity`` of the deterministic test configuration at develop
 #: ``f52b7055``, before the capability. Another field that takes part in the
 #: identity changes these on purpose; this key alone must not.
+#: ``models.formula_check_max_tokens`` changed enrichment and execution in 0.3.0.
 BEFORE = {
     "media": "16f3d3b70e50d976",
     "extraction": "9619bbd470fa7a10",
-    "enrichment": "835ad377d3cbdd9c",
+    "enrichment": "5d749801124a1bd9",
     "planning": "5620b40dc523879b",
-    "execution": "30debfa542026bd4",
+    "execution": "f5ff556886eae4d7",
 }
 
 

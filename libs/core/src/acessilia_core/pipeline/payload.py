@@ -28,6 +28,7 @@ from acessilia_core.pipeline.unread_formulas import (
 from acessilia_core.pipeline.visual_failures import (
     _visual_failures,
     records_visual_failures,
+    unchecked_formulas,
 )
 from acessilia_core.planning.models import NominalPlan, PlanningComparison
 from docstruct.export.page_text import pages_text
@@ -205,6 +206,8 @@ def _build_canonical_metadata(
     # Pictures and tables left undescribed or unread, by reason; a rerun
     # once the model provider or the Toolbox is back may deliver them.
     metadata["pddl_visual_failures"] = facts.visual_failures
+    if unchecked := unchecked_formulas(manifest):
+        metadata["pddl_unchecked_formulas"] = unchecked
     metadata["pddl_media_inspection"] = (
         {
             "status": facts.media_inspection_status,

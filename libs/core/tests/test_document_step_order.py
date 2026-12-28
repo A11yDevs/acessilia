@@ -291,14 +291,14 @@ def test_a_step_the_breaker_blocks_never_reaches_the_provider_again(
     This is a different provider shape than the other test's (not "answers
     twice, then always fails"): with a one-failure breaker, the table's
     first call fails and opens it; its own retry pass gets one legitimate
-    probe through (#590) and fails again, so the provider sees exactly those
-    three calls. The classification and the recognition that come after are
-    then both blocked before reaching it, with ``provider_blocked`` as their
-    reason. A handler wired to its own breaker instead of the run's shared
-    one (``acessilia_core.pipeline.enrichment.common.run_breaker``) would not
-    see the table's failure, so it would call the provider a fourth and
-    fifth time and record ``model_failed`` instead: both the call count and
-    the failure reason would then disagree with this test.
+    probe through (#590) and fails again. The classification that comes after
+    is blocked, and its own second pass gets one probe too (#1341), which
+    fails: the provider sees exactly those four calls. The recognition is
+    blocked before reaching it, with ``provider_blocked`` as its reason. A
+    handler wired to its own breaker instead of the run's shared one
+    (``acessilia_core.pipeline.enrichment.common.run_breaker``) would not see
+    the failures before it, so it would call the provider once more, and the
+    call count would disagree with this test.
     """
     calls = _provider(monkeypatch, answered=1)
     manifest = _manifest()
@@ -309,11 +309,10 @@ def test_a_step_the_breaker_blocks_never_reaches_the_provider_again(
     assert _delivered(updated) == {DESCRIBE}
     degraded = _degraded(updated)
     assert set(degraded) == {ENRICH_TABLES, CLASSIFY, RECOGNIZE}
-    assert degraded[CLASSIFY] == "provider_blocked"
+    assert degraded[CLASSIFY] == "model_failed"
     assert degraded[RECOGNIZE] == "provider_blocked"
-    # The table's failed call and its one allowed retry probe are the only
-    # calls after the one that answers; the classification and the
-    # recognition the open breaker blocks never add to this log.
-    assert len(calls) == 3
+    # After the one that answers: the table's failed call, its one allowed
+    # retry probe and the classification's. The recognition adds none.
+    assert len(calls) == 4
     steps = [step for step in report.steps if step.method is not None]
     assert all(step.status == "succeeded" for step in steps)

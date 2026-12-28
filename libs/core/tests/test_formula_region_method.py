@@ -177,7 +177,8 @@ def test_the_method_classifies_each_region_and_reports_it(monkeypatch) -> None:
 
     updated, report = _in_executor(manifest)
 
-    assert sorted(calls) == ["f-math", "f-none", "f-unsure"]
+    # The region without an answer is asked again in the second pass (#1341).
+    assert sorted(calls) == ["f-math", "f-none", "f-none", "f-unsure"]
     assert _step(report, "obligation-classify-formula-regions").message == n(
         *MSG_FORMULA_REGIONS_CLASSIFIED, 3
     ).format(count=3, math=1, pictures=0, unresolved=1, already=0, left="model_failed: 1")

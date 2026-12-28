@@ -43,7 +43,33 @@ acceptance gate. A usable description returned by the mathematical vision
 fallback likewise reclassifies the region as a picture, recorded with
 `reason: "recognition_fallback"` (`"candidate_inspection"` for this check).
 
+- **Cut-off answer:** a model stuck repeating itself fills the output budget and
+  its JSON ends in the middle. A cut formula is never used: when both tries are
+  cut, the region stays `unclassified` with `reason: "answer_truncated"`, follows
+  the formula path like any region without an answer, and the run is reported as
+  degraded, so its result is not cached. A cut description of a drawing is kept
+  up to its last whole sentence, with confidence 0 and a warning, only when the
+  answer stated `classification_uncertain` before the cut: `false` makes it a
+  picture and `true` leaves the region `unresolved`. Without the field, the
+  region stays a formula with `reason: "answer_truncated"`.
+
 ## Operational cost and limits
+
+`FORMULA_CHECK_MAX_TOKENS` (1000) caps the output of each try. What one region
+can cost:
+
+| Bound | Value |
+|---|---|
+| Answer tries | 2 (the second only after an unusable answer) |
+| Extra calls | 1 after a timeout, 2 after a rate limit, 1 after a local admission rejection, 1 after a context overflow |
+| Output tokens of a repeating model | 2 × `FORMULA_CHECK_MAX_TOKENS` |
+| Wait of each call | `MODEL_CALL_TIMEOUT_SECONDS` + 30 s, slot wait included |
+| Regions in a row without a usable answer | `VISION_BREAKER_THRESHOLD` (3), then the rest are skipped |
+
+At 3 tokens/s, the slowest rate documented for the CPU model server, a capped try
+takes about 6 minutes with the image, under the 600 s after which the VLM gateway
+gives up. The former 4096-token budget could not fit in it. A limit reached by
+legitimate answers shows as `answer_truncated`: raise the variable then.
 
 Every candidate adds a visual inspection before mathematical OCR. Concurrency,
 provider failure handling and prompt-sensitive caching use existing vision

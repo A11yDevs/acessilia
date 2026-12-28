@@ -1550,11 +1550,8 @@ async def test_job_executor_reports_optional_export_failure(
     else:
         assert len(task["erros"]) == 1
         assert failed_format in task["erros"][0]
-        assert (
-            "tts offline" in task["erros"][0]
-            or "pdf-ua-render unavailable" in task["erros"][0]
-            or "docx renderer unavailable" in task["erros"][0]
-        )
+        # The cause stays in the log.
+        assert "offline" not in task["erros"][0] and "unavailable" not in task["erros"][0]
         expected_errors = task["erros"]
 
     if failed_format == "MP3":

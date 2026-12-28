@@ -4,6 +4,48 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 ## Não lançado
 
+### A conferência das regiões de fórmula é repetida, e o leitor sabe o que não foi conferido (#1341)
+
+- `_classify_formula_regions` tem a segunda passagem que imagens e tabelas já tinham: depois de
+  `VISION_RETRY_PASS_DELAY_SECONDS`, as regiões cuja chamada falhou, ou que o disjuntor aberto
+  pulou, são perguntadas mais uma vez. Um modelo ainda fora do ar custa uma chamada a mais. Uma
+  resposta cortada (`answer_truncated`) não é perguntada de novo.
+- As regiões que continuam sem conferência ficam em `canonical_metadata.pddl_unchecked_formulas`
+  (quantidade e páginas), e `reading_warnings` avisa o leitor: elas chegam aos `avisos` do job,
+  ao e-mail de resultado e ao Telegram.
+
+### Um só texto para o que falta em um job entregue, em todos os canais (#1331, #1276)
+
+- `i18n/delivery_messages.py` tem uma frase fixa para DOCX, PDF/UA ou MP3 ausente e para PDF/UA
+  entregue sem a auditoria. Os `erros` do job, a página web, o e-mail e o Telegram dizem o
+  mesmo. A causa, que citava endereços internos, fica no log.
+- `EMAIL_AUDIT_UNAVAILABLE` deixou de existir: a linha de auditoria do e-mail é a mesma frase,
+  sem o nome da exceção.
+- O Telegram lista todos os formatos ausentes e a falta da auditoria, no idioma do leitor,
+  qualquer que seja o do servidor. Antes, não citava a falta do DOCX, do MP3 nem da auditoria.
+- `export_docx`, `export_pdf_ua`, `export_accessible_document` e `export_canonical` aceitam
+  `on_warning`, que recebe o que o leitor precisa saber sobre o arquivo. O PDF/UA informa
+  quantas fórmulas mostra como código LaTeX, e se o gerador as recusou ou se a busca pelas
+  recusadas terminou antes do fim. O job inclui isso nos `avisos`.
+- Um job retomado não restaura mais os `erros`: ele entrega todos os arquivos de novo, e um
+  aviso da entrega interrompida poderia ser falso.
+
+### A conferência de uma região de fórmula tem seu próprio limite de saída
+
+- `ModelConfig.formula_check_max_tokens` (serviço: `FORMULA_CHECK_MAX_TOKENS`, 1000) limita
+  cada tentativa de conferir se uma região contém matemática. Ela usava o limite geral
+  (4096): em uma execução do `006` na homologação, uma fórmula fez o modelo se repetir até
+  esse limite, duas vezes, e segurou o job por 16,7 minutos.
+- Uma resposta cortada antes do fim é registrada como `answer_truncated`, não mais como
+  `model_failed`, nunca é usada como fórmula e continua marcando a execução como degradada.
+  A fórmula segue para `math.recognize`, como antes.
+- Uma descrição recuperada mantém o `classification_uncertain` da resposta: a região vai
+  para revisão humana em vez de virar um desenho confirmado. Quando o corte veio antes desse
+  campo, a conferência não recupera a descrição: a região continua como fórmula.
+- Quem constrói `ModelConfig` precisa informar o novo campo. Ele participa da identidade de
+  processamento, então resultados e checkpoints de enriquecimento anteriores são refeitos.
+  Capabilities, schemas e a Toolbox não mudam.
+
 ### Rescue-omitted rejeita evidências ilegíveis de replaced_primary (#1231)
 
 - `rescue-omitted` agora distingue uma página legível sem conteúdo omitido de
