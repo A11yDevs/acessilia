@@ -615,7 +615,7 @@ async def test_context_overflow_retries_full_page_with_smaller_image_and_token_c
     token = set_request_locale("en_US")
     try:
         result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
-            image, "full_page_image", page_num=14, total_pages=14
+            image, "full_page_fallback", page_num=14, total_pages=14
         )
     finally:
         reset_request_locale(token)
@@ -662,7 +662,7 @@ async def test_context_retry_does_not_consume_a_region_answer_attempt(monkeypatc
     monkeypatch.setattr(settings, "vision_region_max_tokens", 1234)
 
     result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
-        _png_bytes(400, 240), "full_page_image", page_num=14, total_pages=14
+        _png_bytes(400, 240), "full_page_fallback", page_num=14, total_pages=14
     )
 
     assert isinstance(result, VisionOutput)
@@ -747,7 +747,7 @@ async def test_context_overflow_from_the_run_status_is_recovered(
     monkeypatch.setattr(settings, "vision_region_max_tokens", 1234)
 
     result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
-        _png_bytes(400, 240), "full_page_image", page_num=14, total_pages=14
+        _png_bytes(400, 240), "full_page_fallback", page_num=14, total_pages=14
     )
 
     assert isinstance(result, VisionOutput)
@@ -1317,9 +1317,12 @@ BLANK_PAGE = {"kind": "blank", "language": "und", "confidence": 0.9}
     [
         # A picture description gets the region budget.
         (lambda agent: agent.describe_region(b"image", "embedded_image"), VALID_FORMULA, 1234),
+        # So does a slide shown as one picture: a runaway answer there held the
+        # model for minutes (#370).
+        (lambda agent: agent.describe_region(b"image", "full_page_image"), VALID_FORMULA, 1234),
         # A whole page and a region inspected for review-structure may need
         # transcribing: they keep the general budget.
-        (lambda agent: agent.describe_region(b"image", "full_page_image"), VALID_FORMULA, None),
+        (lambda agent: agent.describe_region(b"image", "full_page_fallback"), VALID_FORMULA, None),
         (
             lambda agent: agent.describe_region(b"image", "embedded_image", full_budget=True),
             VALID_FORMULA,
@@ -1327,7 +1330,7 @@ BLANK_PAGE = {"kind": "blank", "language": "und", "confidence": 0.9}
         ),
         (lambda agent: agent.inspect_page(b"image", page_num=1, total_pages=1), BLANK_PAGE, None),
     ],
-    ids=["picture", "full-page", "region-inspection", "page-inspection"],
+    ids=["picture", "slide-picture", "full-page", "region-inspection", "page-inspection"],
 )
 async def test_the_token_budget_of_each_vision_call(monkeypatch, call, answer, budget) -> None:
     vision_module, _ = _scripted_vision_agent(monkeypatch, [answer])

@@ -14,14 +14,18 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - O cliente agora é fechado no event loop que o abriu, e um teste faz a chamada por uma
   conexão real mantida aberta.
 
-### Uma lista longa depois da descrição não custa mais a resposta da imagem (#370)
+### Uma resposta descontrolada do modelo de visão ocupa o modelo por menos tempo (#370)
 
-- O campo `mentioned_elements` do modelo de visão tem no máximo 40 itens de 80 caracteres, e
-  `warnings`, 10 de 300. Os limites vão no schema, e um servidor que decodifica por ele para
-  ali. Na página 23 do caso 006, uma tabela periódica, o modelo escrevia essas listas até o
-  limite de tokens: as duas tentativas da segunda passada levaram cerca de dez minutos no
-  servidor de homologação, que usa CPU.
-- Se um provedor ignora os limites, as listas são encurtadas e a resposta é mantida.
+- Um slide mostrado como uma só imagem recebe o limite de saída de uma imagem
+  (`VISION_REGION_MAX_TOKENS`, 2000), e não o geral (4096). Na página 23 do caso 006, uma
+  tabela periódica, o modelo se repetiu: uma resposta chegou ao limite de 10 minutos, e
+  outra levou 8 minutos antes de ser pedida de novo. As descrições aceitas tinham no máximo
+  1.600 caracteres.
+- O campo `mentioned_elements` tem no máximo 40 itens de 80 caracteres, e `warnings`, 10 de
+  300. Os limites vão no schema, e um servidor que decodifica por ele para ali. Se um
+  provedor os ignora, as listas são encurtadas e a resposta é mantida.
+- As descrições de slides mostrados como uma só imagem são pedidas de novo uma vez, porque a
+  chave do cache de regiões inclui o limite.
 
 ### As imagens de um documento vão ao modelo de visão com até 1280 pixels (#370)
 

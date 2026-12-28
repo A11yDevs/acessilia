@@ -14,14 +14,18 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 - The client is now closed on the event loop that opened it, and a test makes the call over
   a real kept-alive connection.
 
-### A long list after a description no longer costs the picture its answer (#370)
+### A runaway answer of the vision model holds it for less time (#370)
 
-- The vision model's `mentioned_elements` holds at most 40 entries of 80 characters, and
-  `warnings` 10 of 300. The bounds go in the schema, so a server that decodes by it stops
-  there. On page 23 of case 006, a periodic table, the model wrote these lists until its
-  token limit: the two tries of the second pass took about ten minutes on the staging CPU
-  server.
-- A provider that ignores the bounds gets its lists shortened, and the answer is kept.
+- A slide shown as one picture gets the output budget of a picture
+  (`VISION_REGION_MAX_TOKENS`, 2000) instead of the general one (4096). On page 23 of case
+  006, a periodic table, the model repeated itself: one answer reached the 10-minute limit
+  and another took 8 minutes before it was asked again. The descriptions that were accepted
+  had at most 1,600 characters.
+- `mentioned_elements` holds at most 40 entries of 80 characters, and `warnings` 10 of 300.
+  The bounds go in the schema, so a server that decodes by it stops there. A provider that
+  ignores them gets its lists shortened, and the answer is kept.
+- The descriptions of slides shown as one picture are asked again once, because the region
+  cache is keyed by the budget.
 
 ### Pictures of a document are sent to the vision model at up to 1280 pixels (#370)
 
