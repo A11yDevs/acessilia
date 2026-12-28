@@ -13,12 +13,12 @@ from pathlib import Path
 import pytest
 
 from acessilia_core.i18n import t
+from acessilia_core.i18n.delivery_messages import NOTICE_PDF_UA_NOT_AUDITED
 from acessilia_core.i18n.log_messages import (
     EMAIL_AUDIT_COMPLIANT,
     EMAIL_AUDIT_MORE_RULES,
     EMAIL_AUDIT_NON_COMPLIANT,
     EMAIL_AUDIT_RULE,
-    EMAIL_AUDIT_UNAVAILABLE,
     EMAIL_RESULT_AUDIT_HEADER,
 )
 from acessilia_core.toolbox.pdf_ua_audit import audit_pdf_ua, summarize_audit
@@ -213,8 +213,8 @@ async def test_a_failed_audit_does_not_fail_the_job(monkeypatch, tmp_path):
     finally:
         executor._executor.shutdown(wait=True)
 
-    # Only the kind of failure: the cause names internal Toolbox endpoints.
-    assert lines == [t(EMAIL_AUDIT_UNAVAILABLE).format(error="TimeoutError")]
+    # Without the cause, which names internal Toolbox endpoints.
+    assert lines == [t(NOTICE_PDF_UA_NOT_AUDITED)]
     assert path is None
 
 
@@ -262,11 +262,10 @@ async def _run_audit_step(tmp_path, task_id: str = "task") -> tuple[list[str], P
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("failures", "error"),
-    [(["oops"], "AttributeError"), ([{"failed_checks": "N/A"}], "ValueError")],
+    "failures", [["oops"], [{"failed_checks": "N/A"}]],
 )
 async def test_a_report_that_cannot_be_summarized_does_not_fail_the_job(
-    monkeypatch, tmp_path, failures, error
+    monkeypatch, tmp_path, failures
 ):
     from backend.api import worker
 
@@ -277,7 +276,7 @@ async def test_a_report_that_cannot_be_summarized_does_not_fail_the_job(
 
     lines, path = await _run_audit_step(tmp_path)
 
-    assert lines == [t(EMAIL_AUDIT_UNAVAILABLE).format(error=error)]
+    assert lines == [t(NOTICE_PDF_UA_NOT_AUDITED)]
     assert path is None
     assert not (tmp_path / "doc.pdf_ua.verapdf.json").exists()
 
@@ -297,7 +296,7 @@ async def test_a_report_that_cannot_be_written_does_not_fail_the_job(monkeypatch
 
     lines, path = await _run_audit_step(tmp_path)
 
-    assert lines == [t(EMAIL_AUDIT_UNAVAILABLE).format(error="OSError")]
+    assert lines == [t(NOTICE_PDF_UA_NOT_AUDITED)]
     assert path is None
 
 

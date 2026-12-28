@@ -66,6 +66,7 @@ def export_accessible_document(
     toolbox: ToolboxConfig | None = None,
     check_cancelled: Callable[[], None] | None = None,
     on_receipt: Callable[[str], None] | None = None,
+    on_warning: Callable[[str], None] | None = None,
     object_markers: Mapping[str, str] | None = None,
 ) -> Path:
     """Exports a canonical document to the named format.
@@ -80,6 +81,7 @@ def export_accessible_document(
         toolbox (ToolboxConfig | None): The run's Toolbox configuration; required, because the Toolbox renders every format.
         check_cancelled (Callable[[], None] | None): Cancellation probe; raising aborts the export.
         on_receipt (Callable[[str], None] | None): Receives the artifact id of the export's receipt.
+        on_warning (Callable[[str], None] | None): Receives each sentence the reader must know about the delivered file, in the current locale.
         object_markers (Mapping[str, str] | None): Word of the markers around each object ("image", "table", "math"), from ``export.markers.object_marker_words``; None marks nothing.
 
     Returns:
@@ -128,7 +130,8 @@ def export_accessible_document(
     return export_canonical(
         document, output_path, format_name=format_name,
         toolbox=_toolbox_config(toolbox, format_name), recovery_attempts=recovery_attempts,
-        check_cancelled=check_cancelled, on_receipt=on_receipt, object_markers=object_markers,
+        check_cancelled=check_cancelled, on_receipt=on_receipt, on_warning=on_warning,
+        object_markers=object_markers,
     )
 
 

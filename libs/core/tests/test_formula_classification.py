@@ -158,11 +158,12 @@ async def test_a_classification_without_an_answer_keeps_the_formula_path(monkeyp
         monkeypatch.setattr(formula_stage, "_formula_recognition_crop", lambda *a, **k: (None, 1))
     await formula_stage._classify_formula_regions(manifest, Path("source.pdf"), mode="medio", breaker=breaker, vision=vision_config(), toolbox=toolbox_config(), models=model_config(), region_cache=None)
 
-    assert len(calls) == (1 if failure == "model_failed" else 0)
+    # An open breaker lets the second pass try once; a failed call gets one more.
+    assert len(calls) == {"open_breaker": 1, "missing_crop": 0, "model_failed": 2}[failure]
     element = manifest.elements[0]
     assert element.type == "formula" and element.text == "original text"
     expected_reason = {
-        "open_breaker": "provider_blocked",
+        "open_breaker": "model_failed",
         "missing_crop": "crop_unavailable",
         "model_failed": "model_failed",
     }[failure]
@@ -321,9 +322,9 @@ async def test_a_local_admission_rejection_is_not_counted_against_the_provider(m
         region_cache=None,
     )
 
-    # Both candidates were asked; had the rejection opened the breaker, the
-    # second one would have been skipped.
-    assert len(calls) == 2
+    # Both candidates were asked, in each pass; had the rejection opened the
+    # breaker, the second one would have been skipped.
+    assert len(calls) == 4
     assert [
         element.metadata["formula_classification"]["reason"]
         for element in candidates.elements

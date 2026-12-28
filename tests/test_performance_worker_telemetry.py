@@ -86,6 +86,7 @@ async def _serial_exports(
                 export={"toolbox_docx_enabled": docx, "toolbox_pdf_ua_enabled": pdf_ua}
             ).export,
             toolbox=toolbox_config(),
+            file_warnings=[],
         )
     finally:
         executor._executor.shutdown(wait=True)

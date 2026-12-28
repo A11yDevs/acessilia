@@ -450,13 +450,6 @@ msgstr ""
 msgid "⚠️ Check in the original document:"
 msgstr "⚠️ Check in the original document:"
 
-msgid ""
-"⚠️ The PDF/UA could not be generated, the package's only PDF: the package"
-" continues without a PDF."
-msgstr ""
-"⚠️ The PDF/UA could not be generated, the package's only PDF: the package"
-" continues without a PDF."
-
 #, python-brace-format
 msgid "E-mail configured: {email}"
 msgstr "E-mail configured: {email}"
@@ -2018,10 +2011,6 @@ msgid "... and {count} more rule(s), listed in the report in the ZIP package"
 msgstr "... and {count} more rule(s), listed in the report in the ZIP package"
 
 #, python-brace-format
-msgid "Audit unavailable: {error}"
-msgstr "Audit unavailable: {error}"
-
-#, python-brace-format
 msgid "Could not save the canonical JSON: {error}"
 msgstr "Could not save the canonical JSON: {error}"
 
@@ -2235,6 +2224,26 @@ msgstr "Failed to generate PDF/UA: {error}"
 
 msgid "The HTML was not generated because the document has too many images"
 msgstr "The HTML was not generated because the document has too many images"
+
+msgid "The DOCX could not be generated: the package does not include it."
+msgstr "The DOCX could not be generated: the package does not include it."
+
+msgid ""
+"The PDF/UA could not be generated, the package's only PDF: the package "
+"continues without a PDF."
+msgstr ""
+"The PDF/UA could not be generated, the package's only PDF: the package "
+"continues without a PDF."
+
+msgid "The MP3 audio could not be generated: the package does not include it."
+msgstr "The MP3 audio could not be generated: the package does not include it."
+
+msgid ""
+"The PDF/UA was delivered without the accessibility audit, which could not"
+" be completed."
+msgstr ""
+"The PDF/UA was delivered without the accessibility audit, which could not"
+" be completed."
 
 #, python-brace-format
 msgid "Failed to generate MP3: {error}"
@@ -2730,10 +2739,60 @@ msgstr[1] ""
 "been lost in reading."
 
 #, python-brace-format
+msgid ""
+"{count} region read as a formula could not be checked: it may be a "
+"drawing."
+msgid_plural ""
+"{count} regions read as formulas could not be checked: they may be "
+"drawings."
+msgstr[0] ""
+"{count} region read as a formula could not be checked: it may be a "
+"drawing."
+msgstr[1] ""
+"{count} regions read as formulas could not be checked: they may be "
+"drawings."
+
+#, python-brace-format
+msgid ""
+"{count} formula appears as LaTeX source in the PDF/UA, because the PDF "
+"renderer refused it."
+msgid_plural ""
+"{count} formulas appear as LaTeX source in the PDF/UA, because the PDF "
+"renderer refused them."
+msgstr[0] ""
+"{count} formula appears as LaTeX source in the PDF/UA, because the PDF "
+"renderer refused it."
+msgstr[1] ""
+"{count} formulas appear as LaTeX source in the PDF/UA, because the PDF "
+"renderer refused them."
+
+#, python-brace-format
+msgid ""
+"{count} formula appears as LaTeX source in the PDF/UA: the search for the"
+" formulas the PDF renderer refuses ended early, so it may be a valid one."
+msgid_plural ""
+"{count} formulas appear as LaTeX source in the PDF/UA: the search for the"
+" formulas the PDF renderer refuses ended early, so some of them may be "
+"valid."
+msgstr[0] ""
+"{count} formula appears as LaTeX source in the PDF/UA: the search for the"
+" formulas the PDF renderer refuses ended early, so it may be a valid one."
+msgstr[1] ""
+"{count} formulas appear as LaTeX source in the PDF/UA: the search for the"
+" formulas the PDF renderer refuses ended early, so some of them may be "
+"valid."
+
+#, python-brace-format
 msgid "Check page {pages} of the original."
 msgid_plural "Check pages {pages} of the original."
 msgstr[0] "Check page {pages} of the original."
 msgstr[1] "Check pages {pages} of the original."
+
+#, python-brace-format
+msgid "{count} formula region not checked by the model; trying again in {delay}s"
+msgid_plural "{count} formula regions not checked by the model; trying again in {delay}s"
+msgstr[0] "{count} formula region not checked by the model; trying again in {delay}s"
+msgstr[1] "{count} formula regions not checked by the model; trying again in {delay}s"
 
 #, python-brace-format
 msgid ""

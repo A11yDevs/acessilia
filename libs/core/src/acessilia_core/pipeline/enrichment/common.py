@@ -21,6 +21,7 @@ from acessilia_core.config import ToolboxConfig, VisionConfig
 from acessilia_core.i18n import n, t
 from acessilia_core.i18n.log_messages import (
     LOG_PDDL_ELEMENT_CROP_FAILED,
+    LOG_PDDL_VISION_RETRY_PASS_FORMULAS,
     LOG_PDDL_VISION_RETRY_PASS_PICTURES,
     LOG_PDDL_VISION_RETRY_PASS_TABLES,
 )
@@ -42,13 +43,13 @@ if TYPE_CHECKING:
 #: freed by the second pass). A crop that could not be rendered will not
 #: render the second time either, and an empty answer never becomes a
 #: recorded failure: the output contract rejects it before any fold (#681).
-_RETRIED_VISION_FAILURES = frozenset({"model_failed", "admission_rejected"})
+_RETRIED_VISION_FAILURES = frozenset({"model_failed", "provider_blocked", "admission_rejected"})
 
 
 def should_retry_vision_failure(reason: str | None) -> bool:
-    """Whether a picture/table failure reason gets the collective second pass.
+    """Whether a picture, table or formula-check failure gets the collective second pass.
 
-    The policy is shared by both stages; keeping the set private and exposing
+    The policy is shared by the stages; keeping the set private and exposing
     the predicate gives the rule one name and one owner (#590 review).
     """
     return reason in _RETRIED_VISION_FAILURES
@@ -83,6 +84,14 @@ def _raise_propagating(failed: BaseException) -> None:
             pending.extend(current.exceptions)
 
 
+#: The warning of the second pass, by the kind of object it tries again.
+_RETRY_PASS_MSGIDS = {
+    "pictures": LOG_PDDL_VISION_RETRY_PASS_PICTURES,
+    "tables": LOG_PDDL_VISION_RETRY_PASS_TABLES,
+    "formulas": LOG_PDDL_VISION_RETRY_PASS_FORMULAS,
+}
+
+
 async def _retry_failed(
     failed: list[tuple[int, ManifestElement]],
     attempt: Callable[[int, ManifestElement], Coroutine[Any, Any, bool]],
@@ -104,11 +113,7 @@ async def _retry_failed(
     if not failed:
         return 0
     delay = max(0, delay_seconds)
-    kind_msgids = (
-        LOG_PDDL_VISION_RETRY_PASS_PICTURES
-        if kind == "pictures"
-        else LOG_PDDL_VISION_RETRY_PASS_TABLES
-    )
+    kind_msgids = _RETRY_PASS_MSGIDS[kind]
     logger.warning(
         n(*kind_msgids, len(failed)).format(count=len(failed), delay=delay)
     )

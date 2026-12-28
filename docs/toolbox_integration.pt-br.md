@@ -568,9 +568,12 @@ A capacidade `media.inspect` (provider `pure-media-inspect`, PR
   entrada em cache que registra falha não é reaproveitada, e uma nova execução
   ainda degradada a descarta.
 
-  Antes de uma imagem ou tabela ficar assim, o seu estágio tenta mais uma vez:
-  depois de `VISION_RETRY_PASS_DELAY_SECONDS` (60), os objetos sem descrição ou
-  leitura utilizável são enviados de novo, um de cada vez. Um provedor que
+  Antes de uma imagem, uma tabela ou a conferência de uma região de fórmula ficar
+  assim, o seu estágio tenta mais uma vez: depois de `VISION_RETRY_PASS_DELAY_SECONDS`
+  (60), os objetos sem resposta utilizável são enviados de novo, um de cada vez. Uma
+  conferência de fórmula cuja resposta foi cortada não é. As regiões de fórmula que
+  continuam sem conferência aparecem, com as páginas, nos `avisos` do job, no e-mail
+  de resultado e no Telegram. Um provedor que
   continua falhando não é chamado para
   cada objeto: depois de `VISION_BREAKER_THRESHOLD` (3) chamadas seguidas sem
   resposta utilizável, as demais chamadas de imagem, fórmula e tabela do job
