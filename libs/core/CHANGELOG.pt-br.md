@@ -4,6 +4,16 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 ## Não lançado
 
+### A comparação das duas extrações conserva a resposta recebida
+
+- `document.fusion.compare@1` fechava o cliente HTTP em um segundo event loop. Com uma
+  conexão que a Toolbox mantém aberta, o fechamento lançava `Event loop is closed` e a
+  resposta já recebida era descartada. Com isso, a ordem de leitura, a escolha de tabelas, o
+  resgate de texto omitido e o filtro antes do juiz eram recusados. A recusa da escolha de
+  tabelas podia fazer falhar o documento inteiro.
+- O cliente agora é fechado no event loop que o abriu, e um teste faz a chamada por uma
+  conexão real mantida aberta.
+
 ### As imagens de um documento vão ao modelo de visão com até 1280 pixels (#370)
 
 - O lado maior do recorte de uma imagem passa de 2000 para 1280 pixels quando a origem é um
@@ -39,6 +49,14 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   recusadas terminou antes do fim. O job inclui isso nos `avisos`.
 - Um job retomado não restaura mais os `erros`: ele entrega todos os arquivos de novo, e um
   aviso da entrega interrompida poderia ser falso.
+
+### Um job que para e não pode continuar avisa no idioma do leitor
+
+- Depois de uma reinicialização, um job que não consegue provar o que a Toolbox já executou é
+  suspenso. O erro era uma frase em inglês sobre reconciliação; agora diz que o processamento
+  foi interrompido e que o arquivo deve ser enviado novamente. Quando um job é suspenso não muda.
+- A resposta a um envio vazio também foi traduzida, e um teste falha se uma frase for escrita
+  diretamente em `t("...")` sem estar no catálogo.
 
 ### Sem espera antes de repetir uma resposta inválida (#370)
 

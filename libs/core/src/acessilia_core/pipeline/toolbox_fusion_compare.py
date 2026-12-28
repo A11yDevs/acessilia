@@ -72,6 +72,7 @@ from acessilia_core.manifest.toolbox_docstruct_capabilities import (
     DETERMINISTIC_ERRORS as _SHARED_DETERMINISTIC_ERRORS,
     PROPAGATING_ERRORS,
     manifest_revision,
+    open_client,
     outcome_unknown,
     retryable as _shared_retryable,
     terminal_state as _shared_terminal_state,
@@ -99,7 +100,6 @@ from acessilia_core.remote_call_correlation import (
     call_request_fingerprint,
     call_target_slot,
 )
-from acessilia_core.toolbox.toolbox_client import make_toolbox_client
 from acessilia_sdk.runtime import run_sync
 from acessilia_sdk.toolbox.clients import ToolboxFusionCompareClient
 from acessilia_sdk.toolbox.errors import (
@@ -508,30 +508,32 @@ def _answer(
     target_id: str,
 ) -> tuple[dict[str, Any], CompareBinding, str | None]:
     """One verified answer, with its binding and the journal's operation id."""
-    client = make_toolbox_client(ToolboxFusionCompareClient, toolbox)
+
+    async def call() -> dict[str, Any]:
+        # A kept-alive connection belongs to the event loop that opened it:
+        # closing it from a later ``run_sync`` raises ``Event loop is closed``
+        # and discards the answer already received.
+        async with open_client(ToolboxFusionCompareClient, toolbox) as client:
+            return await client.compare(request, use_remote_cache=toolbox.use_remote_cache)
+
     fingerprint = _journal_fingerprint(request, target_id=target_id)
     operations = None if ports is None else ports.operations
     slot = call_target_slot(
         f"{CAPABILITY}:{target_id}",
         f"{request['operation']}:{request['context']['input_digest']}",
     )
-    try:
-        with remote_operation(
-            operations,
-            slot,
-            capability=CAPABILITY,
-            request_fingerprint=fingerprint,
-            verify_authority=toolbox.verify_authority,
-            # Outside a job there is no journal, but the call still carries its
-            # operation context and headers (#1130 RV-09): the ephemeral id
-            # labels it, and only a journaled call's id reaches the record.
-            fallback_task_id=str(request["context"]["document_id"]),
-        ) as operation_id:
-            envelope = run_sync(
-                client.compare(request, use_remote_cache=toolbox.use_remote_cache)
-            )
-    finally:
-        run_sync(client.close())
+    with remote_operation(
+        operations,
+        slot,
+        capability=CAPABILITY,
+        request_fingerprint=fingerprint,
+        verify_authority=toolbox.verify_authority,
+        # Outside a job there is no journal, but the call still carries its
+        # operation context and headers (#1130 RV-09): the ephemeral id
+        # labels it, and only a journaled call's id reaches the record.
+        fallback_task_id=str(request["context"]["document_id"]),
+    ) as operation_id:
+        envelope = run_sync(call())
     journaled_id = None if operations is None else operation_id
     with answer_of(journaled_id):
         document = verified_document(envelope, request["operation"])

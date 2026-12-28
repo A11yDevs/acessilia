@@ -109,6 +109,13 @@ msgstr ""
 msgid "Cancelled during restart"
 msgstr "Cancelled during restart"
 
+msgid ""
+"Processing was interrupted and cannot continue by itself. Submit the file"
+" again."
+msgstr ""
+"Processing was interrupted and cannot continue by itself. Submit the file"
+" again."
+
 msgid "Processing interrupted by restart"
 msgstr "Processing interrupted by restart"
 
@@ -120,6 +127,9 @@ msgstr "Pending upload no longer exists"
 
 msgid "Invalid job receipt from API"
 msgstr "Invalid job receipt from API"
+
+msgid "Empty file"
+msgstr "Empty file"
 
 msgid "Custom instructions and thinking mode are unavailable for this pipeline"
 msgstr "Custom instructions and thinking mode are unavailable for this pipeline"

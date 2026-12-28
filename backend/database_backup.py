@@ -21,6 +21,7 @@ from contextlib import closing
 from pathlib import Path
 
 from acessilia_core.i18n import t
+from acessilia_core.i18n.stage_messages import STAGE_JOB_SUSPENDED
 from backend.config.settings import settings
 from backend.services.job_checkpoint import fsync_directory
 from backend.services.job_store import end_restored_pilot_jobs
@@ -30,9 +31,7 @@ _TIMEOUT_SECONDS = 30
 
 
 def _end_pilot_jobs(connection: sqlite3.Connection) -> int:
-    return end_restored_pilot_jobs(
-        connection, t("Automatic recovery suspended. Reconciliation or a new submission is required.")
-    )
+    return end_restored_pilot_jobs(connection, t(STAGE_JOB_SUSPENDED))
 
 
 def _open(path: Path, mode: str) -> sqlite3.Connection:
