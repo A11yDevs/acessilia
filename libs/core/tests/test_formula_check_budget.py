@@ -190,14 +190,16 @@ async def test_a_loop_does_not_reach_the_next_formula(script) -> None:
 @pytest.mark.asyncio
 async def test_loops_in_a_row_stop_the_check_of_the_rest(script) -> None:
     """The breaker bounds the whole document, not only each region."""
-    budgets = script([LOOP] * 6)
+    budgets = script([LOOP] * 8)
     manifest = _manifest(5)
 
     await _check(manifest, ProviderBreaker(3))
 
-    assert len(budgets) == 6
+    # Three regions looped twice each. Of the two nobody asked about, the
+    # second pass asks one, whose loop opens the breaker again (#1341).
+    assert len(budgets) == 8
     assert [e.metadata["formula_classification"]["reason"] for e in manifest.elements] == [
-        "answer_truncated"] * 3 + ["provider_blocked"] * 2
+        "answer_truncated"] * 4 + ["provider_blocked"]
 
 
 @pytest.mark.asyncio
@@ -213,7 +215,8 @@ async def test_a_timeout_and_a_loop_cost_three_capped_calls_at_most(script) -> N
 
 @pytest.mark.asyncio
 async def test_an_invalid_answer_that_was_not_cut_keeps_its_own_reason(script) -> None:
-    script(['{"kind": "formula"}'] * 2)
+    # Two tries, and two more in the second pass, which a cut answer does not get.
+    script(['{"kind": "formula"}'] * 4)
     manifest = _manifest()
 
     await _check(manifest)

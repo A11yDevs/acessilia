@@ -51,6 +51,8 @@ class StateManager:
     def restaurar(self, task_id: str, status: dict) -> None:
         """Re-apply the durable progress of a job resumed after a restart.
 
+        ``erros`` is not: at this point it holds only what an interrupted delivery
+        left out, and the resumed run delivers every file again.
         Only the fields the user sees are restored; the state itself stays
         ``processing`` and the terminal fields (``fim``, ``download_url``) are
         left to the current run.
@@ -62,13 +64,12 @@ class StateManager:
             "progresso",
             "etapa_atual",
             "inicio",
-            "erros",
             "email_delivery",
             "remote_cancellation",
         ):
             value = status.get(key)
             if value is not None:
-                task[key] = list(value) if key == "erros" else value
+                task[key] = value
 
     def atualizar(
         self,

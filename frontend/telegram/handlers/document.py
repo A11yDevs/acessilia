@@ -12,9 +12,8 @@ from aiogram.exceptions import TelegramRetryAfter
 from aiogram.types import Document, Message, PhotoSize
 
 from acessilia_core.i18n import SUPPORTED_LOCALES, get_translations, t
+from acessilia_core.i18n.delivery_messages import DELIVERY_NOTICES
 from acessilia_core.i18n.log_messages import (
-    LOG_HTML_TOO_MANY_IMAGES,
-    LOG_PDF_UA_GENERATION_FAILED,
     LOG_TELEGRAM_API_CONTACT_FAILED,
     LOG_TELEGRAM_API_JOB_REJECTED,
     LOG_TELEGRAM_FILE_PROCESSING_ERROR,
@@ -37,7 +36,6 @@ from frontend.telegram.messages import (
     MSG_FILE_RECEIVED,
     MSG_PACKAGE_CHECK_ORIGINAL,
     MSG_PACKAGE_EMAIL_CONFIGURED,
-    MSG_PACKAGE_PDF_UA_MISSING,
     MSG_PHOTO_RECEIVED,
     MSG_PROCESS_FAILED_BASE,
     MSG_PROCESSING_ERROR_GENERIC,
@@ -255,21 +253,19 @@ async def process_file(
         await message.answer(t(MSG_PROCESSING_ERROR_GENERIC))
 
 
-def _pdf_ua_failure_prefixes() -> tuple[str, ...]:
-    """Prefixes of the PDF/UA failure message in every supported locale.
+def _delivery_notices(errors: list[str]) -> list[str]:
+    """What the package lacks, in the reader's locale.
 
-    The worker records the failure in the server locale, while this consumer
-    runs under the user's locale. Resolving the msgid with ``t()`` here would
-    only recognize a failure recorded in the same language, so the comparison
-    uses the catalogs' rendering for every supported locale instead.
+    The worker records each notice in the server's locale, while this consumer
+    runs under the user's. The notices have no placeholder, so each one is
+    recognized by its rendering in any supported locale and said again in the
+    reader's.
     """
-    prefixes: list[str] = []
-    for locale in SUPPORTED_LOCALES:
-        message = get_translations(locale).gettext(LOG_PDF_UA_GENERATION_FAILED)
-        prefix = message.split("{error}")[0]
-        if prefix not in prefixes:
-            prefixes.append(prefix)
-    return tuple(prefixes)
+    return [
+        t(notice)
+        for notice in DELIVERY_NOTICES
+        if any(get_translations(locale).gettext(notice) in errors for locale in SUPPORTED_LOCALES)
+    ]
 
 
 async def _finish_job(
@@ -291,21 +287,11 @@ _MESSAGE_LIMIT = 4000
 
 
 def _download_message(status: dict, email: str | None) -> str:
-    """The success message, including what to check in the original and the notes on a missing PDF/UA or HTML and on the e-mail."""
+    """The success message, including what to check in the original and the notes on what the package lacks and on the e-mail."""
     url = status.get("download_url")
     msg = t(MSG_ACCESSIBLE_PACKAGE_READY).format(url=url)
-    pdf_ua_failed = any(
-        erro.startswith(prefix)
-        for erro in status.get("erros", [])
-        for prefix in _pdf_ua_failure_prefixes()
-    )
-    if pdf_ua_failed:
-        msg += "\n\n" + t(MSG_PACKAGE_PDF_UA_MISSING)
-    if any(
-        get_translations(locale).gettext(LOG_HTML_TOO_MANY_IMAGES) in status.get("erros", [])
-        for locale in SUPPORTED_LOCALES
-    ):
-        msg += "\n\n⚠️ " + t(LOG_HTML_TOO_MANY_IMAGES)
+    for notice in _delivery_notices(status.get("erros") or []):
+        msg += "\n\n⚠️ " + notice
     if email:
         msg += "\n\n" + t(MSG_PACKAGE_EMAIL_CONFIGURED).format(email=email)
     if avisos := status.get("avisos"):

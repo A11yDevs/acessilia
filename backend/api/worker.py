@@ -27,8 +27,13 @@ from acessilia_core.export.exporters.txt_exporter import export_txt
 from acessilia_core.export.markers import object_marker_words
 from acessilia_core.export.pandoc_exporter import export_accessible_document
 from acessilia_core.i18n import t
+from acessilia_core.i18n.delivery_messages import (
+    NOTICE_DOCX_MISSING,
+    NOTICE_MP3_MISSING,
+    NOTICE_PDF_UA_MISSING,
+    NOTICE_PDF_UA_NOT_AUDITED,
+)
 from acessilia_core.i18n.log_messages import (
-    EMAIL_AUDIT_UNAVAILABLE,
     LOG_DOCX_GENERATION_FAILED,
     LOG_DOCX_SKIPPED_DISABLED,
     LOG_FAILURE_EMAIL_FAILED,
@@ -370,11 +375,13 @@ class JobExecutor:
         canonical: dict[str, Any],
         export: Any,
         toolbox: Any,
+        file_warnings: list[str],
     ) -> tuple[dict[str, Path | None], list[str], list[str]]:
         """Write the serial exports, one timed ``export`` stage each (#370).
 
         Returns the paths, the formats that were completed and the optional
-        errors, so the job keeps the same accounting as before.
+        errors, so the job keeps the same accounting as before. What the reader
+        must know about a file that was written goes to ``file_warnings``.
         """
         paths: dict[str, Path | None] = {}
         completed_formats: list[str] = []
@@ -393,9 +400,13 @@ class JobExecutor:
                 check_cancelled=check_cancelled, on_receipt=_receipt_recorder(span),
             ),
         }
-        switched_exports: dict[str, tuple[Callable[..., Path], str, str]] = {
-            DOCX.spec.id: (export_docx, LOG_DOCX_GENERATION_FAILED, LOG_DOCX_SKIPPED_DISABLED),
-            PDF_UA.spec.id: (export_pdf_ua, LOG_PDF_UA_GENERATION_FAILED, LOG_PDF_UA_SKIPPED_DISABLED),
+        switched_exports: dict[str, tuple[Callable[..., Path], str, str, str]] = {
+            DOCX.spec.id: (
+                export_docx, NOTICE_DOCX_MISSING, LOG_DOCX_GENERATION_FAILED, LOG_DOCX_SKIPPED_DISABLED
+            ),
+            PDF_UA.spec.id: (
+                export_pdf_ua, NOTICE_PDF_UA_MISSING, LOG_PDF_UA_GENERATION_FAILED, LOG_PDF_UA_SKIPPED_DISABLED
+            ),
         }
         # The serial exports keep their existing order. Audio and audit still
         # run concurrently afterwards, followed by packaging.
@@ -406,7 +417,7 @@ class JobExecutor:
             # renders does not decide that (TXT and HTML are remote, no switch).
             if step.requires_flag is not None:
                 requires_flag, stage, progress = _required_export_fields(step)
-                exporter, failed_log, skipped_log = switched_exports[step.format_id]
+                exporter, notice, failed_log, skipped_log = switched_exports[step.format_id]
                 with Span("export", task_id=task_id, format=step.format_id) as export_span:
                     paths[step.format_id] = await self._optional_toolbox_export(
                         task_id, span=export_span, enabled=getattr(export, requires_flag),
@@ -414,9 +425,10 @@ class JobExecutor:
                         export_fn=functools.partial(
                             exporter, export=export, toolbox=toolbox, object_markers=markers,
                             check_cancelled=check_cancelled, on_receipt=_receipt_recorder(export_span),
+                            on_warning=file_warnings.append,
                         ),
                         canonical=canonical, path=path, filename=job.filename,
-                        format_name=step.format_id, failed_log=failed_log, skipped_log=skipped_log,
+                        format_name=step.format_id, notice=notice, failed_log=failed_log, skipped_log=skipped_log,
                         completed_formats=completed_formats, optional_errors=optional_errors,
                         optional=step.optional,
                     )
@@ -482,6 +494,7 @@ class JobExecutor:
         path: Path,
         filename: str,
         format_name: str,
+        notice: str,
         failed_log: str,
         skipped_log: str,
         completed_formats: list[str],
@@ -491,7 +504,8 @@ class JobExecutor:
         """Runs an export that only the Toolbox renders; returns its path, or None.
 
         A failure is recorded as an optional export error instead of failing
-        the job, and switching the format off is a deployment choice, not an
+        the job, as ``notice``: the cause names internal addresses and goes only
+        to the log. Switching the format off is a deployment choice, not an
         error.
 
         ``span`` is the phase's record, finished here because this is the only
@@ -511,10 +525,9 @@ class JobExecutor:
             _raise_if_cancelled(task_id, span, exc)
             if not optional:
                 raise
-            error_msg = t(failed_log).format(error=str(exc))
-            logger.warning(error_msg)
-            optional_errors.append(error_msg)
-            state_manager.atualizar(task_id, erro=error_msg)
+            logger.warning(t(failed_log).format(error=str(exc)))
+            optional_errors.append(t(notice))
+            state_manager.atualizar(task_id, erro=t(notice))
             span.finish(outcome="error")
             return None
         completed_formats.append(format_name)
@@ -566,10 +579,9 @@ class JobExecutor:
         except Exception as e:
             if not audio_step.optional:
                 raise
-            error_msg = t(LOG_MP3_GENERATION_FAILED).format(error=str(e))
-            logger.error(error_msg)
-            optional_errors.append(error_msg)
-            state_manager.atualizar(task_id, erro=error_msg)
+            logger.error(t(LOG_MP3_GENERATION_FAILED).format(error=str(e)))
+            optional_errors.append(t(NOTICE_MP3_MISSING))
+            state_manager.atualizar(task_id, erro=t(NOTICE_MP3_MISSING))
             _remove_partial_output(mp3_path)
             return None
         completed_formats.append(audio_step.format_id)
@@ -586,8 +598,8 @@ class JobExecutor:
         """veraPDF audit of the PDF/UA: the e-mail lines and the packaged report.
 
         Like the optional exports, a failed audit does not fail the job: the
-        e-mail says it is unavailable, naming only the kind of failure, since
-        the full cause carries internal Toolbox endpoints and goes to the log.
+        job's status and the e-mail say it is missing, without the cause, which
+        carries internal Toolbox endpoints and goes to the log.
         That covers a report the e-mail cannot summarize and a report that
         cannot be written, not only a Toolbox failure. A user cancel ends the
         wait at once. ``toolbox`` and ``max_rules`` (``PDF_UA_AUDIT_MAX_RULES``)
@@ -609,7 +621,8 @@ class JobExecutor:
         except Exception as exc:
             logger.warning(t(LOG_PDF_UA_AUDIT_FAILED).format(error=exc))
             _remove_partial_output(report_path)
-            return [t(EMAIL_AUDIT_UNAVAILABLE).format(error=type(exc).__name__)], None
+            state_manager.atualizar(task_id, erro=t(NOTICE_PDF_UA_NOT_AUDITED))
+            return [t(NOTICE_PDF_UA_NOT_AUDITED)], None
         return lines, report_path
 
     async def _restore_from_record(self, task_id: str) -> bool:
@@ -874,14 +887,14 @@ class JobExecutor:
             out_dir = job.output_dir or (job_config.paths.data_dir / "output" / task_id)
             out_dir.mkdir(parents=True, exist_ok=True)
             completed_formats: list[str] = []
-            optional_errors: list[str] = []
+            optional_errors, file_warnings = list[str](), list[str]()
             # The job's config: the skip decisions below, the exporters and
             # the audit read the values the pipeline ran with.
             export, toolbox = job_config.export, job_config.toolbox
 
             paths, completed, optional = await self._run_serial_exports(
                 task_id=task_id, job=job, out_dir=out_dir, base=base,
-                canonical=canonical, export=export, toolbox=toolbox,
+                canonical=canonical, export=export, toolbox=toolbox, file_warnings=file_warnings,
             )
             completed_formats.extend(completed)
             optional_errors.extend(optional)
@@ -937,7 +950,7 @@ class JobExecutor:
             )
             download_url = build_download_url(token)
             state_manager.registrar_download_url(task_id, download_url)
-            warnings = _document_warnings(canonical)
+            warnings = [*_document_warnings(canonical), *file_warnings]
             state_manager.atualizar(
                 task_id, etapa=t(STAGE_PROCESSING_COMPLETED), progresso=1.0,
                 status="done", resultado=json.dumps(canonical, ensure_ascii=False),

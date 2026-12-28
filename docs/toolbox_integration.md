@@ -562,9 +562,11 @@ The `media.inspect` capability (provider `pure-media-inspect`, PR
   entry that records a failure is not replayed, and a rerun that is still
   degraded drops it.
 
-  Before a picture or table is left that way, its stage tries it once more:
-  after `VISION_RETRY_PASS_DELAY_SECONDS` (60), the objects left without a
-  usable description or reading are sent again, one at a time. A provider
+  Before a picture, a table or the check of a formula region is left that way, its
+  stage tries it once more: after `VISION_RETRY_PASS_DELAY_SECONDS` (60), the objects
+  left without a usable answer are sent again, one at a time. A formula check whose
+  answer was cut off is not. The formula regions still unchecked are listed, with their
+  pages, in the job's `avisos`, in the result e-mail and in Telegram. A provider
   that keeps failing is not called for every object: after
   `VISION_BREAKER_THRESHOLD` (3) calls in a row without a usable answer, the
   rest of the job's picture, formula and table calls are skipped and recorded

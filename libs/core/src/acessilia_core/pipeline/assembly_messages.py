@@ -37,6 +37,10 @@ MSG_CODE_WITHOUT_INDENTATION: tuple[str, str] = (
     "{count} code block was delivered without indentation, which may have been lost in reading.",
     "{count} code blocks were delivered without indentation, which may have been lost in reading.",
 )
+MSG_FORMULA_REGIONS_NOT_CHECKED: tuple[str, str] = (
+    "{count} region read as a formula could not be checked: it may be a drawing.",
+    "{count} regions read as formulas could not be checked: they may be drawings.",
+)
 MSG_CHECK_ORIGINAL_PAGES: tuple[str, str] = (
     "Check page {pages} of the original.",
     "Check pages {pages} of the original.",

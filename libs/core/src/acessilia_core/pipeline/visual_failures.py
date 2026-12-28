@@ -68,6 +68,31 @@ _RETRYABLE_FORMULA_FAILURES = frozenset(
 )
 
 
+def is_unchecked_formula(element: ManifestElement) -> bool:
+    """A formula whose region the vision model did not get to check, whatever the reason."""
+    classification = element.metadata.get("formula_classification") or {}
+    return element.type == "formula" and classification.get("status") == "unclassified"
+
+
+def unchecked_formulas(manifest: ProcessingManifest) -> dict[str, Any] | None:
+    """How many formula regions were not checked and their pages; ``None`` when all were.
+
+    One the vision model read later, as the fallback of ``math.recognize``, was
+    seen as mathematics by the same model and does not count.
+
+    ``pipeline.validators.reading_warnings`` tells it to the reader (#1341).
+    """
+    unchecked = [
+        element for element in getattr(manifest, "elements", [])
+        if is_unchecked_formula(element)
+        and (element.metadata.get("formula_recognition") or {}).get("method") != "vision"
+    ]
+    if not unchecked:
+        return None
+    pages = {element.page_number for element in unchecked if element.page_number is not None}
+    return {"count": len(unchecked), "pages": sorted(pages)}
+
+
 def _formula_failure(element: ManifestElement) -> str | None:
     classification = element.metadata.get("formula_classification") or {}
     if (
@@ -162,5 +187,7 @@ def records_visual_failures(failures: Any) -> bool:
 
 __all__ = [
     "_visual_failures",
+    "is_unchecked_formula",
     "records_visual_failures",
+    "unchecked_formulas",
 ]

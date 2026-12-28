@@ -6,6 +6,7 @@ in ``docstruct.validation``.
 """
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 import docstruct.validation as _docstruct_validation
@@ -13,6 +14,7 @@ from acessilia_core.i18n import n, t
 from acessilia_core.pipeline.assembly_messages import (
     MSG_CHECK_ORIGINAL_PAGES,
     MSG_CODE_WITHOUT_INDENTATION,
+    MSG_FORMULA_REGIONS_NOT_CHECKED,
     MSG_TABLES_WITH_UNEVEN_ROWS,
 )
 from acessilia_sdk.i18n.translation import resolve_findings
@@ -71,7 +73,8 @@ def reading_warnings(document: dict[str, Any]) -> list[str]:
     """What the document tells its reader to check against the original, with the pages.
 
     The export gate lets these findings through, so this is the only place the
-    reader learns of them.
+    reader learns of them. The formula regions nobody checked are not in the
+    blocks: the run records them in the document's metadata (#1341).
     """
     findings = _docstruct_validation.audit_canonical_document(document)["WARNING"]
     warnings = []
@@ -80,13 +83,23 @@ def reading_warnings(document: dict[str, Any]) -> list[str]:
         found = {kwargs["block_id"] for finding, kwargs in findings if finding == msgid}
         if not found:
             continue
-        warning = n(*sentence, len(found)).format(count=len(found))
-        if pages := _pages_of(document.get("sections", []), found):
-            warning += " " + n(*MSG_CHECK_ORIGINAL_PAGES, len(pages)).format(
-                pages=", ".join(map(str, sorted(pages)))
-            )
-        warnings.append(warning)
+        warnings.append(_to_check(sentence, len(found), _pages_of(document.get("sections", []), found)))
+    unchecked = (document.get("metadata") or {}).get("pddl_unchecked_formulas")
+    if unchecked:
+        warnings.append(
+            _to_check(MSG_FORMULA_REGIONS_NOT_CHECKED, unchecked["count"], unchecked["pages"])
+        )
     return warnings
+
+
+def _to_check(sentence: tuple[str, str], count: int, pages: Collection[int]) -> str:
+    """One warning, with the pages where the reader checks it when they are known."""
+    warning = n(*sentence, count).format(count=count)
+    if pages:
+        warning += " " + n(*MSG_CHECK_ORIGINAL_PAGES, len(pages)).format(
+            pages=", ".join(map(str, sorted(pages)))
+        )
+    return warning
 
 
 def _pages_of(sections: list[dict[str, Any]], block_ids: set[Any]) -> set[int]:
