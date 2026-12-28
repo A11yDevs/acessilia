@@ -179,10 +179,13 @@ class DataCell(AgentOutput):
     """One table cell with the structural attributes used by the canonical AST."""
 
     text: str = Field(description="Cell contents; use an empty string for a visible empty cell.")
-    header: bool = Field(default=False, description="Whether this is a header cell.")
+    header: bool = Field(default=False, description="Whether this cell names other cells. A value is data, not a header.")
     scope: Literal["none", "row", "col", "rowgroup", "colgroup"] = Field(
         default="none",
-        description="Accessible header scope for the cell.",
+        description=(
+            "What a header cell names: its column (col), several columns (colgroup), "
+            "its row (row) or several rows (rowgroup). none for a data cell."
+        ),
     )
     rowspan: int = Field(default=1, ge=1, description="Number of rows occupied by the cell.")
     colspan: int = Field(default=1, ge=1, description="Number of columns occupied by the cell.")

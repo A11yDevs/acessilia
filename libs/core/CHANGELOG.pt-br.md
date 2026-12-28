@@ -109,6 +109,14 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   fica registrado em `metadata["original_parent_ref"]`.
 - O contrato `document.fusion.compare@1` não foi alterado.
 
+### O prompt de tabela diz o que é cabeçalho e o que é dado (#1330)
+
+- `regiao_tabela.md` e o schema `DataCell` dizem quando cada `scope` se aplica, que valores
+  numéricos abaixo de uma linha de cabeçalho são dados, e que uma tabela com dados nunca tem
+  todas as células marcadas como cabeçalho. No slide 15 do `006`, o modelo marcou todas.
+- Quando isso ainda acontece, a Toolbox corrige a leitura (`docstruct-tables` 1.0.1). Com uma
+  Toolbox mais antiga, a leitura é entregue como antes.
+
 ## 0.3.93 — só a Toolbox marca os produtos implícitos (#1305)
 
 - Durante o plano, `mathml` e `latex-verbalizer` convertem cada fórmula como está. A montagem
