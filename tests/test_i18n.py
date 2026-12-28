@@ -7,6 +7,7 @@ from environment variables correctly, and that the checked-in default catalog tr
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
 import pytest
@@ -188,6 +189,24 @@ def test_every_web_message_constant_has_a_pt_br_translation() -> None:
         "WEB_* constants without a pt_BR entry in gen_locale_catalogs."
         f"TRANSLATIONS: {missing}"
     )
+
+
+def test_every_literal_message_is_in_the_catalog() -> None:
+    """A phrase written straight in ``t("...")`` reaches the user in English unless it is listed."""
+    root = Path(__file__).resolve().parent.parent
+    unlisted = [
+        f"{path.relative_to(root)}:{node.lineno}: {node.args[0].value}"
+        for source in ("backend", "frontend", "libs/core/src")
+        for path in sorted((root / source).rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "t"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and node.args[0].value not in gen_locales.MESSAGES
+    ]
+    assert not unlisted, unlisted
 
 
 def test_default_checked_in_catalog_tree_is_generated_by_repo_layout(tmp_path: Path) -> None:
