@@ -1921,7 +1921,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "expoentes e índices: {text}"
         ),
         MSG_LETTERHEAD_TEXT: "Logotipo. {lines}.",
-        MSG_SCENE_TEXT_IN_PICTURE: "Texto visível na imagem: {fragments}.",
+        MSG_SCENE_TEXT_IN_PICTURE: (
+            "O reconhecimento automático de texto, sem confirmação, leu na imagem: {fragments}."
+        ),
         MSG_OBJECT_MARKER_IMAGE: "imagem",
         MSG_OBJECT_MARKER_TABLE: "tabela",
         MSG_OBJECT_MARKER_FORMULA: "fórmula",

@@ -94,6 +94,13 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   does not count as content recovery or satisfy the obligation.
 - Public contracts and schemas are unchanged.
 
+### Text only the OCR read in a photo is given as unconfirmed
+
+- Text the OCR read in a photo, and the description does not mention, was added as "Text
+  visible in the image". In a staging run, a photo with no letters got "Aaun". The sentence now
+  says that automatic recognition read it and that it is not confirmed. What is added does
+  not change, so a real sign is not lost.
+
 ### Rescue-omitted restores selected hierarchy links (#1230)
 
 - Rescued elements now rebuild parent links in a second pass, limited to

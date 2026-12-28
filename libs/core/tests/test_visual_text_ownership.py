@@ -232,9 +232,9 @@ async def test_case_398_real_ocr_is_carried_once_by_the_image_when_vision_fails(
     [page] = assembled_pages(manifest)
     assert [b["type"] for b in page["blocks"]] == ["image"]
     alt = page["blocks"][0]["alt_text"]
-    assert alt.startswith("Image without a text description. Text visible in the image: ")
+    assert alt.startswith("Image without a text description. Automatic text recognition, not confirmed, read in the image: ")
     carried = alt.removeprefix(
-        "Image without a text description. Text visible in the image: "
+        "Image without a text description. Automatic text recognition, not confirmed, read in the image: "
     ).removesuffix(".").split("; ")
     # Every readable inscription survives, short single words included (ZECA, Luci).
     for fragment in (
@@ -270,7 +270,7 @@ async def test_case_398_generic_description_carries_unmentioned_scene_text_in_al
     [page] = assembled_pages(manifest)
     assert _block_texts(page) == [
         "A colorful art installation photographed at night. "
-        "Text visible in the image: FAVELA VIVE; PAZ NO MUNDO."
+        "Automatic text recognition, not confirmed, read in the image: FAVELA VIVE; PAZ NO MUNDO."
     ]
     _assert_no_scene_text_block(manifest, page)
 
@@ -288,7 +288,7 @@ async def test_case_398_scene_text_follows_the_document_language() -> None:
     [page] = assembled_pages(manifest)
     assert _block_texts(page) == [
         "Instalacao artistica colorida fotografada a noite. "
-        "Texto vis\u00edvel na imagem: FAVELA VIVE; PAZ NO MUNDO."
+        "O reconhecimento autom\u00e1tico de texto, sem confirma\u00e7\u00e3o, leu na imagem: FAVELA VIVE; PAZ NO MUNDO."
     ]
 
 
@@ -301,7 +301,7 @@ async def test_case_398_scene_ocr_is_preserved_once_without_duplication_when_vis
 
     [page] = assembled_pages(manifest)
     assert _block_texts(page) == [
-        "Image without a text description. Text visible in the image: MINHA GENTE; PAZ NO MUNDO."
+        "Image without a text description. Automatic text recognition, not confirmed, read in the image: MINHA GENTE; PAZ NO MUNDO."
     ]
     _assert_no_scene_text_block(manifest, page)
 

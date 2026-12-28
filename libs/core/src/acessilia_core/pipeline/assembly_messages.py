@@ -6,8 +6,11 @@ from __future__ import annotations
 #: the logo, then its header lines; the Toolbox fills {lines}.
 MSG_LETTERHEAD_TEXT: str = "Logo. {lines}."
 #: Canonical English msgid for the scene text an image carries beyond its own
-#: description (#398, #653); the Toolbox fills {fragments}.
-MSG_SCENE_TEXT_IN_PICTURE: str = "Text visible in the image: {fragments}."
+#: description (#398, #653); the Toolbox fills {fragments}. Only the character
+#: recognition saw this text, and it can read letters in a photo that has none.
+MSG_SCENE_TEXT_IN_PICTURE: str = (
+    "Automatic text recognition, not confirmed, read in the image: {fragments}."
+)
 #: Canonical English msgid for the alt text of a picture the vision model left
 #: undescribed; why it was left so goes to the operator, not the reader.
 MSG_UNDESCRIBED_PICTURE_ALT: str = "Image without a text description."
