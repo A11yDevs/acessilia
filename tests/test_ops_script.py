@@ -3,6 +3,7 @@
 import datetime
 import fcntl
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -1231,3 +1232,31 @@ def test_track_waits_for_a_running_update_and_the_timer_does_not(server):
 
     assert "wait=600" in server["run"]("track", "develop").stdout
     assert "wait=none" in server["run"]("auto-update", "start").stdout
+
+
+def test_scripts_avoid_extended_globs():
+    """macOS ships bash 3.2, which parses them only with extglob on: one of them
+    makes the whole script a syntax error there, and CI runs a newer bash."""
+    for name in ("ops.sh", "staging-update.sh"):
+        script = (ROOT_DIR / "scripts" / name).read_text()
+        assert not re.search(r"[@?+*!]\((?=[^)\n]*\|)", script), name
+
+
+def test_bhs_cleanup_ignores_a_pr_closed_without_a_merge(server):
+    """An abandoned PR newer than the merged one must not hide it."""
+    merge = _merged_release(server)
+    gh = server["home"].parent / "bin" / "gh"
+    gh.write_text("""#!/usr/bin/env bash
+case "$*" in
+  "api "*) echo 2; exit ;;
+  *"--base main"*)
+    merged='{"state": "MERGED", "mergeCommit": {"oid": "'"$BHS_MERGE_SHA"'"}}'
+    prs='[{"state": "CLOSED"}, '"$merged"']' ;;
+  *) prs='[{"state": "CLOSED"}]' ;;
+esac
+jq -r "${*: -1}" <<< "$prs"
+""")
+
+    server["run"]("bhs", "finish", "0.2.0", "--cleanup", BHS_MERGE_SHA=merge)
+
+    assert _git("rev-parse", "v0.2.0", cwd=server["origin"]) == merge
