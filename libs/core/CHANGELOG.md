@@ -41,7 +41,8 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 - Text recognition does not keep superscripts: on slide 6 of case 006, 10⁸ m was delivered as
   "108m" and 10¹⁷ m as "1011 m", with no notice. A structured table with no text under it in
-  the PDF, or in a source that is itself an image, is now read again from its image, once.
+  the PDF, or in a source that is itself an image, is now read again from its image, once,
+  at up to 1280 pixels.
   The new reading replaces the recognized text when it shares enough words with it.
 - At most 10 tables of a document are read again for this reason. A table over that limit, or
   whose new reading failed or was refused, keeps the recognized text, and the reader is told

@@ -137,13 +137,20 @@ def _read_again(monkeypatch, manifest, reading):
             return reading
 
     monkeypatch.setattr(table_stage, "DataAgent", Agent)
-    monkeypatch.setattr(table_stage, "_extract_picture_bytes", lambda *_a, **_k: (b"image", 1))
+    sides = []
+
+    def crop(*_args, max_side, **_kwargs):
+        sides.append(max_side)
+        return b"image", 1
+
+    monkeypatch.setattr(table_stage, "_extract_picture_bytes", crop)
     asyncio.run(table_stage._enrich_table_structures(
         manifest, Path("/tmp/deck.pdf"),
         vision=vision_config(table_visual_review=True, retry_pass_delay_seconds=0),
         toolbox=toolbox_config(), models=model_config(),
         image_only={element.id: NO_TEXT_LAYER for element in manifest.elements},
     ))
+    assert set(sides) == {1280}  # a larger crop only takes longer to read
     return calls
 
 

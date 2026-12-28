@@ -78,6 +78,10 @@ from acessilia_sdk.toolbox.clients.pdf import RENDER_MEDIA_TYPES
 #: it keeps the size the readings were checked at, larger than a picture's.
 _TABLE_MAX_SIDE = 2000
 
+#: The same for an image-only table (#1364). On the staging CPU server, slide 6 of
+#: 006.pdf took 176 s at this size and 299 s at 2000, with every power right in both.
+_IMAGE_TABLE_MAX_SIDE = 1280
+
 
 class _TableReader:
     """The state ``_enrich_table_structures`` shares across one document's tables."""
@@ -203,7 +207,7 @@ class _TableReader:
             _source_artifact_id(self.manifest),
             self.manifest.source.media_type,
             toolbox=self.toolbox,
-            max_side=_TABLE_MAX_SIDE,
+            max_side=_IMAGE_TABLE_MAX_SIDE if reason == NO_TEXT_LAYER else _TABLE_MAX_SIDE,
         )
         if not image_bytes:
             _record_table_read_failure(element, "crop_unavailable")

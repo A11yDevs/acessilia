@@ -41,7 +41,8 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 - O reconhecimento de texto não guarda os expoentes: no slide 6 do caso 006, 10⁸ m foi
   entregue como "108m" e 10¹⁷ m como "1011 m", sem aviso. Uma tabela estruturada sem texto
-  sob ela no PDF, ou em uma origem que é uma imagem, agora é lida de novo da imagem, uma vez.
+  sob ela no PDF, ou em uma origem que é uma imagem, agora é lida de novo da imagem, uma
+  vez, com até 1280 pixels.
   A nova leitura substitui o texto reconhecido quando tem palavras suficientes em comum.
 - No máximo 10 tabelas de um documento são lidas de novo por esse motivo. Uma tabela acima do
   limite, ou cuja nova leitura falhou ou foi recusada, fica com o texto reconhecido, e o
