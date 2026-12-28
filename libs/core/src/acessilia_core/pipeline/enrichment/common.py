@@ -125,12 +125,18 @@ async def _retry_failed(
     return enriched
 
 
-#: Longest side of a picture crop sent to the vision model. Reading the image is
+#: Longest side of a document's picture crop sent to the vision model. Reading the image is
 #: most of a call on a CPU model server, and its time follows the number of pixels:
 #: at 1280 a call took 37% to 61% less than at 2000, and a chart kept its 20 values
 #: (#370). The bound also keeps every source renderable: the Toolbox refuses more
 #: than 20 MP, which an unbounded crop of a large standalone image exceeds.
 _PICTURE_MAX_SIDE = 1280
+
+
+#: Longest side when the source is itself an image, such as a photo sent through the
+#: interface: it is the whole content, and at 1280 a description lost a detail that the
+#: one at 2000 had (#370).
+_IMAGE_SOURCE_MAX_SIDE = 2000
 
 
 #: Longest side of a table crop: its cells are small text the model must copy, so
@@ -215,6 +221,13 @@ def saved_crop_is_readable(element: ManifestElement) -> bool:
     return True
 
 
+def _picture_max_side(media_type: str | None) -> int:
+    """The longest side of a picture crop, by the media type of the source."""
+    if (media_type or "").startswith("image/"):
+        return _IMAGE_SOURCE_MAX_SIDE
+    return _PICTURE_MAX_SIDE
+
+
 def _extract_picture_bytes(
     source_file: Path,
     element: ManifestElement,
@@ -223,11 +236,12 @@ def _extract_picture_bytes(
     media_type: str | None = None,
     *,
     toolbox: ToolboxConfig,
-    max_side: int = _PICTURE_MAX_SIDE,
+    max_side: int | None = None,
 ) -> tuple[bytes | None, int]:
     """The picture's box rendered by the Toolbox, or its whole page.
 
-    ``max_side`` bounds the longest side of the render, in pixels.
+    ``max_side`` bounds the longest side of the render, in pixels. Without it, the
+    bound follows the source: an image keeps more pixels than a document's picture.
 
     A box the Toolbox refuses (outside the page) or a sliver of one is not a
     picture, so the page is described instead. Any other failure, the Toolbox
@@ -257,10 +271,12 @@ def _extract_picture_bytes(
         )
         return image, 0
 
+    bound = _picture_max_side(media_type) if max_side is None else max_side
+
     def render(clip=None, origin: ClipOrigin = "TOPLEFT") -> RenderedPage:
         return _toolbox_render(
             source_file, page_number, media_type=media_type, dpi=160,
-            max_side=max_side, clip=clip,
+            max_side=bound, clip=clip,
             clip_origin=origin, artifact_id=artifact_id, toolbox=toolbox,
         )
 

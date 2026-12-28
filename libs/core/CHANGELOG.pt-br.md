@@ -4,11 +4,13 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 ## Não lançado
 
-### As imagens vão ao modelo de visão com até 1280 pixels (#370)
+### As imagens de um documento vão ao modelo de visão com até 1280 pixels (#370)
 
-- O lado maior do recorte de uma imagem passa de 2000 para 1280 pixels. No servidor de
-  homologação, em CPU, uma chamada levou 60 s em vez de 154 s para uma foto, e 83 s em vez
-  de 132 s para um slide com gráfico, cujos 20 valores foram lidos do mesmo jeito.
+- O lado maior do recorte de uma imagem passa de 2000 para 1280 pixels quando a origem é um
+  documento. No servidor de homologação, em CPU, uma chamada levou 83 s em vez de 132 s para
+  um slide com gráfico, cujos 20 valores foram lidos do mesmo jeito.
+- Uma origem que é ela mesma uma imagem, como uma foto enviada pela interface, continua com
+  2000: em uma foto, a descrição feita com 1280 deixou de citar uma grua.
 - Os recortes de tabelas e fórmulas não mudam. As descrições de imagens cujo recorte
   diminui são pedidas de novo uma vez, porque a chave do cache de regiões é a imagem.
 

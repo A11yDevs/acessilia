@@ -4,15 +4,16 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
-<<<<<<< HEAD
-### Pictures are sent to the vision model at up to 1280 pixels (#370)
+### Pictures of a document are sent to the vision model at up to 1280 pixels (#370)
 
-- The longest side of a picture crop is 1280 pixels instead of 2000. On the staging CPU
-  server, one call took 60 s instead of 154 s for a photo, and 83 s instead of 132 s for a
-  slide with a chart, whose 20 values were read the same.
+- The longest side of a picture crop is 1280 pixels instead of 2000 when the source is a
+  document. On the staging CPU server, one call took 83 s instead of 132 s for a slide with
+  a chart, whose 20 values were read the same.
+- A source that is itself an image, such as a photo sent through the interface, keeps 2000:
+  in one photo, the description made at 1280 left out a crane.
 - The crops of tables and formulas are unchanged. Descriptions of pictures whose crop
   gets smaller are asked again once, because the region cache is keyed by the image.
-=======
+
 ### The check of the formula regions is tried again, and the reader is told what was not checked (#1341)
 
 - `_classify_formula_regions` has the second pass pictures and tables already had: after
@@ -38,7 +39,6 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   search for the refused ones ended early. The job adds it to `avisos`.
 - A resumed job no longer restores `erros`: it delivers every file again, so a notice of the
   interrupted delivery could be false.
->>>>>>> origin/release/0.3.0
 
 ### The check of a formula region has its own output budget
 

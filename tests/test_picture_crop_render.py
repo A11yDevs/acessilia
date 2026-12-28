@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import io
 
+import pymupdf
 from PIL import Image
 
 from acessilia_core.manifest.models import BoundingBox, ManifestElement, Provenance
 from acessilia_core.pipeline.enrichment.common import (
+    _IMAGE_SOURCE_MAX_SIDE,
     _PICTURE_MAX_SIDE,
     _TABLE_MAX_SIDE,
     _extract_picture_bytes,
@@ -60,13 +62,31 @@ def test_a_large_standalone_image_is_rendered_below_the_pixel_limit(
     assert page == 1
     assert image is not None
     assert image.startswith(b"\x89PNG")
-    assert fake_toolbox_render.parameters[-1]["max_side"] == _PICTURE_MAX_SIDE
+    assert fake_toolbox_render.parameters[-1]["max_side"] == _IMAGE_SOURCE_MAX_SIDE == 2000
 
     with Image.open(io.BytesIO(image)) as rendered:
         longest_side = max(rendered.size)
-    assert longest_side <= _PICTURE_MAX_SIDE
+    assert longest_side <= _IMAGE_SOURCE_MAX_SIDE
     # The renderer scales the crop to the bound and rounds the other side.
-    assert longest_side >= _PICTURE_MAX_SIDE - 1
+    assert longest_side >= _IMAGE_SOURCE_MAX_SIDE - 1
+
+
+def test_a_large_picture_of_a_document_is_rendered_smaller(fake_toolbox_render, tmp_path):
+    source = tmp_path / "slides.pdf"
+    with pymupdf.open() as document:
+        document.new_page(width=1920, height=1080)
+        document.save(source)
+
+    image, page = _extract_picture_bytes(
+        source, _picture(1920, 1080), 1, media_type="application/pdf",
+        toolbox=toolbox_config(),
+    )
+
+    assert page == 1
+    assert image is not None
+    assert fake_toolbox_render.parameters[-1]["max_side"] == _PICTURE_MAX_SIDE == 1280
+    with Image.open(io.BytesIO(image)) as rendered:
+        assert _PICTURE_MAX_SIDE - 1 <= max(rendered.size) <= _PICTURE_MAX_SIDE
 
 
 def test_a_table_crop_keeps_the_size_its_small_text_needs(fake_toolbox_render, tmp_path):
@@ -79,4 +99,3 @@ def test_a_table_crop_keeps_the_size_its_small_text_needs(fake_toolbox_render, t
     )
 
     assert fake_toolbox_render.parameters[-1]["max_side"] == _TABLE_MAX_SIDE == 2000
-    assert _PICTURE_MAX_SIDE == 1280
