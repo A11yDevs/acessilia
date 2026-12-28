@@ -105,6 +105,7 @@ class ModelConfig:
     toolbox_vlm_provider: str
     model_call_timeout_seconds: int
     vision_region_max_tokens: int
+    formula_check_max_tokens: int
     data_agent_max_tokens: int
     data_agent_timeout_seconds: int
 
