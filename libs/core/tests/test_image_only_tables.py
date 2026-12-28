@@ -10,8 +10,8 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from core_config_support import model_config, toolbox_config, vision_config
-from pddl_support import build_element, build_manifest
+from core_config_support import core_config, model_config, toolbox_config, vision_config
+from pddl_support import build_element, build_manifest, build_obligation
 from table_normalize_support import TableNormalizeRecorder
 
 from acessilia_core.agents.output_schemas import DataOutput
@@ -26,8 +26,16 @@ from acessilia_core.pipeline.enrichment.image_only_tables import (
     image_only_tables,
     unread_image_tables,
 )
+from acessilia_core.pipeline.handlers.tables import _handle_table_enrichment_method
 from acessilia_core.pipeline.validators import reading_warnings
-from acessilia_sdk.toolbox.errors import ToolboxError
+from acessilia_core.pipeline.visual_failures import _visual_failures, records_visual_failures
+from acessilia_core.ports import RunPorts
+from acessilia_sdk.toolbox.errors import (
+    ToolboxCapabilityNotFound,
+    ToolboxError,
+    ToolboxInvalidInput,
+    ToolboxOperationCancelled,
+)
 
 READ = [["Order (m)", "Fact"], ["108m", "distance from the Tena to the Moon"], ["1 m", "height of a child"]]
 RIGHT = [["Order (m)", "Fact"], ["10⁸ m", "distance from the Earth to the Moon"], ["1 m", "height of a child"]]
@@ -104,16 +112,48 @@ def test_every_table_of_an_image_is_image_only_without_a_call(monkeypatch) -> No
     assert asked == []
 
 
+def _cacheable(manifest) -> bool:
+    return not records_visual_failures(_visual_failures(manifest))
+
+
 @pytest.mark.parametrize("error", [ToolboxError("down"), FileNotFoundError("deck.pdf")])
-def test_nothing_is_named_when_the_text_layer_cannot_be_read(monkeypatch, error) -> None:
+def test_a_text_layer_that_could_not_be_read_keeps_the_run_out_of_the_cache(
+    monkeypatch, error
+) -> None:
+    manifest = _manifest(_table("t-1"))
     _spans(monkeypatch, error=error)
 
-    assert _find(_manifest(_table("t-1"))) == {}
+    assert _find(manifest) == {}
+    assert not _cacheable(manifest)
+
+    # Once the same call answers, nothing is left to try again.
+    _spans(monkeypatch)
+    assert _find(manifest) == {"t-1": NO_TEXT_LAYER}
+    assert _cacheable(manifest)
+
+
+@pytest.mark.parametrize(
+    "error", [ToolboxCapabilityNotFound("not offered"), ToolboxInvalidInput("refused")]
+)
+def test_an_answer_that_would_not_change_does_not_block_the_cache(monkeypatch, error) -> None:
+    manifest = _manifest(_table("t-1"))
+    _spans(monkeypatch, error=error)
+
+    assert _find(manifest) == {}
+    assert _cacheable(manifest)
+
+
+def test_a_cancelled_job_is_not_taken_for_a_failure(monkeypatch) -> None:
+    _spans(monkeypatch, error=ToolboxOperationCancelled("cancelled"))
+
+    with pytest.raises(ToolboxOperationCancelled):
+        _find(_manifest(_table("t-1")))
 
 
 def test_what_is_not_looked_for(monkeypatch) -> None:
     asked = _spans(monkeypatch)
-    replaced = _table("t-1", table_review={"reason": NO_TEXT_LAYER, "outcome": "replaced"})
+    # Read by the model, whether for want of a structure, a bad shape or this reason.
+    replaced = _table("t-1", table_linearization_hint="data-agent-structured")
     unstructured = build_element("t-2", "table", text="Order Fact")
 
     assert _find(_manifest(replaced)) == {}
@@ -124,7 +164,8 @@ def test_what_is_not_looked_for(monkeypatch) -> None:
     assert asked == []
 
 
-def _read_again(monkeypatch, manifest, reading):
+def _read_again(monkeypatch, manifest, reading, *, named=None):
+    """Read the tables ``named`` (all of them by default) as image-only ones."""
     TableNormalizeRecorder().install(monkeypatch)
     calls = []
 
@@ -148,9 +189,11 @@ def _read_again(monkeypatch, manifest, reading):
         manifest, Path("/tmp/deck.pdf"),
         vision=vision_config(table_visual_review=True, retry_pass_delay_seconds=0),
         toolbox=toolbox_config(), models=model_config(),
-        image_only={element.id: NO_TEXT_LAYER for element in manifest.elements},
+        image_only=named if named is not None else {
+            element.id: NO_TEXT_LAYER for element in manifest.elements
+        },
     ))
-    assert set(sides) == {1280}  # a larger crop only takes longer to read
+    assert set(sides) <= {1280}  # a larger crop only takes longer to read
     return calls
 
 
@@ -207,3 +250,107 @@ def test_the_tables_over_the_limit_are_told_to_the_reader(monkeypatch) -> None:
 
     assert len(calls) == MAX_IMAGE_TABLE_REREADS
     assert unread_image_tables(manifest) == {"count": 2, "pages": [11, 12]}
+
+
+def test_a_reading_that_cannot_be_normalized_is_told_to_the_reader(monkeypatch) -> None:
+    table = _table("t-1", page=6)
+    manifest = _manifest(table)
+
+    async def refused(*_args, **_kwargs):
+        table.metadata["table_read_failure"] = "normalization_rejected"
+
+    monkeypatch.setattr(table_stage._TableReader, "_normalize", refused)
+    _read_again(monkeypatch, manifest, _reading(RIGHT))
+
+    unread = unread_image_tables(manifest)
+    assert unread == {"count": 1, "pages": [6]}
+    assert reading_warnings({"sections": [], "metadata": {"pddl_unread_image_tables": unread}})
+    assert table.metadata["table_review"]["attempts"] == 1
+
+
+def test_a_refused_table_is_not_asked_again_but_an_unanswered_one_is(monkeypatch) -> None:
+    refused, unanswered = _table("t-1"), _table("t-2")
+    _read_again(monkeypatch, _manifest(refused), _reading([["a", "b"], ["another", "table"]]))
+    _read_again(monkeypatch, _manifest(unanswered), None)
+    _spans(monkeypatch)
+
+    assert _find(_manifest(refused, unanswered)) == {"t-2": NO_TEXT_LAYER}
+
+
+def test_the_limit_counts_the_tables_of_an_earlier_run(monkeypatch) -> None:
+    tables = [_table(f"t-{n}", page=n) for n in range(1, MAX_IMAGE_TABLE_REREADS + 3)]
+    manifest = _manifest(*tables)
+    _spans(monkeypatch)
+    first = {table.id: NO_TEXT_LAYER for table in tables[2:-1]}  # nine of the twelve
+    assert len(_read_again(monkeypatch, manifest, _reading(RIGHT), named=first)) == 9
+
+    named = _find(manifest)
+    assert set(named) == {"t-1", "t-2", "t-12"}
+    assert len(_read_again(monkeypatch, manifest, _reading(RIGHT), named=named)) == 1
+    assert unread_image_tables(manifest) == {"count": 2, "pages": [2, 12]}
+    # And a third run has nothing left to ask.
+    assert _find(manifest) == {}
+
+
+def test_an_unanswered_table_goes_before_the_ones_never_asked(monkeypatch) -> None:
+    tables = [_table(f"t-{n}", page=n) for n in range(1, MAX_IMAGE_TABLE_REREADS + 2)]
+    manifest = _manifest(*tables)
+    last = tables[-1]
+    _read_again(monkeypatch, manifest, None, named={last.id: NO_TEXT_LAYER})
+
+    _read_again(monkeypatch, manifest, _reading(RIGHT))
+
+    assert last.metadata["table_review"]["outcome"] == "replaced"
+    assert unread_image_tables(manifest) == {"count": 1, "pages": [10]}
+
+
+#: Slide 33 of 006.pdf: the charges are what was misread, so few words match.
+IONS = [
+    ["ENXOFRE", ""], ["S2-", "Sulfito"], ["SO 4", "Sulfato"], ["SO 2- 3", "Sulfito"],
+    ["S2O32 2-", "Tiossulfato"], ["S2O8 2- 8", "Persulfato"], ["S4O6 2- 6", "Tetrationato"],
+]
+IONS_RIGHT = [
+    ["ENXOFRE", ""], ["S²⁻", "Sulfito"], ["SO₄²⁻", "Sulfato"], ["SO₃²⁻", "Sulfito"],
+    ["S₂O₃²⁻", "Tiossulfato"], ["S₂O₈²⁻", "Persulfato"], ["S₄O₆²⁻", "Tetracionato"],
+]
+
+
+def test_a_right_reading_that_shares_less_than_half_of_the_words_is_kept(monkeypatch) -> None:
+    table = _table("t-1", rows=IONS)
+
+    _read_again(monkeypatch, _manifest(table), _reading(IONS_RIGHT))
+
+    assert table.metadata["table_review"]["outcome"] == "replaced"
+
+
+def test_the_method_finds_reads_and_reports_the_image_only_tables(monkeypatch) -> None:
+    TableNormalizeRecorder().install(monkeypatch)
+    _spans(monkeypatch)
+    answers = [_reading(RIGHT), _reading([["a", "b"], ["another", "table"]])]
+
+    class Agent:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def process_region(self, **_kwargs):
+            return answers.pop(0)
+
+    monkeypatch.setattr(table_stage, "DataAgent", Agent)
+    monkeypatch.setattr(
+        table_stage, "_extract_picture_bytes", lambda *_a, **_k: (b"image", 1)
+    )
+    manifest = _manifest(_table("t-1", page=6), _table("t-2", page=8))
+    obligation = build_obligation("enrich-tables", ["t-1", "t-2"], ["table-enrichment"])
+    manifest.obligations = [obligation]
+    config = core_config(
+        vision={"table_visual_review": True, "retry_pass_delay_seconds": 0},
+        document={"inline_math_detection": "off"},
+    )
+
+    result = _handle_table_enrichment_method(
+        manifest, obligation.id, config=config, ports=RunPorts.none()
+    )
+
+    assert result.success
+    assert unread_image_tables(manifest) == {"count": 1, "pages": [8]}
+    assert answers == []

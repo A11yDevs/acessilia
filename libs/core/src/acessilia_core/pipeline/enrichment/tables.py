@@ -68,6 +68,7 @@ from acessilia_core.pipeline.enrichment.common import (
 from acessilia_core.pipeline.enrichment.image_only_tables import (
     MAX_IMAGE_TABLE_REREADS,
     NO_TEXT_LAYER,
+    was_read_as_image,
 )
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id
@@ -229,6 +230,11 @@ class _TableReader:
             return False
         normalized = await self._normalize(element, table_output)
         if normalized is None:
+            if reason is not None:
+                _keep_misread_table(
+                    element, page_number, reason, "the new reading could not be normalized",
+                    _table_review_attempts(element, attempt),
+                )
             return False
         _fold_table_reading(element, table_output, normalized, page_number, reason, attempt)
         return True
@@ -307,7 +313,7 @@ async def _enrich_table_structures(
         targets=targets,
         assessed={**(image_only or {}), **assessment.garbled},
     )
-    garbled = _within_image_table_limit(table_elements, garbled)
+    garbled = _within_image_table_limit(manifest, table_elements, garbled)
     if not table_elements:
         return 0
 
@@ -346,15 +352,25 @@ async def _enrich_table_structures(
 
 
 def _within_image_table_limit(
-    table_elements: list[ManifestElement], garbled: dict[str, str]
+    manifest: ProcessingManifest,
+    table_elements: list[ManifestElement],
+    garbled: dict[str, str],
 ) -> dict[str, str]:
     """Drop, in place, the image-only tables over the document's limit.
 
-    They keep their first reading, with why, so the reader is told."""
-    over = [
-        element for element in table_elements if garbled.get(element.id) == NO_TEXT_LAYER
-    ][MAX_IMAGE_TABLE_REREADS:]
+    A table an earlier run of the method asked for counts too, and comes first when it
+    is asked again. The ones left out keep their first reading, with why, so the reader
+    is told."""
+    asked = [element for element in table_elements if garbled.get(element.id) == NO_TEXT_LAYER]
+    asked.sort(key=was_read_as_image, reverse=True)
+    earlier = sum(
+        was_read_as_image(element) for element in manifest.elements
+        if garbled.get(element.id) != NO_TEXT_LAYER
+    )
+    over = asked[max(0, MAX_IMAGE_TABLE_REREADS - earlier):]
     for element in over:
+        # Nothing is left to try: an old failure must not defer the method again.
+        element.metadata.pop("table_read_failure", None)
         _keep_misread_table(
             element, element.page_number or 0, NO_TEXT_LAYER,
             f"over the limit of {MAX_IMAGE_TABLE_REREADS} tables per document",

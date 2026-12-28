@@ -47,6 +47,9 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - No máximo 10 tabelas de um documento são lidas de novo por esse motivo. Uma tabela acima do
   limite, ou cuja nova leitura falhou ou foi recusada, fica com o texto reconhecido, e o
   leitor é avisado das páginas a conferir (`canonical_metadata.pddl_unread_image_tables`).
+- Quando a Toolbox falha ao ler a camada de texto, nenhuma tabela é lida de novo e o resultado
+  não vai para o cache, então o próximo pedido tenta outra vez. A `document.text.spans` é
+  informada como capacidade opcional de `table-enrichment`.
 - Segue a opção `TABLE_VISUAL_REVIEW`, como a revisão de tabelas mal lidas. Cada tabela leva
   de um minuto e meio a quatro minutos no servidor de homologação, que usa CPU.
 

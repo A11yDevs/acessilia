@@ -47,6 +47,9 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 - At most 10 tables of a document are read again for this reason. A table over that limit, or
   whose new reading failed or was refused, keeps the recognized text, and the reader is told
   which pages to check (`canonical_metadata.pddl_unread_image_tables`).
+- When the Toolbox fails to read the text layer, no table is read again and the result is not
+  cached, so the next request tries again. `document.text.spans` is reported as an optional
+  capability of `table-enrichment`.
 - It follows `TABLE_VISUAL_REVIEW`, like the review of misread tables. Each table takes from
   one and a half to four minutes on the staging CPU server.
 

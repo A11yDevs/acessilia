@@ -20,7 +20,7 @@ from assembly_support import delivered
 from core_config_support import core_config, toolbox_config
 from pddl_support import build_element, build_manifest, build_obligation
 
-from acessilia_core.manifest.models import BoundingBox, Provenance
+from acessilia_core.manifest.models import BoundingBox, PageDescriptor, Provenance
 from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS
 from acessilia_core.planning import optional_report, toolbox_gate
 from acessilia_sdk.toolbox import TOOLBOX_CAPABILITIES, snapshot_from_payloads
@@ -748,6 +748,35 @@ async def test_the_text_layer_report_follows_the_detection_and_the_media(monkeyp
     assert set(pdf.degraded) == {"inline-math-marker", "table-enrichment"}
     assert off.degraded == {}
     assert docx.degraded == {}
+
+
+@pytest.mark.asyncio
+async def test_the_tables_report_the_text_layer_only_when_they_will_read_it(monkeypatch) -> None:
+    """#1364: the text layer tells which structured tables of a PDF are only an image."""
+    _cache(monkeypatch, without=("document.text.spans",))
+    table_ast = {
+        "header": [{"cells": [{"text": "a"}]}],
+        "body": [{"cells": [{"text": "b"}]}],
+    }
+    structured = _boxed(build_element("t-1", "table", metadata={"table_ast": table_ast}))
+    structured.provenance[0].bbox.coord_origin = "TOPLEFT"
+    unread = _boxed(build_element("t-1", "table", text="a b"))
+    obligation = build_obligation("enrich-tables", ["t-1"], ["table-enrichment", "human-review"])
+
+    async def degraded(table, media_type="application/pdf", review=True):
+        config = _config("enforce")
+        config = replace(config, vision=replace(config.vision, table_visual_review=review))
+        manifest = _manifest(media_type, [table], [obligation])
+        manifest.pages = [
+            PageDescriptor(page_number=1, width=600.0, height=800.0, element_ids=["t-1"])
+        ]
+        decision = await toolbox_gate.decide(manifest, config)
+        return " ".join(decision.degraded.get("table-enrichment", []))
+
+    assert "document.text.spans" in await degraded(structured)
+    assert "document.text.spans" not in await degraded(structured, review=False)
+    assert "document.text.spans" not in await degraded(structured, media_type=DOCX)
+    assert "document.text.spans" not in await degraded(unread)
 
 
 @pytest.mark.asyncio

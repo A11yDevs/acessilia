@@ -313,17 +313,21 @@ def _formula_call(
 def _table_enrichment_calls(
     manifest: ProcessingManifest | None, config: CoreConfig
 ) -> list[Requirement]:
-    """The crop of a table read again, and the capability for its cells' inline math.
+    """The crop of a table read again, the text layer that tells which tables are only
+    an image (#1364), and the capability for its cells' inline math.
 
     ``pdf.render`` only for a table the step crops from an image;
     ``document.math.mark_inline`` for the tables it may mark, including the
     ones it reads first and whose new AST makes them markable. Without it the
     cells' math is recorded as unavailable (#859)."""
+    text_layer = Requirement("document.text.spans", _provider(config, "toolbox_pdf_provider"))
     if manifest is None:
         return [
             Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")),
+            *([text_layer] if config.vision.table_visual_review else []),
             _inline_math_requirement(config),
         ]
+    from acessilia_core.pipeline.enrichment.image_only_tables import reads_the_text_layer
     from acessilia_core.pipeline.enrichment.inline_math import (
         table_enrichment_calls_capability,
     )
@@ -335,6 +339,8 @@ def _table_enrichment_calls(
     calls: list[Requirement] = []
     if to_crop:
         calls.append(Requirement("pdf.render", _provider(config, "toolbox_pdf_provider")))
+    if reads_the_text_layer(manifest, visual_review=config.vision.table_visual_review):
+        calls.append(text_layer)
     if table_enrichment_calls_capability(
         manifest, config.document, readable=to_read
     ):
