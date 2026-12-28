@@ -198,7 +198,12 @@ async def _handle_describe_region_error(
     salvaged, refusal = None, ""
     if isinstance(error, ValidationError) and owner is not None:
         try:
-            salvaged = await salvage_truncated_description(error, owner=owner, toolbox=toolbox)
+            salvaged = await salvage_truncated_description(
+                error, owner=owner, toolbox=toolbox,
+                # A description turns a formula candidate into a drawing, and only
+                # this prompt asks the model whether it is sure.
+                needs_certainty=classification == "formula_candidate",
+            )
         except SalvageRefused as refused:
             refusal = f"; cut description not kept, the Toolbox failed: {refused}"
     if salvaged is not None:
@@ -285,6 +290,8 @@ class VisionAgent:
             mode (str | None): Prompting mode override; falls back to instance default.
             custom_prompt (str | None): Replaces all prompt selection logic when given.
             full_budget (bool): Use the general token budget instead of the region cap.
+                A ``formula_candidate`` ignores it: its budget is always
+                ``ModelConfig.formula_check_max_tokens``.
             errors (list[str] | None): Receives a one-line error summary on failure.
             surrounding_text (Sequence[str] | None): Independent text already present on the page near the image (#263, #653).
             owner (RegionOwner | None): The element the region belongs to. A description cut off by the token limit is recovered only with it, because that calls the Toolbox (#1305).
@@ -292,7 +299,8 @@ class VisionAgent:
         Returns:
             A validated visual result, or None when inference or validation fails.
             Descriptions above the region token budget are truncated with a warning;
-            ``full_budget`` regions are never truncated. A defect in this agent's
+            ``full_budget`` regions, other than a ``formula_candidate``, are never
+            truncated. A defect in this agent's
             own code, or a fatal local failure, propagates instead of becoming None.
         """
         effective_mode = mode or self.mode

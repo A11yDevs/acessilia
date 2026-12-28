@@ -14,7 +14,8 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   `model_failed`, nunca é usada como fórmula e continua marcando a execução como degradada.
   A fórmula segue para `math.recognize`, como antes.
 - Uma descrição recuperada mantém o `classification_uncertain` da resposta: a região vai
-  para revisão humana em vez de virar um desenho confirmado.
+  para revisão humana em vez de virar um desenho confirmado. Quando o corte veio antes desse
+  campo, a conferência não recupera a descrição: a região continua como fórmula.
 - Quem constrói `ModelConfig` precisa informar o novo campo. Ele participa da identidade de
   processamento, então resultados e checkpoints de enriquecimento anteriores são refeitos.
   Capabilities, schemas e a Toolbox não mudam.

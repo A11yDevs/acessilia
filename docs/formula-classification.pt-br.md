@@ -49,8 +49,10 @@ visual matemático também reclassifica a região como imagem, com
   `reason: "answer_truncated"`, segue o caminho de fórmula como qualquer região
   sem resposta, e a execução é informada como degradada, então o resultado não
   vai para o cache. A descrição cortada de um desenho é mantida até a última
-  frase inteira, com confiança 0 e um aviso; se essa resposta estava marcada
-  como `classification_uncertain`, a região fica `unresolved`.
+  frase inteira, com confiança 0 e um aviso, somente quando a resposta informou
+  `classification_uncertain` antes do corte: com `false` ela vira imagem, e com
+  `true` a região fica `unresolved`. Sem o campo, a região continua como fórmula,
+  com `reason: "answer_truncated"`.
 
 ## Custo operacional e limites
 

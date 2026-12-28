@@ -63,7 +63,11 @@ class SalvageRefused(Exception):
 
 
 async def salvage_truncated_description(
-    error: ValidationError, *, owner: RegionOwner, toolbox: ToolboxConfig
+    error: ValidationError,
+    *,
+    owner: RegionOwner,
+    toolbox: ToolboxConfig,
+    needs_certainty: bool = False,
 ) -> VisionOutput | None:
     """The description of an answer that every try left cut off.
 
@@ -77,10 +81,12 @@ async def salvage_truncated_description(
     says which part of it to trust. Only a ``description`` is salvaged: a cut
     formula is wrong LaTeX, not a shorter one. The Toolbox cuts the repetition:
     without its answer nothing is salvaged and ``SalvageRefused`` says why, so
-    the region fails with both causes. An authority, cancellation, timeout,
+    the region fails with both causes. With ``needs_certainty``, the answer is
+    salvaged only when it stated ``classification_uncertain`` before the cut:
+    the field missing from a cut answer does not say the model was sure. An authority, cancellation, timeout,
     recovery or contract error propagates (ADR-0040).
     """
-    raw = _cut_answer(error)
+    raw = _cut_answer(error, needs_certainty=needs_certainty)
     if raw is None:
         return None
     start = re.search(r'"description"\s*:\s*"', raw)
@@ -115,13 +121,12 @@ async def salvage_truncated_description(
     )
     if not kept:
         return None
-    uncertain = re.search(r'"classification_uncertain"\s*:\s*true\b', raw) is not None
     language = re.search(r'"language"\s*:\s*"([A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*)"', raw)
     return VisionOutput(
         kind="description",
         # The cut answer's own doubt goes with it: dropping it would turn a
         # region the model could not classify into a confirmed drawing.
-        classification_uncertain=uncertain,
+        classification_uncertain=bool(_stated_uncertainty(raw)),
         description=text,
         language=language.group(1) if language else "und",
         confidence=0.0,
@@ -134,10 +139,25 @@ def is_cut_off(error: BaseException) -> bool:
     return isinstance(error, ValidationError) and _cut_json(error) is not None
 
 
-def _cut_answer(error: ValidationError) -> str | None:
-    """The raw answer, when it is a description whose JSON was cut off."""
+def _stated_uncertainty(raw: str) -> bool | None:
+    """The ``classification_uncertain`` of a cut answer; ``None`` when it is not there.
+
+    Quoted inside a string of the answer, the name has its quotes escaped and
+    does not match.
+    """
+    stated = re.search(r'"classification_uncertain"\s*:\s*(true|false)\b', raw)
+    return stated.group(1) == "true" if stated else None
+
+
+def _cut_answer(error: ValidationError, *, needs_certainty: bool) -> str | None:
+    """The raw answer, when it is a description whose JSON was cut off.
+
+    With ``needs_certainty``, only one that stated ``classification_uncertain``.
+    """
     raw = _cut_json(error)
     if raw is None or not re.search(r'"kind"\s*:\s*"description"', raw):
+        return None
+    if needs_certainty and _stated_uncertainty(raw) is None:
         return None
     return raw
 

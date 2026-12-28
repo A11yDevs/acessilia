@@ -48,8 +48,10 @@ fallback likewise reclassifies the region as a picture, recorded with
   cut, the region stays `unclassified` with `reason: "answer_truncated"`, follows
   the formula path like any region without an answer, and the run is reported as
   degraded, so its result is not cached. A cut description of a drawing is kept
-  up to its last whole sentence, with confidence 0 and a warning; if that answer
-  was marked `classification_uncertain`, the region is `unresolved`.
+  up to its last whole sentence, with confidence 0 and a warning, only when the
+  answer stated `classification_uncertain` before the cut: `false` makes it a
+  picture and `true` leaves the region `unresolved`. Without the field, the
+  region stays a formula with `reason: "answer_truncated"`.
 
 ## Operational cost and limits
 

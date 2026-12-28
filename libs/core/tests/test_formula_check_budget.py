@@ -29,7 +29,7 @@ from pddl_support import (
 from acessilia_core.agents import vision_agent as vision_module
 from acessilia_core.agents.model_calls import ModelCallTimeout
 from acessilia_core.agents.provider_breaker import ProviderBreaker
-from acessilia_core.agents.salvage import ANSWER_CUT_OFF, SALVAGE_WARNING
+from acessilia_core.agents.salvage import ANSWER_CUT_OFF, SALVAGE_WARNING, RegionOwner
 from acessilia_core.pipeline.enrichment import formulas as formula_stage
 from acessilia_core.pipeline.formula_crop import FormulaCrop
 from acessilia_core.pipeline.visual_failures import _visual_failures
@@ -249,6 +249,74 @@ async def test_a_cut_answer_that_was_unsure_goes_to_review(script, visual_contex
         "unresolved", "classification_uncertain",
     )
     assert manifest.obligations[0].admissible_methods == ["human-review"]
+
+
+#: What each answer holds before the cut, when the doubt is not in it.
+_NO_DOUBT_STATED = {
+    "field_never_sent": '"description": "' + DRAWING + '", "mentioned_elements": [',
+    "field_cut_in_its_value": '"description": "' + DRAWING + '", "classification_uncertain": tr',
+    "field_only_quoted_in_the_text": (
+        '"description": "' + DRAWING + r' It reads \"classification_uncertain\": false. ", '
+        '"mentioned_elements": ['
+    ),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fields", _NO_DOUBT_STATED.values(), ids=_NO_DOUBT_STATED)
+async def test_a_cut_answer_that_did_not_say_if_it_was_sure_stays_a_formula(
+    script, visual_context, monkeypatch, fields
+) -> None:
+    """The model may send the doubt after the description: its absence is no evidence."""
+    script(['{"kind": "description", "language": "en", ' + fields] * 2)
+    manifest = _manifest()
+
+    await _check(manifest)
+
+    element = manifest.elements[0]
+    assert (element.type, element.text) == ("formula", "m = 1")
+    assert "vision_description_complete" not in element.metadata
+    classification = element.metadata["formula_classification"]
+    assert (classification["status"], classification["reason"]) == (
+        "unclassified", "answer_truncated",
+    )
+    assert manifest.obligations[0].admissible_methods == ["mathml", "human-review"]
+
+    install_formula_recognizer(
+        monkeypatch, lambda *_a, **_k: [{"latex": r"m=\frac{1}{1}", "confidence": 0.9}]
+    )
+    await _recognize(manifest)
+    assert (element.type, element.text) == ("formula", r"m=\frac{1}{1}")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("uncertain", "expected"), [(True, "unresolved"), (False, "picture")])
+async def test_a_doubt_sent_after_the_description_counts(
+    script, visual_context, uncertain, expected
+) -> None:
+    script([
+        f'{{"kind": "description", "description": "{DRAWING}", "language": "en", '
+        f'"classification_uncertain": {json.dumps(uncertain)}, "mentioned_elements": ["carbon", '
+    ] * 2)
+    manifest = _manifest()
+
+    await _check(manifest)
+
+    assert manifest.elements[0].metadata["formula_classification"]["status"] == expected
+
+
+@pytest.mark.asyncio
+async def test_another_region_is_salvaged_without_stating_a_doubt(script, visual_context) -> None:
+    """Only the formula check asks for the doubt, so only it needs the field."""
+    script(['{"kind": "description", "language": "en", ' + _NO_DOUBT_STATED["field_never_sent"]] * 2)
+    agent = vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=MODELS)
+
+    output = await agent.describe_region(
+        b"image", "embedded_image", owner=RegionOwner(_manifest(), "element-0"),
+    )
+
+    assert output is not None
+    assert (output.description, output.warnings) == (DRAWING, [SALVAGE_WARNING])
 
 
 @pytest.mark.asyncio
