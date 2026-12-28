@@ -2,7 +2,7 @@
 
 [English](core640-semantic-spec.md)
 
-**Status: S1–S5 ratificados pelo mantenedor em 2026-12-14; qualificação O1–O7 pendente.**
+**Status: S1–S5 ratificados pelo mantenedor em 2026-12-14; implementação aceita com ressalva em 2026-12-28, com o O7 parcial.**
 
 | Seção | Ratificação (2026-12-14) |
 | --- | --- |
@@ -438,15 +438,15 @@ limites:
 - o código piloto existente é alinhado a S1–S5 antes de ser ligado ao fluxo real;
 - sem ativação em produção, que exige decisão própria.
 
-**Aceite da implementação, ainda pendente:** qualificar O1–O7 contra a transação/adapter
-real e fixtures históricas retidas, preservando ports de domínio e bancos
-independentes. Limitar contenção, tamanho de transação, resolução de incerteza,
-admissão e storage com limites medidos e justificados. Aprovar provider/corpus
-representativo e caso complementar de replan decorrente de consequência
-separadamente. Fixtures privadas e este PR docs-only não satisfazem esses requisitos.
+**Aceite da implementação:** aceita com ressalva pelo mantenedor em 2026-12-28, para o
+piloto em um único servidor, desligado por padrão, no Core `87c8b34` e na Toolbox
+`295ae54`. A [prova](https://github.com/A11yDevs/acessilia/issues/640#issuecomment-8152634700)
+lista cada oráculo. O1–O6 estão provados por teste, e O3, O5 e O6 também na corrida
+integrada. O O7 é parcial: nenhum teste liga bytes ausentes ou expirados a um efeito
+novo ([#1346](https://github.com/A11yDevs/acessilia/issues/1346)).
 
-**Ainda abertos:** a qualificação O1–O7, limites numéricos além da janela de 7 dias,
-codificação de chave/registro/API, estratégia de migração, combinações suportadas
-de binário/schema/versão, ferramentas e implementação de backup, o provider do
-piloto e a matriz final de qualificação #640/#735. Esta especificação não declara
-ativação, deploy, conclusão de gate nem aceite de AEP.
+**Ainda abertos:** o restante do O7, a volta para uma versão anterior do Core, que não
+foi demonstrada, e a estratégia de migração. O provider, a combinação suportada e os
+limites numéricos da 0.3.0 estão em
+[os limites aprovados para a 0.3.0](../logical-commitment-pilot.pt-br.md#os-limites-aprovados-para-a-030).
+Esta especificação não declara ativação, deploy, conclusão de gate nem aceite de AEP.
