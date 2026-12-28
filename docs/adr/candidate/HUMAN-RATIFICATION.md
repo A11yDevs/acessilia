@@ -3,7 +3,7 @@
 You can also read this documentation in **Brazilian Portuguese**: [português brasileiro](HUMAN-RATIFICATION.pt-br.md)
 
 - **Parent ADR:** [ADR-0044](../0044-recoverable-identified-operations.md) ([português brasileiro](../0044-recoverable-identified-operations.pt-br.md))
-- **Candidate ADR Status:** `Proposed` (unchanged — ADR-0044; PR #1083)
+- **Candidate ADR Status:** `Proposed` when this record was written (PR #1083); Accepted on 2026-12-28 for the single-host pilot
 - **Ratification Scope:** Single-host pilot only (`0.3.0`)
 - **Date:** 2026-12-06
 - **Related Issues:** Toolbox [#255](https://github.com/A11yDevs/acessilia-toolbox/issues/255); Core [#632](https://github.com/A11yDevs/acessilia/issues/632), [#639](https://github.com/A11yDevs/acessilia/issues/639), [#640](https://github.com/A11yDevs/acessilia/issues/640), [#735](https://github.com/A11yDevs/acessilia/issues/735), [#908](https://github.com/A11yDevs/acessilia/issues/908), [#1068](https://github.com/A11yDevs/acessilia/issues/1068)
