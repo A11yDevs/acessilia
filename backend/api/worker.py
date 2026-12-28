@@ -51,6 +51,7 @@ from acessilia_core.i18n.stage_messages import (
     STAGE_CANCELLATION_WAITING,
     STAGE_CANCELLED_BY_USER,
     STAGE_CANCELLED_IN_QUEUE,
+    STAGE_JOB_SUSPENDED,
     STAGE_PENDING_UPLOAD_MISSING,
     STAGE_PROCESSING_COMPLETED,
     STAGE_PROCESSING_FAILURE,
@@ -1058,9 +1059,7 @@ class JobExecutor:
         self, task_id: str, attempt_id: str | None, outcome: RunOutcome,
         error: ToolboxRecoveryRequired,
     ) -> None:
-        state_manager.errar(
-            task_id, t("Automatic recovery suspended. Reconciliation or a new submission is required.")
-        )
+        state_manager.errar(task_id, t(STAGE_JOB_SUSPENDED))
         task = state_manager.obter(task_id)
         if task is None:
             raise RuntimeError("Cannot persist recovery suspension without the job")

@@ -4,6 +4,16 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
+### The comparison of the two extractions keeps the answer it received
+
+- `document.fusion.compare@1` closed its HTTP client on a second event loop. With a
+  connection the Toolbox keeps alive, the close raised `Event loop is closed` and the
+  answer already received was thrown away, so the reading order, the choice of tables, the
+  rescue of omitted text and the filter before the judge were refused. A refused choice of
+  tables could fail the whole document.
+- The client is now closed on the event loop that opened it, and a test makes the call over
+  a real kept-alive connection.
+
 ### Pictures of a document are sent to the vision model at up to 1280 pixels (#370)
 
 - The longest side of a picture crop is 1280 pixels instead of 2000 when the source is a
@@ -39,6 +49,14 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   search for the refused ones ended early. The job adds it to `avisos`.
 - A resumed job no longer restores `erros`: it delivers every file again, so a notice of the
   interrupted delivery could be false.
+
+### A job that stops and cannot go on says so in the reader's language
+
+- After a restart, a job that cannot prove what the Toolbox already ran is suspended. Its
+  error was an English sentence about reconciliation; it now says that the processing was
+  interrupted and that the file must be sent again. When a job is suspended does not change.
+- The answer to an empty upload is translated too, and a test fails if a phrase is written
+  straight in `t("...")` without being in the catalog.
 
 ### No wait before asking again for an invalid answer (#370)
 

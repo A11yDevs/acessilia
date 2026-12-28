@@ -6,6 +6,8 @@ from types import SimpleNamespace
 import pytest
 
 from acessilia_core.hashing import file_sha256
+from acessilia_core.i18n import t
+from acessilia_core.i18n.stage_messages import STAGE_JOB_SUSPENDED
 from acessilia_core.manifest.toolbox_docstruct_capabilities import request_digest
 from acessilia_core.manifest.toolbox_extractor import ToolboxManifestExtractor
 from acessilia_core.pipeline.checkpointing import RunCheckpoints
@@ -212,6 +214,7 @@ async def test_recovered_worker_never_readmits_an_operation(
     record = load_record(TASK)
     assert record["status"]["status"] == "error"
     assert record["status"]["recovery_required"]
+    assert t(STAGE_JOB_SUSPENDED) in record["status"]["erros"][0]
     assert source.exists() and job_checkpoint.resumable(TASK)
     entry = journal.lookup(TASK, "primary")
     assert entry.is_proven_absent if scenario in {"journal_expired", "unattempted"} else entry.entry.operation_id == OP

@@ -85,6 +85,12 @@ STAGE_RESTART_INTERRUPTED = 'Processing interrupted by restart'
 
 STAGE_RESTART_RESUBMIT = 'Processing interrupted by restart; submit again'
 
+#: Job error when it stopped and cannot tell what the Toolbox already ran, so it
+#: does not go on by itself: after a restart, a lost answer or a restored database.
+STAGE_JOB_SUSPENDED: str = (
+    "Processing was interrupted and cannot continue by itself. Submit the file again."
+)
+
 STAGE_PENDING_UPLOAD_MISSING = 'Pending upload no longer exists'
 #: PDDL-pipeline stage while the generated plan is executed for real (PDDL_EXECUTE_DRY_RUN=false).
 STAGE_EXECUTING_PLAN: str = "Executing the plan..."
