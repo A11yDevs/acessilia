@@ -62,6 +62,14 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   value is retained as `metadata["original_parent_ref"]`.
 - The `document.fusion.compare@1` contract is unchanged.
 
+### The table prompt says what is a header and what is data (#1330)
+
+- `regiao_tabela.md` and the `DataCell` schema say when each `scope` applies, that numeric
+  values under a header row are data, and that a table with data never has every cell marked
+  as a header. The model marked all of them on slide 15 of `006`.
+- When it still does, the Toolbox corrects the reading (`docstruct-tables` 1.0.1). With an
+  older Toolbox the reading is delivered as before.
+
 ## 0.3.93 — only the Toolbox marks the implicit products (#1305)
 
 - During the plan, `mathml` and `latex-verbalizer` convert each formula as it is. The
