@@ -40,6 +40,14 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - Um job retomado não restaura mais os `erros`: ele entrega todos os arquivos de novo, e um
   aviso da entrega interrompida poderia ser falso.
 
+### Sem espera antes de repetir uma resposta inválida (#370)
+
+- A segunda passagem das imagens e das regiões de fórmula espera
+  `VISION_RETRY_PASS_DELAY_SECONDS` (60) só quando uma chamada pode ter falhado porque o modelo
+  estava fora do ar. Quando o modelo respondeu a todas, e as respostas eram inválidas ou
+  cortadas, ela pergunta de novo na hora. Com o disjuntor aberto, uma chamada recusada ou
+  qualquer tabela, a espera continua.
+
 ### A conferência de uma região de fórmula tem seu próprio limite de saída
 
 - `ModelConfig.formula_check_max_tokens` (serviço: `FORMULA_CHECK_MAX_TOKENS`, 1000) limita

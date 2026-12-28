@@ -564,7 +564,9 @@ The `media.inspect` capability (provider `pure-media-inspect`, PR
 
   Before a picture, a table or the check of a formula region is left that way, its
   stage tries it once more: after `VISION_RETRY_PASS_DELAY_SECONDS` (60), the objects
-  left without a usable answer are sent again, one at a time. A formula check whose
+  left without a usable answer are sent again, one at a time. There is no wait when every
+  picture or formula region got an answer that was only invalid or cut off, because the
+  model is up; tables always wait. A formula check whose
   answer was cut off is not. The formula regions still unchecked are listed, with their
   pages, in the job's `avisos`, in the result e-mail and in Telegram. A provider
   that keeps failing is not called for every object: after

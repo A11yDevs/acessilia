@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from acessilia_core.agents.provider_breaker import ProviderBreaker
+from acessilia_core.agents.salvage import is_unusable_answer
 from acessilia_core.config import ToolboxConfig, VisionConfig
 from acessilia_core.i18n import n, t
 from acessilia_core.i18n.log_messages import (
@@ -99,6 +100,7 @@ async def _retry_failed(
     kind: str,
     breaker: ProviderBreaker,
     delay_seconds: int,
+    failure_of: Callable[[ManifestElement], str | None] = lambda _element: None,
 ) -> int:
     """Try once more, one at a time, what a vision stage left without a
     usable answer: the calls the model failed.
@@ -107,12 +109,14 @@ async def _retry_failed(
     slide 10) may be back after a wait. The breaker lets the first try through
     even when open, and a failure of it opens the breaker again, so a provider
     that is still down costs one call, not one per object. The pass waits
-    ``delay_seconds`` first (``VisionConfig.retry_pass_delay_seconds``).
+    ``delay_seconds`` first (``VisionConfig.retry_pass_delay_seconds``), unless
+    ``failure_of`` says that the model answered every one of them, only badly.
     Returns how many objects the pass enriched.
     """
     if not failed:
         return 0
-    delay = max(0, delay_seconds)
+    answered = all(is_unusable_answer(failure_of(element)) for _, element in failed)
+    delay = 0 if answered and not breaker.open else max(0, delay_seconds)
     kind_msgids = _RETRY_PASS_MSGIDS[kind]
     logger.warning(
         n(*kind_msgids, len(failed)).format(count=len(failed), delay=delay)

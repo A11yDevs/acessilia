@@ -40,6 +40,13 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 - A resumed job no longer restores `erros`: it delivers every file again, so a notice of the
   interrupted delivery could be false.
 
+### No wait before asking again for an invalid answer (#370)
+
+- The second pass over pictures and formula regions waits `VISION_RETRY_PASS_DELAY_SECONDS`
+  (60) only when a call may have failed because the model was down. When the model answered
+  every one of them and the answers were invalid or cut off, it asks again at once. An open
+  breaker, a refused call and any table still wait.
+
 ### The check of a formula region has its own output budget
 
 - `ModelConfig.formula_check_max_tokens` (service: `FORMULA_CHECK_MAX_TOKENS`, 1000) caps
