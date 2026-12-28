@@ -3,7 +3,7 @@
 Inglês: [versão em inglês](HUMAN-RATIFICATION.md).
 
 - **ADR principal:** [ADR-0044](../0044-recoverable-identified-operations.pt-br.md) ([versão em inglês](../0044-recoverable-identified-operations.md))
-- **Status da ADR candidata:** `Proposta (Proposed)` (inalterado — ADR-0044; PR #1083)
+- **Status da ADR candidata:** `Proposta (Proposed)` quando este registro foi escrito (PR #1083); aceita em 2026-12-28 para o piloto em um único servidor
 - **Escopo da ratificação:** Apenas piloto single-host (`0.3.0`)
 - **Data:** 2026-12-06
 - **Issues relacionadas:** Toolbox [#255](https://github.com/A11yDevs/acessilia-toolbox/issues/255); Core [#632](https://github.com/A11yDevs/acessilia/issues/632), [#639](https://github.com/A11yDevs/acessilia/issues/639), [#640](https://github.com/A11yDevs/acessilia/issues/640), [#735](https://github.com/A11yDevs/acessilia/issues/735), [#908](https://github.com/A11yDevs/acessilia/issues/908), [#1068](https://github.com/A11yDevs/acessilia/issues/1068)
