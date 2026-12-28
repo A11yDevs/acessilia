@@ -24,6 +24,8 @@ from test_changed_obligations import (
 )
 
 from acessilia_core.execution.models import MethodResult
+from acessilia_core.i18n import t
+from acessilia_core.i18n.obligation_messages import OBLIGATION_NAMES
 from acessilia_core.manifest.models import ObligationAttempt, ProcessingManifest
 from acessilia_core.pipeline.checkpointing import RunCheckpoints
 from acessilia_core.pipeline.obligations import _discovered_roots, replan_roots
@@ -84,7 +86,7 @@ def test_a_critical_failure_left_out_fails_the_job_after_the_discovery(monkeypat
     calls: list[str] = []
     orchestrator, manifest = _job(calls, max_replans=0, failing_kind="review-structure")
 
-    with pytest.raises(RuntimeError, match="review-structure"):
+    with pytest.raises(RuntimeError, match=t(OBLIGATION_NAMES["review-structure"])):
         _run(orchestrator, manifest, tmp_path, monkeypatch)
 
     assert "o-found-1" in calls and "o-bad:alternative-method" not in calls
@@ -102,7 +104,7 @@ def test_a_critical_dependent_never_tried_stays_a_goal(monkeypatch, tmp_path) ->
     manifest.obligations.append(after)
     manifest.summary.obligation_count = len(manifest.obligations)
 
-    with pytest.raises(RuntimeError, match="review-structure"):
+    with pytest.raises(RuntimeError, match=t(OBLIGATION_NAMES["review-structure"])):
         _run(orchestrator, manifest, tmp_path, monkeypatch)
 
     assert "o-found-1" in calls and "o-bad:alternative-method" not in calls and "o-after" not in calls

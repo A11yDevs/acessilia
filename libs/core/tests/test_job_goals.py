@@ -17,6 +17,8 @@ from pddl_support import (
 
 from acessilia_core.execution.executor import ExecutionResume
 from acessilia_core.execution.models import ExecutionStepResult, MethodResult
+from acessilia_core.i18n import t
+from acessilia_core.i18n.obligation_messages import OBLIGATION_NAMES
 from acessilia_core.manifest.models import ProcessingManifest
 from acessilia_core.manifest.schema import validate_manifest
 from acessilia_core.pipeline.obligations import (
@@ -126,7 +128,7 @@ def test_a_completed_partial_plan_does_not_allow_an_open_critical_goal_to_be_del
     after, report = _executor([]).execute(plan, manifest)
 
     assert report.status == "completed"
-    with pytest.raises(RuntimeError, match="review-structure"):
+    with pytest.raises(RuntimeError, match=t(OBLIGATION_NAMES["review-structure"])):
         PddlAccessibilityOrchestrator._check_unsatisfied(after, report)
 
 

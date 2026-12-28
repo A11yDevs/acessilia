@@ -30,6 +30,16 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - Um job retomado não restaura mais os `erros`: ele entrega todos os arquivos de novo, e um
   aviso da entrega interrompida poderia ser falso.
 
+### O que ficou em aberto aparece nas palavras do leitor
+
+- Os `avisos` do job, o e-mail de resultado e o erro de um job que falhou citavam o que ficou
+  em aberto pelo identificador do domínio de planejamento, como em `adjudicate-page (página 1)`.
+  Agora dizem "diferenças entre duas leituras da página (página 1)", no idioma do servidor.
+- `i18n/obligation_messages.py` tem o nome de cada tipo que pode ficar em aberto. Os
+  identificadores continuam em `canonical_metadata.pddl_unsatisfied_obligations`.
+- `canonical_metadata.pddl_unsatisfied_summary` mantém o lugar e o significado; só o texto
+  muda. Quem procurava um tipo nele deve ler `pddl_unsatisfied_obligations`.
+
 ### A conferência de uma região de fórmula tem seu próprio limite de saída
 
 - `ModelConfig.formula_check_max_tokens` (serviço: `FORMULA_CHECK_MAX_TOKENS`, 1000) limita

@@ -171,6 +171,18 @@
       "path": "/metadata/pddl_unsatisfied_obligations/0/last_message",
       "was": "Escalated to human review: no automated method satisfied describe-image (obligation-describe-image-pic2)",
       "reason": "core 0.3.70 (#804): an attempt's message may quote an exception, so it stays in the manifest; the open obligation still tells its kind, status, last method and recovery"
+    },
+    {
+      "kind": "changed",
+      "path": "/metadata/pddl_unsatisfied_summary",
+      "expected": "What could not be settled automatically: image description (page 1)",
+      "reason": "#1331: the warning names the open work in the reader's words, no longer by its obligation kind"
+    },
+    {
+      "kind": "changed",
+      "path": "/technical_warnings/0",
+      "expected": "What could not be settled automatically: image description (page 1)",
+      "reason": "#1331: the warning names the open work in the reader's words, no longer by its obligation kind"
     }
   ],
   "text-normalization": [
@@ -246,8 +258,8 @@
     {
       "kind": "changed",
       "path": "/metadata/pddl_unsatisfied_summary",
-      "expected": "Selected obligations not satisfied: verbalize-formula (page 1)",
-      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+      "expected": "What could not be settled automatically: formula reading (page 1)",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person; #1331: the warning names the open work in the reader's words, no longer by its obligation kind"
     },
     {
       "kind": "removed",
@@ -285,8 +297,8 @@
     {
       "kind": "added",
       "path": "/technical_warnings/0",
-      "expected": "Selected obligations not satisfied: verbalize-formula (page 1)",
-      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person"
+      "expected": "What could not be settled automatically: formula reading (page 1)",
+      "reason": "core 0.3.75 (#1068): this case gives its formula no reading, so the text layer is delivered as a paragraph with a notice instead of being converted as if it were LaTeX, and the conversion is left open for a person; #1331: the warning names the open work in the reader's words, no longer by its obligation kind"
     },
     {
       "kind": "added",

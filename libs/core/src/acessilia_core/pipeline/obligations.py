@@ -11,13 +11,16 @@ import json
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
-from acessilia_core.execution.messages import EXE_COMPLETED_OBLIGATIONS_UNSATISFIED
 from acessilia_core.execution.models import (
     BUDGET_DEFERRED_FAILURE_KINDS,
     ExecutionReport,
     ExecutionStepResult,
 )
 from acessilia_core.i18n import t
+from acessilia_core.i18n.obligation_messages import (
+    MSG_OPEN_OBLIGATIONS,
+    OBLIGATION_NAMES,
+)
 from acessilia_core.i18n.stage_messages import STAGE_PAGE_UNKNOWN
 from acessilia_core.manifest.models import Obligation, ProcessingManifest
 from acessilia_core.manifest.retired import RetiredAuditCallback
@@ -339,9 +342,9 @@ def replan_roots(
 
 
 def _unsatisfied_summary(manifest: ProcessingManifest) -> str:
-    """The open obligations grouped by kind with their pages.
+    """The open obligations by the name the reader knows, with their pages.
 
-    "refine-reading-order (pages 1, 7, 11); describe-image (page 18)" instead of
+    "reading order (pages 1, 7, 11); image description (page 18)" instead of
     one id per obligation, each listing every target element.
     """
     pages: dict[str, set[int]] = {}
@@ -350,16 +353,17 @@ def _unsatisfied_summary(manifest: ProcessingManifest) -> str:
         numbers = {
             page for page in _obligation_pages(manifest, obligation.id) if page
         }
-        pages.setdefault(obligation.kind, set()).update(numbers)
+        name = OBLIGATION_NAMES.get(obligation.kind, obligation.kind)
+        pages.setdefault(name, set()).update(numbers)
         if not numbers:
-            unknown.add(obligation.kind)
+            unknown.add(name)
     groups = []
-    for kind, numbers in pages.items():
+    for name, numbers in pages.items():
         labels = [_pages_label(numbers)] if numbers else []
-        if kind in unknown:
+        if name in unknown:
             labels.append(t(STAGE_PAGE_UNKNOWN))
-        groups.append(f"{kind} ({', '.join(labels)})")
-    return t(EXE_COMPLETED_OBLIGATIONS_UNSATISFIED).format(unsatisfied="; ".join(groups))
+        groups.append(f"{t(name)} ({', '.join(labels)})")
+    return t(MSG_OPEN_OBLIGATIONS).format(items="; ".join(groups))
 
 
 def _obligation_pages(manifest: ProcessingManifest, obligation_id: str) -> list[int | None]:
