@@ -2,7 +2,7 @@
 
 [Brazilian Portuguese](core640-semantic-spec.pt-br.md)
 
-**Status: S1–S5 ratified by the maintainer on 2026-12-14; O1–O7 qualification pending.**
+**Status: S1–S5 ratified by the maintainer on 2026-12-14; implementation accepted with a reservation on 2026-12-28, with O7 partial.**
 
 | Section | Ratification (2026-12-14) |
 | --- | --- |
@@ -424,16 +424,16 @@ limits:
   flow;
 - no activation in production, which needs its own decision.
 
-**Implementation acceptance, still pending:** qualify O1–O7 against the real
-transaction/adapter and retained historical fixtures, preserving domain ports and
-independent databases. Bound
-contention, transaction size, uncertainty resolution, admission and storage with
-measured justified limits. Approve the representative provider/corpus and the
-complementary consequence-driven replan case separately. Private fixtures and
-this docs-only PR cannot satisfy those requirements.
+**Implementation acceptance:** accepted with a reservation by the maintainer on
+2026-12-28, for the single-host pilot, off by default, at Core `87c8b34` and Toolbox
+`295ae54`. The [evidence](https://github.com/A11yDevs/acessilia/issues/640#issuecomment-8152634700)
+lists each oracle. O1–O6 are proven by tests, and O3, O5 and O6 also in the
+integrated run. O7 is partial: no test ties missing or expired bytes to a new effect
+([#1346](https://github.com/A11yDevs/acessilia/issues/1346)).
 
-**Still open:** O1–O7 qualification, numerical bounds other than the 7-day window,
-key/record/API encoding, migration strategy, supported binary/schema/version
-combinations, backup tooling and implementation, the pilot provider, and the final
-#640/#735 qualification matrix. This specification declares no activation,
-deployment, gate completion or AEP acceptance.
+**Still open:** the rest of O7, the return to an earlier Core version, which was not
+demonstrated, and the migration strategy. The provider, the supported combination and
+the numerical bounds of 0.3.0 are in
+[the envelope approved for 0.3.0](../logical-commitment-pilot.md#the-envelope-approved-for-030).
+This specification declares no activation, deployment, gate completion or AEP
+acceptance.
