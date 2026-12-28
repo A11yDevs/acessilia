@@ -22,7 +22,7 @@ The agents it asks (the vision or the data agent) live in the core, in
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from pathlib import Path
 from typing import Any, Literal
 
@@ -64,6 +64,10 @@ from acessilia_core.pipeline.enrichment.common import (
     element_crop_page,
     fallback_page_number,
     should_retry_vision_failure,
+)
+from acessilia_core.pipeline.enrichment.image_only_tables import (
+    MAX_IMAGE_TABLE_REREADS,
+    NO_TEXT_LAYER,
 )
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id
@@ -273,6 +277,7 @@ async def _enrich_table_structures(
     on_progress: Callable[[], Awaitable[None]] | None = None,
     targets: frozenset[str] | None = None,
     assessment: TableAssessOutcome | None = None,
+    image_only: Mapping[str, str] | None = None,
     ports: RunPorts | None = None,
 ) -> int:
     """Read the tables without a usable structure, or garbled ones, from their
@@ -281,6 +286,8 @@ async def _enrich_table_structures(
 
     ``assessment`` is the garble answer the method already got, so one run
     asks the capability once (CA11); a direct call without it asks here.
+    ``image_only`` names the structured tables with no text under them
+    (``image_only_tables``), read again beside the garbled ones.
     """
     if assessment is None:
         assessment = await assess_table_garble(
@@ -294,8 +301,9 @@ async def _enrich_table_structures(
         manifest,
         visual_review=vision.table_visual_review,
         targets=targets,
-        assessed=assessment.garbled,
+        assessed={**(image_only or {}), **assessment.garbled},
     )
+    garbled = _within_image_table_limit(table_elements, garbled)
     if not table_elements:
         return 0
 
@@ -333,6 +341,26 @@ async def _enrich_table_structures(
     return enriched
 
 
+def _within_image_table_limit(
+    table_elements: list[ManifestElement], garbled: dict[str, str]
+) -> dict[str, str]:
+    """Drop, in place, the image-only tables over the document's limit.
+
+    They keep their first reading, with why, so the reader is told."""
+    over = [
+        element for element in table_elements if garbled.get(element.id) == NO_TEXT_LAYER
+    ][MAX_IMAGE_TABLE_REREADS:]
+    for element in over:
+        _keep_misread_table(
+            element, element.page_number or 0, NO_TEXT_LAYER,
+            f"over the limit of {MAX_IMAGE_TABLE_REREADS} tables per document",
+            _table_review_attempts(element, 0),
+        )
+    left_out = {element.id for element in over}
+    table_elements[:] = [e for e in table_elements if e.id not in left_out]
+    return {key: reason for key, reason in garbled.items() if key not in left_out}
+
+
 def _tables_to_read(
     manifest: ProcessingManifest,
     *,
@@ -347,7 +375,8 @@ def _tables_to_read(
     (rows collapsed into one, cells doubled): it has structure but not the right
     one, and ``assessed`` maps its id to the reason the capability gave
     (``assess_garble``). The map comes from the remote assessment, never from a
-    local computation; without one, a structured table is simply left alone.
+    local computation, plus the image-only tables (``image_only_tables``);
+    without one, a structured table is simply left alone.
     ``targets`` keeps only those tables; ``None`` keeps every table (an empty
     set keeps none).
     """
@@ -412,7 +441,9 @@ async def _read_table(
     """
     data_agent = reader.data_agent
     breaker = reader.breaker
-    attempts = _TABLE_REREAD_ATTEMPTS if reason is not None else 1
+    # An image-only table has a usable reading already: one more is asked, not three.
+    attempts = 1 if reason in (None, NO_TEXT_LAYER) else _TABLE_REREAD_ATTEMPTS
+    min_shared = _IMAGE_TABLE_MIN_SHARED if reason == NO_TEXT_LAYER else _TABLE_REREAD_MIN_SHARED
     table_output = None
     answered = False
     rejected = False
@@ -448,7 +479,7 @@ async def _read_table(
             continue
         if reason is not None:
             disqualified, another = await _table_reread_disqualified(
-                reader, element, candidate.table_rows()
+                reader, element, candidate.table_rows(), min_shared=min_shared
             )
             if disqualified:
                 why = disqualified
@@ -620,19 +651,28 @@ def _keep_misread_table(
 #: words (on 006.pdf the model once returned only the header row).
 _TABLE_REREAD_MIN_SHARED = 0.5
 
+#: The same limit for an image-only table. Here the words themselves are what was
+#: misread ("S2O32 2-" for S₂O₃²⁻), so fewer match: the right reading of 006.pdf,
+#: slide 33, shares 42%.
+_IMAGE_TABLE_MIN_SHARED = 0.3
+
 
 #: Readings asked for a misread table before it is kept as it is.
 _TABLE_REREAD_ATTEMPTS = 3
 
 
 async def _table_reread_disqualified(
-    reader: _TableReader, element: ManifestElement, rows: list[list[str]]
+    reader: _TableReader,
+    element: ManifestElement,
+    rows: list[list[str]],
+    *,
+    min_shared: float = _TABLE_REREAD_MIN_SHARED,
 ) -> tuple[str | None, bool]:
     """Why a new reading of a misread table must not replace it, and whether
     another reading may be tried.
 
     The capability computes the metrics (``compare_reread``); the thresholds
-    (``_TABLE_REREAD_MIN_SHARED``), the precedence and the messages below are
+    (``min_shared``), the precedence and the messages below are
     the Core's, unchanged (spec §5.5). A capability that cannot compare keeps
     the previous table and stops the rereads of this pass: a new execution may
     ask again.
@@ -664,12 +704,12 @@ async def _table_reread_disqualified(
         )
     if not answer.candidate_has_text:
         return "the new reading has no text", True
-    if answer.shared_word_ratio < _TABLE_REREAD_MIN_SHARED:
+    if answer.shared_word_ratio < min_shared:
         return (
             f"only {answer.shared_word_ratio:.0%} of its words are in the table it would replace",
             True,
         )
-    if answer.kept_word_ratio < _TABLE_REREAD_MIN_SHARED:
+    if answer.kept_word_ratio < min_shared:
         return (
             f"it keeps only {answer.kept_word_ratio:.0%} of the words of the table it would replace",
             True,

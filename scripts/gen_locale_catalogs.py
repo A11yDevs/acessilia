@@ -377,6 +377,7 @@ from acessilia_core.pipeline.assembly_messages import (
     MSG_CHECK_ORIGINAL_PAGES,
     MSG_CODE_WITHOUT_INDENTATION,
     MSG_FORMULA_REGIONS_NOT_CHECKED,
+    MSG_IMAGE_TABLES_NOT_READ_AGAIN,
     MSG_LETTERHEAD_TEXT,
     MSG_SCENE_TEXT_IN_PICTURE,
     MSG_TABLES_WITH_UNEVEN_ROWS,
@@ -2541,6 +2542,15 @@ PLURAL_MESSAGES: tuple[tuple[tuple[str, str], dict[str, tuple[str, str]]], ...] 
             "pt_BR": (
                 "{count} região lida como fórmula não pôde ser conferida: pode ser um desenho.",
                 "{count} regiões lidas como fórmulas não puderam ser conferidas: podem ser desenhos.",
+            )
+        },
+    ),
+    (
+        MSG_IMAGE_TABLES_NOT_READ_AGAIN,
+        {
+            "pt_BR": (
+                "{count} tabela que é só uma imagem não pôde ser lida de novo: potências, índices e sinais podem estar errados.",
+                "{count} tabelas que são só imagens não puderam ser lidas de novo: potências, índices e sinais podem estar errados.",
             )
         },
     ),

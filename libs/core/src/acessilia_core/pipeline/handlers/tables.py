@@ -6,7 +6,8 @@ the document's ``enrich-tables`` obligation, so the plan chooses, orders and
 accounts them (``docs/architecture/workflow-actions.md``):
 
 - ``_enrich_table_structures`` reads, with the ``DataAgent``, the tables
-  without a usable structure and the garbled ones, with its single retry pass;
+  without a usable structure, the garbled ones and the ones that are only an
+  image (``image_only_tables``), with its single retry pass;
 - ``_mark_table_inline_math`` then marks the inline math of every table's
   cells through ``document.math.mark_inline@1`` (#1132), an optional call:
   when its catalogue does not offer it, the cells' math is recorded
@@ -34,6 +35,7 @@ rejected a target (``failure_kind="admission_rejected"``, #828).
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 
 from acessilia_core.config import CoreConfig
@@ -44,6 +46,7 @@ from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.manifest.toolbox_table_normalize import TableAssessOutcome
 from acessilia_core.pipeline.elements import _table_element_has_structured_content
 from acessilia_core.pipeline.enrichment.common import run_breaker
+from acessilia_core.pipeline.enrichment.image_only_tables import image_only_tables
 from acessilia_core.pipeline.enrichment.inline_math import (
     _mark_table_inline_math,
     inline_math_detection_status,
@@ -76,6 +79,7 @@ async def _enrich_tables(
     obligation_id: str,
     *,
     assessment: TableAssessOutcome | None = None,
+    image_only: Mapping[str, str] | None = None,
 ) -> int:
     """Read, then mark: the order of the steps before planning, kept (step 6
     runs after step 5, which can replace a table's cells). Returns the runs of
@@ -100,6 +104,7 @@ async def _enrich_tables(
         # Each table read is saved into the execution checkpoint (#836).
         on_progress=step_checkpoint(ports, manifest, obligation_id),
         assessment=assessment,
+        image_only=image_only,
         ports=ports,
     )
     if assessment is not None:
@@ -160,11 +165,20 @@ def _handle_table_enrichment_method(
             ports=ports,
         )
     )
+    image_only = (
+        run_sync(
+            image_only_tables(
+                manifest, Path(manifest.source.path), targets=targets, toolbox=config.toolbox
+            )
+        )
+        if config.vision.table_visual_review
+        else {}
+    )
     needing, _ = _tables_to_read(
         manifest,
         visual_review=config.vision.table_visual_review,
         targets=targets,
-        assessed=assessment.garbled,
+        assessed={**image_only, **assessment.garbled},
     )
     needing_ids = [element.id for element in needing]
     marked = run_sync(
@@ -176,6 +190,7 @@ def _handle_table_enrichment_method(
             targets,
             obligation_id,
             assessment=assessment,
+            image_only=image_only,
         )
     )
     by_id = {element.id: element for element in manifest.elements}

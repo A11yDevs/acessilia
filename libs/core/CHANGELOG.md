@@ -24,6 +24,18 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 - The crops of tables and formulas are unchanged. Descriptions of pictures whose crop
   gets smaller are asked again once, because the region cache is keyed by the image.
 
+### Tables that are only an image are read again by the vision model (#1364)
+
+- Text recognition does not keep superscripts: on slide 6 of case 006, 10⁸ m was delivered as
+  "108m" and 10¹⁷ m as "1011 m", with no notice. A structured table with no text under it in
+  the PDF, or in a source that is itself an image, is now read again from its image, once.
+  The new reading replaces the recognized text when it shares enough words with it.
+- At most 10 tables of a document are read again for this reason. A table over that limit, or
+  whose new reading failed or was refused, keeps the recognized text, and the reader is told
+  which pages to check (`canonical_metadata.pddl_unread_image_tables`).
+- It follows `TABLE_VISUAL_REVIEW`, like the review of misread tables. Each table takes from
+  one and a half to four minutes on the staging CPU server.
+
 ### The check of the formula regions is tried again, and the reader is told what was not checked (#1341)
 
 - `_classify_formula_regions` has the second pass pictures and tables already had: after
