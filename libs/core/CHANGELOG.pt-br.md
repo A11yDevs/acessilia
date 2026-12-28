@@ -50,6 +50,14 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - Um job retomado não restaura mais os `erros`: ele entrega todos os arquivos de novo, e um
   aviso da entrega interrompida poderia ser falso.
 
+### Um job que para e não pode continuar avisa no idioma do leitor
+
+- Depois de uma reinicialização, um job que não consegue provar o que a Toolbox já executou é
+  suspenso. O erro era uma frase em inglês sobre reconciliação; agora diz que o processamento
+  foi interrompido e que o arquivo deve ser enviado novamente. Quando um job é suspenso não muda.
+- A resposta a um envio vazio também foi traduzida, e um teste falha se uma frase for escrita
+  diretamente em `t("...")` sem estar no catálogo.
+
 ### Sem espera antes de repetir uma resposta inválida (#370)
 
 - A segunda passagem das imagens e das regiões de fórmula espera

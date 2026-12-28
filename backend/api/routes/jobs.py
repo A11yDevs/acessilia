@@ -11,6 +11,7 @@ from acessilia_core.blocking import run_blocking
 from acessilia_core.i18n import t
 from acessilia_core.i18n.log_messages import (
     API_CANCEL_STATE_INVALID,
+    API_EMPTY_FILE,
     API_JOB_QUEUED,
     API_OPTIONS_UNAVAILABLE,
     API_PROMPT_TOO_LONG,
@@ -72,7 +73,7 @@ def _save_upload(upload: UploadFile) -> Path:
                     )
                 buffer.write(chunk)
         if total == 0:
-            raise HTTPException(status_code=400, detail=t("Empty file"))
+            raise HTTPException(status_code=400, detail=t(API_EMPTY_FILE))
     except Exception:
         file_path.unlink(missing_ok=True)
         raise
