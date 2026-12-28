@@ -33,6 +33,10 @@ NOTAS E RODAPÉS:
 FORMATO DE SAÍDA:
 - Use rows para preservar a ordem das linhas e cells para preservar a ordem das colunas.
 - Use caption para a legenda da tabela e notes para notas ou rodapés associados, quando existirem.
-- Marque células de cabeçalho com header=true e o scope apropriado.
+- Marque como cabeçalho (header=true) só a célula que dá nome a outras. As demais são dados: header=false e scope="none".
+- Use scope="col" no cabeçalho de uma coluna e scope="colgroup" no que cobre várias colunas (colspan maior que 1).
+- Use scope="row" no cabeçalho de uma linha, em geral na primeira coluna, e scope="rowgroup" no que cobre várias linhas (rowspan maior que 1).
+- Valores numéricos abaixo de uma linha de cabeçalho são dados, nunca cabeçalhos.
+- Nenhuma tabela com dados tem todas as células marcadas como cabeçalho.
 - Informe idioma, confiança e qualquer incerteza em warnings.
 - Não devolva tabela em texto livre ou Markdown.

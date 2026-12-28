@@ -27,7 +27,8 @@ from test_inline_math_marking import (
     _page,
 )
 
-from acessilia_core.i18n import n
+from acessilia_core.i18n import n, t
+from acessilia_core.i18n.obligation_messages import OBLIGATION_NAMES
 from acessilia_core.manifest.derived import content_revision, invalidate_derived_results
 from acessilia_core.manifest.models import validate_obligation_graph
 from acessilia_core.pipeline.document_obligations import (
@@ -504,7 +505,7 @@ def test_a_critical_step_found_with_the_budget_spent_fails_the_job(monkeypatch, 
     fails instead of shipping the table unread."""
     table = build_element("t-added", "table", text="a b", reading_order=2)
 
-    with pytest.raises(RuntimeError, match="enrich-tables"):
+    with pytest.raises(RuntimeError, match=t(OBLIGATION_NAMES["enrich-tables"])):
         _finding_run(monkeypatch, tmp_path, table)
 
 

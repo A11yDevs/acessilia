@@ -4,6 +4,16 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
+### Pictures of a document are sent to the vision model at up to 1280 pixels (#370)
+
+- The longest side of a picture crop is 1280 pixels instead of 2000 when the source is a
+  document. On the staging CPU server, one call took 83 s instead of 132 s for a slide with
+  a chart, whose 20 values were read the same.
+- A source that is itself an image, such as a photo sent through the interface, keeps 2000:
+  in one photo, the description made at 1280 left out a crane.
+- The crops of tables and formulas are unchanged. Descriptions of pictures whose crop
+  gets smaller are asked again once, because the region cache is keyed by the image.
+
 ### The check of the formula regions is tried again, and the reader is told what was not checked (#1341)
 
 - `_classify_formula_regions` has the second pass pictures and tables already had: after
@@ -30,6 +40,13 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 - A resumed job no longer restores `erros`: it delivers every file again, so a notice of the
   interrupted delivery could be false.
 
+### No wait before asking again for an invalid answer (#370)
+
+- The second pass over pictures and formula regions waits `VISION_RETRY_PASS_DELAY_SECONDS`
+  (60) only when a call may have failed because the model was down. When the model answered
+  every one of them and the answers were invalid or cut off, it asks again at once. An open
+  breaker, a refused call and any table still wait.
+
 ### The check of a formula region has its own output budget
 
 - `ModelConfig.formula_check_max_tokens` (service: `FORMULA_CHECK_MAX_TOKENS`, 1000) caps
@@ -45,6 +62,16 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 - A caller that builds `ModelConfig` must give the new field. It takes part in the
   processing identity, so results and enrichment checkpoints stored before are redone.
   Capabilities, schemas and the Toolbox are unchanged.
+
+### Work left open is named in the reader's words
+
+- The job's `avisos`, the result e-mail and the error of a failed job named what a run left
+  open by its identifier in the planning domain, as in `adjudicate-page (page 1)`. They now
+  say "differences between two readings of the page (page 1)", in the server's locale.
+- `i18n/obligation_messages.py` has the name of every kind that can be left open. The
+  identifiers stay in `canonical_metadata.pddl_unsatisfied_obligations`.
+- `canonical_metadata.pddl_unsatisfied_summary` keeps its place and meaning; only its text
+  changes. A caller that looked for a kind in it must read `pddl_unsatisfied_obligations`.
 
 ### Rescue-omitted rejects unreadable replaced-primary evidence (#1231)
 
@@ -67,6 +94,13 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   does not count as content recovery or satisfy the obligation.
 - Public contracts and schemas are unchanged.
 
+### Text only the OCR read in a photo is given as unconfirmed
+
+- Text the OCR read in a photo, and the description does not mention, was added as "Text
+  visible in the image". In a staging run, a photo with no letters got "Aaun". The sentence now
+  says that automatic recognition read it and that it is not confirmed. What is added does
+  not change, so a real sign is not lost.
+
 ### Rescue-omitted restores selected hierarchy links (#1230)
 
 - Rescued elements now rebuild parent links in a second pass, limited to
@@ -87,6 +121,14 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   parent has a different `source_ref`, the reference is aligned and the prior
   value is retained as `metadata["original_parent_ref"]`.
 - The `document.fusion.compare@1` contract is unchanged.
+
+### The table prompt says what is a header and what is data (#1330)
+
+- `regiao_tabela.md` and the `DataCell` schema say when each `scope` applies, that numeric
+  values under a header row are data, and that a table with data never has every cell marked
+  as a header. The model marked all of them on slide 15 of `006`.
+- When it still does, the Toolbox corrects the reading (`docstruct-tables` 1.0.1). With an
+  older Toolbox the reading is delivered as before.
 
 ## 0.3.93 — only the Toolbox marks the implicit products (#1305)
 

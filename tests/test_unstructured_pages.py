@@ -23,6 +23,8 @@ from structure_arrange_support import build_processing_manifest
 
 from acessilia_core.agents.model_calls import current_model_calls
 from acessilia_core.agents.output_schemas import PageInspectionOutput
+from acessilia_core.i18n import t
+from acessilia_core.i18n.obligation_messages import OBLIGATION_NAMES
 from acessilia_core.manifest.builder import (
     UNSTRUCTURED_PAGE_OBLIGATION_KIND,
     UNSTRUCTURED_PAGE_OBSERVATION_KIND,
@@ -636,5 +638,5 @@ def test_a_failed_inspection_fails_the_job(monkeypatch, source_pdf, isolated_art
     manifest, _, _ = _planned_manifest(source_pdf)
     _answer(monkeypatch, error=RuntimeError("vision model unavailable"))
 
-    with pytest.raises(RuntimeError, match=r"inspect-unstructured-page \("):
+    with pytest.raises(RuntimeError, match=t(OBLIGATION_NAMES["inspect-unstructured-page"])):
         _run(monkeypatch, tmp_path, manifest, max_replans=1)

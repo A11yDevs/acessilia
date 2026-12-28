@@ -442,6 +442,7 @@ async def _enrich_picture_descriptions(
         kind="pictures",
         breaker=breaker,
         delay_seconds=vision.retry_pass_delay_seconds,
+        failure_of=lambda element: element.metadata.get("vision_failure_detail"),
     )
     # After the folds, which may retype elements: a second ownership pass. The
     # descriptions stay as folded; the method refuses (D4).

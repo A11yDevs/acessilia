@@ -4,6 +4,16 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 ## Não lançado
 
+### As imagens de um documento vão ao modelo de visão com até 1280 pixels (#370)
+
+- O lado maior do recorte de uma imagem passa de 2000 para 1280 pixels quando a origem é um
+  documento. No servidor de homologação, em CPU, uma chamada levou 83 s em vez de 132 s para
+  um slide com gráfico, cujos 20 valores foram lidos do mesmo jeito.
+- Uma origem que é ela mesma uma imagem, como uma foto enviada pela interface, continua com
+  2000: em uma foto, a descrição feita com 1280 deixou de citar uma grua.
+- Os recortes de tabelas e fórmulas não mudam. As descrições de imagens cujo recorte
+  diminui são pedidas de novo uma vez, porque a chave do cache de regiões é a imagem.
+
 ### A conferência das regiões de fórmula é repetida, e o leitor sabe o que não foi conferido (#1341)
 
 - `_classify_formula_regions` tem a segunda passagem que imagens e tabelas já tinham: depois de
@@ -30,6 +40,14 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - Um job retomado não restaura mais os `erros`: ele entrega todos os arquivos de novo, e um
   aviso da entrega interrompida poderia ser falso.
 
+### Sem espera antes de repetir uma resposta inválida (#370)
+
+- A segunda passagem das imagens e das regiões de fórmula espera
+  `VISION_RETRY_PASS_DELAY_SECONDS` (60) só quando uma chamada pode ter falhado porque o modelo
+  estava fora do ar. Quando o modelo respondeu a todas, e as respostas eram inválidas ou
+  cortadas, ela pergunta de novo na hora. Com o disjuntor aberto, uma chamada recusada ou
+  qualquer tabela, a espera continua.
+
 ### A conferência de uma região de fórmula tem seu próprio limite de saída
 
 - `ModelConfig.formula_check_max_tokens` (serviço: `FORMULA_CHECK_MAX_TOKENS`, 1000) limita
@@ -45,6 +63,16 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - Quem constrói `ModelConfig` precisa informar o novo campo. Ele participa da identidade de
   processamento, então resultados e checkpoints de enriquecimento anteriores são refeitos.
   Capabilities, schemas e a Toolbox não mudam.
+
+### O que ficou em aberto aparece nas palavras do leitor
+
+- Os `avisos` do job, o e-mail de resultado e o erro de um job que falhou citavam o que ficou
+  em aberto pelo identificador do domínio de planejamento, como em `adjudicate-page (página 1)`.
+  Agora dizem "diferenças entre duas leituras da página (página 1)", no idioma do servidor.
+- `i18n/obligation_messages.py` tem o nome de cada tipo que pode ficar em aberto. Os
+  identificadores continuam em `canonical_metadata.pddl_unsatisfied_obligations`.
+- `canonical_metadata.pddl_unsatisfied_summary` mantém o lugar e o significado; só o texto
+  muda. Quem procurava um tipo nele deve ler `pddl_unsatisfied_obligations`.
 
 ### Rescue-omitted rejeita evidências ilegíveis de replaced_primary (#1231)
 
@@ -68,6 +96,13 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   obrigação.
 - Contratos públicos e schemas não foram alterados.
 
+### O texto que só o OCR leu em uma foto é dado como não confirmado
+
+- O texto que o OCR leu em uma foto, e que a descrição não menciona, era acrescentado como
+  "Texto visível na imagem". Em uma execução na homologação, uma foto sem letras recebeu
+  "Aaun". A frase agora diz que o reconhecimento automático leu o texto e que ele não foi
+  confirmado. O que se acrescenta não muda, para não perder um letreiro real.
+
 ### Rescue-omitted restaura vínculos hierárquicos selecionados (#1230)
 
 - Os elementos resgatados agora reconstroem os vínculos com o pai em uma
@@ -90,6 +125,14 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   resgatado tem outro `source_ref`, a referência é alinhada e o valor anterior
   fica registrado em `metadata["original_parent_ref"]`.
 - O contrato `document.fusion.compare@1` não foi alterado.
+
+### O prompt de tabela diz o que é cabeçalho e o que é dado (#1330)
+
+- `regiao_tabela.md` e o schema `DataCell` dizem quando cada `scope` se aplica, que valores
+  numéricos abaixo de uma linha de cabeçalho são dados, e que uma tabela com dados nunca tem
+  todas as células marcadas como cabeçalho. No slide 15 do `006`, o modelo marcou todas.
+- Quando isso ainda acontece, a Toolbox corrige a leitura (`docstruct-tables` 1.0.1). Com uma
+  Toolbox mais antiga, a leitura é entregue como antes.
 
 ## 0.3.93 — só a Toolbox marca os produtos implícitos (#1305)
 

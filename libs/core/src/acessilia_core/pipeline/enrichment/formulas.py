@@ -336,8 +336,8 @@ async def _with_second_pass(
 ) -> None:
     """Check every region at once, then once more the ones an outage left unchecked.
 
-    The calls the model failed or the breaker skipped are tried again after a
-    wait, as for pictures and tables; a cut answer is not (#1341).
+    The calls the model failed or the breaker skipped are tried again, after a
+    wait when it may be down, as for pictures and tables; a cut answer is not (#1341).
     """
     numbered = list(enumerate(candidates, start=1))
     async with propagating_task_group() as group:
@@ -354,6 +354,9 @@ async def _with_second_pass(
         kind="formulas",
         breaker=breaker,
         delay_seconds=delay_seconds,
+        failure_of=lambda element: next(
+            reversed(element.metadata["formula_classification"]["warnings"]), None
+        ),
     )
 
 
