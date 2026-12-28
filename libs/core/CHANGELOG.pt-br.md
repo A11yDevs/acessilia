@@ -37,6 +37,22 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - Os recortes de tabelas e fórmulas não mudam. As descrições de imagens cujo recorte
   diminui são pedidas de novo uma vez, porque a chave do cache de regiões é a imagem.
 
+### Tabelas que são só uma imagem são lidas de novo pelo modelo de visão (#1364)
+
+- O reconhecimento de texto não guarda os expoentes: no slide 6 do caso 006, 10⁸ m foi
+  entregue como "108m" e 10¹⁷ m como "1011 m", sem aviso. Uma tabela estruturada sem texto
+  sob ela no PDF, ou em uma origem que é uma imagem, agora é lida de novo da imagem, uma
+  vez, com até 1280 pixels.
+  A nova leitura substitui o texto reconhecido quando tem palavras suficientes em comum.
+- No máximo 10 tabelas de um documento são lidas de novo por esse motivo. Uma tabela acima do
+  limite, ou cuja nova leitura falhou ou foi recusada, fica com o texto reconhecido, e o
+  leitor é avisado das páginas a conferir (`canonical_metadata.pddl_unread_image_tables`).
+- Quando a Toolbox falha ao ler a camada de texto, nenhuma tabela é lida de novo e o resultado
+  não vai para o cache, então o próximo pedido tenta outra vez. A `document.text.spans` é
+  informada como capacidade opcional de `table-enrichment`.
+- Segue a opção `TABLE_VISUAL_REVIEW`, como a revisão de tabelas mal lidas. Cada tabela leva
+  de um minuto e meio a quatro minutos no servidor de homologação, que usa CPU.
+
 ### A conferência das regiões de fórmula é repetida, e o leitor sabe o que não foi conferido (#1341)
 
 - `_classify_formula_regions` tem a segunda passagem que imagens e tabelas já tinham: depois de

@@ -2822,6 +2822,20 @@ msgstr[1] ""
 
 #, python-brace-format
 msgid ""
+"{count} table that is only an image could not be read again: powers, "
+"indices and signs may be wrong."
+msgid_plural ""
+"{count} tables that are only images could not be read again: powers, "
+"indices and signs may be wrong."
+msgstr[0] ""
+"{count} table that is only an image could not be read again: powers, "
+"indices and signs may be wrong."
+msgstr[1] ""
+"{count} tables that are only images could not be read again: powers, "
+"indices and signs may be wrong."
+
+#, python-brace-format
+msgid ""
 "{count} formula appears as LaTeX source in the PDF/UA, because the PDF "
 "renderer refused it."
 msgid_plural ""

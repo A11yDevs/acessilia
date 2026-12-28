@@ -44,6 +44,10 @@ MSG_FORMULA_REGIONS_NOT_CHECKED: tuple[str, str] = (
     "{count} region read as a formula could not be checked: it may be a drawing.",
     "{count} regions read as formulas could not be checked: they may be drawings.",
 )
+MSG_IMAGE_TABLES_NOT_READ_AGAIN: tuple[str, str] = (
+    "{count} table that is only an image could not be read again: powers, indices and signs may be wrong.",
+    "{count} tables that are only images could not be read again: powers, indices and signs may be wrong.",
+)
 MSG_CHECK_ORIGINAL_PAGES: tuple[str, str] = (
     "Check page {pages} of the original.",
     "Check pages {pages} of the original.",
