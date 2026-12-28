@@ -164,7 +164,7 @@ BHS juntos, com a mesma versão. **Corte o Toolbox primeiro**: o CI confere uma
    O script deriva `release/0.2.0` de `origin/develop`, faz nela o commit do
    aumento de versão (`pyproject.toml` e `uv.lock`) e a publica, num worktree
    temporário: o seu checkout não é tocado. Ele recusa uma versão cuja branch
-   ou tag `v` já existe.
+   ou tag `v` já existe e avisa quando o CI da `develop` não passou.
 
 2. **Durante o BHS**:
    - PRs `fix/*` (ou `hotfix/*`) que corrigem bugs encontrados no staging vão
@@ -185,7 +185,8 @@ BHS juntos, com a mesma versão. **Corte o Toolbox primeiro**: o CI confere uma
    ```
 
    Ele faz checkout e pull da `release/0.2.0`, grava `TRACK_BRANCH` (e
-   `TRACK_TAG`) no `.env` e atualiza, e o staging passa a rodar a imagem
+   `TRACK_TAG`) no `.env`, atualiza e espera os serviços responderem; o staging
+   passa a rodar a imagem
    `release-0.2.0`. Rode `./scripts/ops.sh bhs status` na sua máquina para ver
    o CI, a imagem e os PRs da release.
 
@@ -210,7 +211,9 @@ BHS juntos, com a mesma versão. **Corte o Toolbox primeiro**: o CI confere uma
    `bhs finish` de novo e revise/mescle o PR de sync atualizado. O cleanup se
    recusa a criar a tag ou apagar branches enquanto o head atual da release não
    estiver contido na `develop`, na `main` e no merge registrado da `main`; dois
-   PRs mesclados antes não bastam.
+   PRs mesclados antes não bastam. Ele também recusa uma tag `v0.2.0` que aponte
+   para outro commit que não esse merge. Uma release que não recebeu correção não
+   tem o que levar de volta: o `bhs finish` abre então só o PR para a `main`.
 
    Antes do cleanup, no servidor de homologação, `./scripts/ops.sh track develop`
    volta a rastrear a `develop` (só depois do merge do PR de sync: o `track`
