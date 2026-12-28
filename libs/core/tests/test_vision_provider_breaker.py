@@ -410,20 +410,22 @@ INVALID = "ValidationError: description: Field required"
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "answers, failures, wait",
+    "pictures, answers, failures, wait",
     [
-        ([None, _DESCRIPTION, _DESCRIPTION], ["TimeoutError: no answer"], 5),
+        (2, [None, _DESCRIPTION, _DESCRIPTION], ["TimeoutError: no answer"], 5),
         # The model is up: it answered, only badly.
-        ([None, _DESCRIPTION, _DESCRIPTION], [INVALID], 0),
-        ([None, _DESCRIPTION, _DESCRIPTION], [f"{ANSWER_CUT_OFF}: {INVALID}"], 0),
+        (2, [None, _DESCRIPTION, _DESCRIPTION], [INVALID], 0),
+        (2, [None, _DESCRIPTION, _DESCRIPTION], [f"{ANSWER_CUT_OFF}: {INVALID}"], 0),
         # One picture may have met an outage, so all of them wait.
-        ([None, None, _DESCRIPTION, _DESCRIPTION], [INVALID, "TimeoutError: no answer"], 5),
+        (2, [None, None, _DESCRIPTION, _DESCRIPTION], [INVALID, "TimeoutError: no answer"], 5),
         # Two bad answers in a row open the breaker, which skips the last picture.
-        ([None, None, None], [INVALID, INVALID, INVALID], 5),
+        (3, [None, None, None], [INVALID, INVALID, INVALID], 5),
+        # The same with no picture skipped: only the open breaker asks for the wait.
+        (2, [None, None, None], [INVALID, INVALID, INVALID], 5),
     ],
 )
 async def test_the_second_pass_waits_only_for_a_possible_outage(
-    monkeypatch, tmp_path, answers, failures, wait
+    monkeypatch, tmp_path, pictures, answers, failures, wait
 ):
     waits = []
     left = iter(failures)
@@ -437,7 +439,7 @@ async def test_the_second_pass_waits_only_for_a_possible_outage(
     )
     calls = _vision(monkeypatch, answers, failure=lambda: next(left))
     threshold = 2 if answers[-1] is None else 3
-    manifest = _pictures(3 if answers[-1] is None else 2)
+    manifest = _pictures(pictures)
 
     unrelated_sleep = asyncio.create_task(asyncio.sleep(0))
     try:
