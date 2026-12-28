@@ -908,6 +908,40 @@ async def test_a_looping_description_is_salvaged_without_the_loop(monkeypatch) -
     assert result.language == "und"
 
 
+def test_the_lists_after_a_description_are_bounded_in_the_schema_sent() -> None:
+    properties = VisionOutput.model_json_schema()["properties"]
+
+    assert properties["mentioned_elements"]["maxItems"] == 40
+    assert properties["mentioned_elements"]["items"]["maxLength"] == 80
+    assert properties["warnings"]["maxItems"] == 10
+    assert properties["warnings"]["items"]["maxLength"] == 300
+
+
+def test_lists_over_their_bounds_are_shortened_and_the_answer_is_kept() -> None:
+    output = VisionOutput.model_validate({
+        "kind": "description",
+        "description": "A periodic table.",
+        "language": "en",
+        "confidence": 0.9,
+        "mentioned_elements": ["e" * 500, *(f"element {n}" for n in range(300))],
+        "warnings": ["w" * 5000] * 50,
+    })
+
+    assert output.description == "A periodic table."
+    assert output.mentioned_elements[0] == "e" * 80
+    assert len(output.mentioned_elements) == 40
+    assert output.warnings == ["w" * 300] * 10
+    # A stored answer is validated again when it is read from the cache.
+    assert VisionOutput.model_validate(output.model_dump(mode="json")) == output
+
+
+def test_a_list_with_another_type_is_still_refused() -> None:
+    fields = {"kind": "description", "description": "x", "language": "en", "confidence": 0.9}
+    for value in ("circle", [1], None):
+        with pytest.raises(ValidationError):
+            VisionOutput.model_validate({**fields, "mentioned_elements": value})
+
+
 def test_a_description_over_the_region_budget_is_truncated_and_warns() -> None:
     from acessilia_core.agents.vision_agent import (
         DESCRIPTION_CHARS_PER_TOKEN,

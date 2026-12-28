@@ -14,6 +14,15 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - O cliente agora é fechado no event loop que o abriu, e um teste faz a chamada por uma
   conexão real mantida aberta.
 
+### Uma lista longa depois da descrição não custa mais a resposta da imagem (#370)
+
+- O campo `mentioned_elements` do modelo de visão tem no máximo 40 itens de 80 caracteres, e
+  `warnings`, 10 de 300. Os limites vão no schema, e um servidor que decodifica por ele para
+  ali. Na página 23 do caso 006, uma tabela periódica, o modelo escrevia essas listas até o
+  limite de tokens: as duas tentativas da segunda passada levaram cerca de dez minutos no
+  servidor de homologação, que usa CPU.
+- Se um provedor ignora os limites, as listas são encurtadas e a resposta é mantida.
+
 ### As imagens de um documento vão ao modelo de visão com até 1280 pixels (#370)
 
 - O lado maior do recorte de uma imagem passa de 2000 para 1280 pixels quando a origem é um
