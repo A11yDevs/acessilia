@@ -59,7 +59,6 @@ from acessilia_core.manifest.toolbox_table_normalize import (
 from acessilia_core.pipeline.assembly_messages import TABLE_DETECTED
 from acessilia_core.pipeline.elements import _table_element_has_structured_content
 from acessilia_core.pipeline.enrichment.common import (
-    _TABLE_MAX_SIDE,
     _extract_picture_bytes,
     _retry_failed,
     element_crop_page,
@@ -70,6 +69,10 @@ from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.clients.pdf import RENDER_MEDIA_TYPES
+
+#: Longest side of a table crop: its cells are small text the model must copy, so
+#: it keeps the size the readings were checked at, larger than a picture's.
+_TABLE_MAX_SIDE = 2000
 
 
 class _TableReader:

@@ -98,8 +98,8 @@ async def test_the_table_stage_gives_its_crops_the_run_config(monkeypatch) -> No
         async def process_region(self, **_kwargs):
             return None
 
-    def crop(*_args, toolbox, **_kwargs):
-        seen.append(toolbox)
+    def crop(*_args, toolbox, max_side, **_kwargs):
+        seen.append((toolbox, max_side))
         return b"png", 1
 
     monkeypatch.setattr(table_stage, "DataAgent", Data)
@@ -111,7 +111,9 @@ async def test_the_table_stage_gives_its_crops_the_run_config(monkeypatch) -> No
         models=model_config(),
     )
 
-    assert seen and all(toolbox is RUN for toolbox in seen)
+    assert seen and all(toolbox is RUN for toolbox, _ in seen)
+    # Larger than a document's picture: a table's cells are small text (#370).
+    assert {max_side for _, max_side in seen} == {2000}
 
 
 @pytest.mark.asyncio

@@ -139,11 +139,6 @@ _PICTURE_MAX_SIDE = 1280
 _IMAGE_SOURCE_MAX_SIDE = 2000
 
 
-#: Longest side of a table crop: its cells are small text the model must copy, so
-#: it keeps the size the readings were checked at.
-_TABLE_MAX_SIDE = 2000
-
-
 #: Largest image decoded from a picture's embedded ``src``. A DOCX or HTML
 #: image is the author's file, not a bounded render, so an oversized one is
 #: left undescribed instead of being held in memory and sent to the model.
@@ -221,9 +216,14 @@ def saved_crop_is_readable(element: ManifestElement) -> bool:
     return True
 
 
-def _picture_max_side(media_type: str | None) -> int:
-    """The longest side of a picture crop, by the media type of the source."""
-    if (media_type or "").startswith("image/"):
+def _picture_max_side(source_file: Path, media_type: str | None) -> int:
+    """The longest side of a picture crop, by the media type of the source.
+
+    Without ``media_type`` the file name decides, as it does for the render.
+    """
+    from acessilia_sdk.toolbox import media_type_for
+
+    if (media_type or media_type_for(source_file)).startswith("image/"):
         return _IMAGE_SOURCE_MAX_SIDE
     return _PICTURE_MAX_SIDE
 
@@ -271,7 +271,7 @@ def _extract_picture_bytes(
         )
         return image, 0
 
-    bound = _picture_max_side(media_type) if max_side is None else max_side
+    bound = _picture_max_side(source_file, media_type) if max_side is None else max_side
 
     def render(clip=None, origin: ClipOrigin = "TOPLEFT") -> RenderedPage:
         return _toolbox_render(

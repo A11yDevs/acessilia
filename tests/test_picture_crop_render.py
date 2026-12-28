@@ -10,6 +10,7 @@ ended in error.
 from __future__ import annotations
 
 import io
+from pathlib import Path
 
 import pymupdf
 from PIL import Image
@@ -18,9 +19,9 @@ from acessilia_core.manifest.models import BoundingBox, ManifestElement, Provena
 from acessilia_core.pipeline.enrichment.common import (
     _IMAGE_SOURCE_MAX_SIDE,
     _PICTURE_MAX_SIDE,
-    _TABLE_MAX_SIDE,
     _extract_picture_bytes,
 )
+from acessilia_core.pipeline.enrichment.tables import _TABLE_MAX_SIDE
 from tests.core_config_support import toolbox_config
 
 
@@ -45,6 +46,14 @@ def _picture(width: int, height: int) -> ManifestElement:
             )
         ],
     )
+
+
+def _slides(tmp_path: Path) -> Path:
+    source = tmp_path / "slides.pdf"
+    with pymupdf.open() as document:
+        document.new_page(width=1920, height=1080)
+        document.save(source)
+    return source
 
 
 def test_a_large_standalone_image_is_rendered_below_the_pixel_limit(
@@ -72,10 +81,7 @@ def test_a_large_standalone_image_is_rendered_below_the_pixel_limit(
 
 
 def test_a_large_picture_of_a_document_is_rendered_smaller(fake_toolbox_render, tmp_path):
-    source = tmp_path / "slides.pdf"
-    with pymupdf.open() as document:
-        document.new_page(width=1920, height=1080)
-        document.save(source)
+    source = _slides(tmp_path)
 
     image, page = _extract_picture_bytes(
         source, _picture(1920, 1080), 1, media_type="application/pdf",
@@ -90,12 +96,21 @@ def test_a_large_picture_of_a_document_is_rendered_smaller(fake_toolbox_render, 
 
 
 def test_a_table_crop_keeps_the_size_its_small_text_needs(fake_toolbox_render, tmp_path):
-    source = tmp_path / "page.jpg"
-    Image.new("RGB", (4087, 3072), "white").save(source, "JPEG")
-
+    # A document, whose pictures get the smaller bound: only ``max_side`` gives 2000.
     _extract_picture_bytes(
-        source, _picture(4087, 3072), 1, media_type="image/jpeg",
+        _slides(tmp_path), _picture(1920, 1080), 1, media_type="application/pdf",
         toolbox=toolbox_config(), max_side=_TABLE_MAX_SIDE,
     )
 
     assert fake_toolbox_render.parameters[-1]["max_side"] == _TABLE_MAX_SIDE == 2000
+
+
+def test_the_file_name_tells_an_image_source_without_a_media_type(
+    fake_toolbox_render, tmp_path
+):
+    source = tmp_path / "photo.jpg"
+    Image.new("RGB", (4087, 3072), "white").save(source, "JPEG")
+
+    _extract_picture_bytes(source, _picture(4087, 3072), 1, toolbox=toolbox_config())
+
+    assert fake_toolbox_render.parameters[-1]["max_side"] == _IMAGE_SOURCE_MAX_SIDE
