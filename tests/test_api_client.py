@@ -4,6 +4,7 @@ import httpx
 import pytest
 import respx
 
+from acessilia_core.export import catalog as format_catalog
 from frontend.clients.api_client import ApiClient, ApiError
 
 pytestmark = pytest.mark.asyncio
@@ -71,6 +72,39 @@ async def test_download_file(tmp_path):
     dest = tmp_path / "out" / "doc.pdf"
     path = await client.download_file("tok", "pdf", dest)
     assert path.read_bytes() == b"%PDF-1.4-fake"
+
+
+@pytest.mark.parametrize(
+    "value", ["", "..", "../stats", "a/b", "a?b=1", "a#b", "%2e%2e", "abc\n", "a" * 129]
+)
+@respx.mock
+async def test_unsafe_path_value_sends_no_request(tmp_path, value):
+    route = respx.route().mock(return_value=httpx.Response(200, json={}))
+    client = ApiClient(base_url=BASE, api_key="secret")
+    dest = tmp_path / "out" / "doc.pdf"
+    for call in (
+        lambda: client.get_job_status(value),
+        lambda: client.cancel_job(value),
+        lambda: client.get_download_info(value),
+        lambda: client.download_file(value, "pdf", dest),
+        lambda: client.download_file("tok", value, dest),
+    ):
+        with pytest.raises(ApiError) as exc_info:
+            await call()
+        assert exc_info.value.status_code == 404
+    assert not route.called
+    assert not dest.parent.exists()
+
+
+@pytest.mark.parametrize("format", sorted(format_catalog.DOWNLOAD_MEDIA_TYPES))
+@respx.mock
+async def test_every_catalogue_format_can_be_downloaded(tmp_path, format):
+    token = "0b6f2c1e-6d0f-4d1c-9f5b-2f0c5a7d9e11"
+    respx.get(f"{BASE}/api/v1/download/{token}/{format}").mock(
+        return_value=httpx.Response(200, content=b"data")
+    )
+    path = await ApiClient(base_url=BASE).download_file(token, format, tmp_path / "file")
+    assert path.read_bytes() == b"data"
 
 
 @respx.mock

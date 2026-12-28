@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 
 API_VERSION_PREFIX = "/api/v1"
+_PATH_SEGMENT = r"[A-Za-z0-9_-]{1,128}"
 
 
 class ApiError(Exception):
@@ -42,6 +43,17 @@ class ApiClient:
 
     def _url(self, path: str) -> str:
         return f"{self.base_url}{API_VERSION_PREFIX}{path}"
+
+    @staticmethod
+    def _path_segment(value: str) -> str:
+        """Return ``value`` if it is safe in a URL path, or fail as an unknown resource.
+
+        Ids, tokens and formats can come from a visitor: "..", "/", "?" or "#"
+        would send the request, with this client's credentials, to another API route.
+        """
+        if not re.fullmatch(_PATH_SEGMENT, value):
+            raise ApiError(404, "Not found")
+        return value
 
     @staticmethod
     def _raise_for_status(response: httpx.Response) -> None:
@@ -102,7 +114,7 @@ class ApiClient:
         token = result.get("job_token")
         if (
             not isinstance(task_id, str)
-            or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", task_id)
+            or not re.fullmatch(_PATH_SEGMENT, task_id)
             or (token is not None and not isinstance(token, str))
         ):
             raise ApiError(502, "Invalid job receipt from API")
@@ -118,17 +130,19 @@ class ApiClient:
             self._job_tokens.popitem(last=False)
 
     async def get_job_status(self, task_id: str, job_token: str | None = None) -> dict[str, Any]:
+        segment = self._path_segment(task_id)
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             response = await client.get(
-                self._url(f"/jobs/{task_id}"), headers=self._job_headers(task_id, job_token)
+                self._url(f"/jobs/{segment}"), headers=self._job_headers(task_id, job_token)
             )
         self._raise_for_status(response)
         return self._json_object(response)
 
     async def cancel_job(self, task_id: str, job_token: str | None = None) -> dict[str, Any]:
+        segment = self._path_segment(task_id)
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             response = await client.post(
-                self._url(f"/jobs/{task_id}/cancel"), headers=self._job_headers(task_id, job_token)
+                self._url(f"/jobs/{segment}/cancel"), headers=self._job_headers(task_id, job_token)
             )
         self._raise_for_status(response)
         return self._json_object(response)
@@ -141,9 +155,10 @@ class ApiClient:
         return headers
 
     async def get_download_info(self, token: str) -> dict[str, Any]:
+        segment = self._path_segment(token)
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             response = await client.get(
-                self._url(f"/download/{token}"), headers=self._headers
+                self._url(f"/download/{segment}"), headers=self._headers
             )
         self._raise_for_status(response)
         return self._json_object(response)
@@ -151,11 +166,12 @@ class ApiClient:
     async def download_file(
         self, token: str, format: str, destination: Path
     ) -> Path:
+        path = f"/download/{self._path_segment(token)}/{self._path_segment(format)}"
         destination.parent.mkdir(parents=True, exist_ok=True)
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             async with client.stream(
                 "GET",
-                self._url(f"/download/{token}/{format}"),
+                self._url(path),
                 headers=self._headers,
             ) as response:
                 if response.status_code >= 400:
