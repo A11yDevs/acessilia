@@ -10,6 +10,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -52,17 +53,10 @@ MAX_MENTIONED_ELEMENTS = 40
 MAX_MENTIONED_ELEMENT_CHARS = 80
 MAX_VISION_WARNINGS = 10
 MAX_VISION_WARNING_CHARS = 300
-
-
-def _bounded_texts(value: Any, *, items: int, chars: int) -> Any:
-    """Cut a list of texts to its bounds, for a provider that ignores the schema's.
-
-    These lists are evidence about the description, never its content, so a
-    longer one is shortened instead of costing the whole answer.
-    """
-    if not isinstance(value, list):
-        return value
-    return [item[:chars] if isinstance(item, str) else item for item in value[:items]]
+_VISION_LIST_BOUNDS = {
+    "mentioned_elements": (MAX_MENTIONED_ELEMENTS, MAX_MENTIONED_ELEMENT_CHARS),
+    "warnings": (MAX_VISION_WARNINGS, MAX_VISION_WARNING_CHARS),
+}
 
 
 def _blank_to_none(value: Any) -> Any:
@@ -137,17 +131,18 @@ class VisionOutput(AgentOutput):
         description="Uncertainties such as illegible or partially occluded content.",
     )
 
-    @field_validator("mentioned_elements", mode="before")
+    @field_validator("mentioned_elements", "warnings", mode="before")
     @classmethod
-    def bound_mentioned_elements(cls, value: Any) -> Any:
-        return _bounded_texts(
-            value, items=MAX_MENTIONED_ELEMENTS, chars=MAX_MENTIONED_ELEMENT_CHARS
-        )
+    def bound_lists(cls, value: Any, info: ValidationInfo) -> Any:
+        """Cut a list to its bounds, for a provider that ignores the schema's.
 
-    @field_validator("warnings", mode="before")
-    @classmethod
-    def bound_warnings(cls, value: Any) -> Any:
-        return _bounded_texts(value, items=MAX_VISION_WARNINGS, chars=MAX_VISION_WARNING_CHARS)
+        These lists are evidence about the description, never its content, so a
+        longer one is shortened instead of costing the whole answer.
+        """
+        if not isinstance(value, list):
+            return value
+        items, chars = _VISION_LIST_BOUNDS[info.field_name or ""]
+        return [item[:chars] if isinstance(item, str) else item for item in value[:items]]
 
     @field_validator("formula_latex", mode="before")
     @classmethod
