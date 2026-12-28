@@ -26,6 +26,10 @@ SALVAGE_MIN_CHARS = 40
 #: description is a recovered prefix and not what the model meant to send.
 SALVAGE_WARNING = "description recovered from an answer cut off before its end"
 
+#: Starts the error of a region whose last try was cut off before its end, so
+#: a stage can tell it from a provider that gave nothing.
+ANSWER_CUT_OFF = "answer cut off before its end"
+
 
 @dataclass(frozen=True)
 class RegionOwner:
@@ -111,9 +115,13 @@ async def salvage_truncated_description(
     )
     if not kept:
         return None
+    uncertain = re.search(r'"classification_uncertain"\s*:\s*true\b', raw) is not None
     language = re.search(r'"language"\s*:\s*"([A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*)"', raw)
     return VisionOutput(
         kind="description",
+        # The cut answer's own doubt goes with it: dropping it would turn a
+        # region the model could not classify into a confirmed drawing.
+        classification_uncertain=uncertain,
         description=text,
         language=language.group(1) if language else "und",
         confidence=0.0,
@@ -121,13 +129,26 @@ async def salvage_truncated_description(
     )
 
 
+def is_cut_off(error: BaseException) -> bool:
+    """Whether ``error`` is an answer whose JSON ended before it was complete."""
+    return isinstance(error, ValidationError) and _cut_json(error) is not None
+
+
 def _cut_answer(error: ValidationError) -> str | None:
     """The raw answer, when it is a description whose JSON was cut off."""
+    raw = _cut_json(error)
+    if raw is None or not re.search(r'"kind"\s*:\s*"description"', raw):
+        return None
+    return raw
+
+
+def _cut_json(error: ValidationError) -> str | None:
+    """The raw answer, of any kind, when its JSON was cut off."""
     for item in error.errors():
         cause = str((item.get("ctx") or {}).get("error", ""))
         raw = item.get("input")
         if item["type"] == "json_invalid" and cause.startswith("EOF while parsing") and isinstance(raw, str):
-            return raw if re.search(r'"kind"\s*:\s*"description"', raw) else None
+            return raw
     return None
 
 

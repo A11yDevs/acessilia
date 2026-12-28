@@ -4,6 +4,21 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 ## Não lançado
 
+### A conferência de uma região de fórmula tem seu próprio limite de saída
+
+- `ModelConfig.formula_check_max_tokens` (serviço: `FORMULA_CHECK_MAX_TOKENS`, 1000) limita
+  cada tentativa de conferir se uma região contém matemática. Ela usava o limite geral
+  (4096): em uma execução do `006` na homologação, uma fórmula fez o modelo se repetir até
+  esse limite, duas vezes, e segurou o job por 16,7 minutos.
+- Uma resposta cortada antes do fim é registrada como `answer_truncated`, não mais como
+  `model_failed`, nunca é usada como fórmula e continua marcando a execução como degradada.
+  A fórmula segue para `math.recognize`, como antes.
+- Uma descrição recuperada mantém o `classification_uncertain` da resposta: a região vai
+  para revisão humana em vez de virar um desenho confirmado.
+- Quem constrói `ModelConfig` precisa informar o novo campo. Ele participa da identidade de
+  processamento, então resultados e checkpoints de enriquecimento anteriores são refeitos.
+  Capabilities, schemas e a Toolbox não mudam.
+
 ### Rescue-omitted rejeita evidências ilegíveis de replaced_primary (#1231)
 
 - `rescue-omitted` agora distingue uma página legível sem conteúdo omitido de

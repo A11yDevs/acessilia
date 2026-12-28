@@ -39,8 +39,10 @@ from acessilia_core.agents.prompt_tools import (
     load_system_prompt,
 )
 from acessilia_core.agents.salvage import (
+    ANSWER_CUT_OFF,
     RegionOwner,
     SalvageRefused,
+    is_cut_off,
     salvage_truncated_description,
 )
 from acessilia_core.cache_keys import options_cache_key
@@ -150,6 +152,23 @@ def _build_region_prompt(
     return f"{prompt}\n\n{VISION_SCHEMA_INSTRUCTION}"
 
 
+def _region_max_tokens(
+    classification: str, full_budget: bool, models: ModelConfig
+) -> int | None:
+    """The output budget of one try, or ``None`` for the general one.
+
+    A whole page, or a region inspected for review-structure (scanned text, a
+    table), may need the general budget to be transcribed; a picture gets a
+    smaller one, which also bounds what a degenerate try costs. Checking a
+    formula candidate has its own, whatever the caller asks.
+    """
+    if classification == "formula_candidate":
+        return models.formula_check_max_tokens
+    if full_budget or classification.startswith("full_page"):
+        return None
+    return models.vision_region_max_tokens
+
+
 async def _get_cached_vision_output(
     region_cache: RegionCache | None, image_bytes: bytes, cache_extra: str
 ) -> VisionOutput | None:
@@ -197,7 +216,8 @@ async def _handle_describe_region_error(
         )
         return salvaged
     if errors is not None:
-        errors.append(failure_summary(error) + refusal)
+        cut = f"{ANSWER_CUT_OFF}: " if is_cut_off(error) else ""
+        errors.append(cut + failure_summary(error) + refusal)
     logger.critical(
         t(LOG_VISION_AGENT_REGION_ERROR).format(
             page_num=page_num,
@@ -285,14 +305,7 @@ class VisionAgent:
             custom_prompt=custom_prompt,
             surrounding_text=surrounding_text,
         )
-        # A whole page, or a region inspected for review-structure (scanned text,
-        # a table), may need the general budget to be transcribed; a picture
-        # gets the smaller one, which also bounds what a degenerate try costs.
-        max_tokens = (
-            None
-            if full_budget or classification.startswith("full_page")
-            else self.models.vision_region_max_tokens
-        )
+        max_tokens = _region_max_tokens(classification, full_budget, self.models)
         context_retry_max_tokens = _context_retry_max_tokens(
             classification, max_tokens, self.models.vision_region_max_tokens
         )

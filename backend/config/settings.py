@@ -172,6 +172,12 @@ class Settings:
     vision_region_max_tokens: int = field(
         default_factory=lambda: int(os.getenv("VISION_REGION_MAX_TOKENS", "2000"))
     )
+    # Output cap of one try at checking whether a formula region holds
+    # mathematics. The check gets at most two answer tries, so a model stuck
+    # repeating itself costs a region at most twice this.
+    formula_check_max_tokens: int = field(
+        default_factory=lambda: int(os.getenv("FORMULA_CHECK_MAX_TOKENS", "1000"))
+    )
     # How many picture descriptions run concurrently inside one job. It bounds
     # the load on the model provider: 2 is safe for rate-limited hosted APIs
     # and for a local Ollama (whose server queues anything beyond its own
@@ -856,6 +862,10 @@ class Settings:
         if self.model_call_workers < 1:
             raise ValueError(
                 f"MODEL_CALL_WORKERS must be positive, got {self.model_call_workers}"
+            )
+        if self.formula_check_max_tokens < 1:
+            raise ValueError(
+                f"FORMULA_CHECK_MAX_TOKENS must be positive, got {self.formula_check_max_tokens}"
             )
         if self.vision_concurrency < 1:
             raise ValueError(

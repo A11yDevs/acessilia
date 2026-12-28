@@ -43,7 +43,7 @@ from typing import Any
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
 from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.agents.provider_breaker import ProviderBreaker
-from acessilia_core.agents.salvage import RegionOwner
+from acessilia_core.agents.salvage import ANSWER_CUT_OFF, RegionOwner
 from acessilia_core.agents.vision_agent import VisionAgent
 from acessilia_core.blocking import run_blocking
 from acessilia_core.config import (
@@ -218,6 +218,12 @@ def _escalate_unresolved_formula(
     manifest.summary.obligation_count = len(manifest.obligations)
 
 
+def _unusable_reason(errors: list[str]) -> str:
+    """Why a check that reached the model gave no usable answer."""
+    cut = bool(errors) and errors[-1].startswith(ANSWER_CUT_OFF)
+    return "answer_truncated" if cut else "model_failed"
+
+
 async def _classify_formula_regions(
     manifest: ProcessingManifest,
     source_file: Path,
@@ -242,7 +248,7 @@ async def _classify_formula_regions(
     A drawing is described once and reconciled as a picture; a candidate the
     model explicitly cannot classify (``classification_uncertain``) keeps its
     content and goes to human review; a call that gives no answer (open
-    breaker, no crop, model failure, admission rejection) is no evidence
+    breaker, no crop, model failure, cut answer, admission rejection) is no evidence
     against mathematics, so the candidate stays ``unclassified`` and takes the
     formula path it took before this check.
     """
@@ -274,14 +280,14 @@ async def _classify_formula_regions(
             output = await agent.describe_region(
                 image_bytes=image, classification="formula_candidate",
                 page_num=page, total_pages=len(manifest.pages), mode=mode,
-                full_budget=True, errors=errors, owner=RegionOwner(manifest, element.id, ports),
+                errors=errors, owner=RegionOwner(manifest, element.id, ports),
             )
         except ModelCallRejected as error:
             if isinstance(error, ModelCallClosed):
                 raise  # shutdown aborts the stage
             return None, None, "admission_rejected", [str(error) or "model-call admission rejected"]
         breaker.record(isinstance(output, VisionOutput))
-        return output, image, "model_failed", errors
+        return output, image, _unusable_reason(errors), errors
 
     async def classify(element: ManifestElement) -> None:
         async with slots:

@@ -59,6 +59,7 @@ _RETRYABLE_FORMULA_FAILURES = frozenset(
     {
         "crop_unavailable",
         "model_failed",
+        "answer_truncated",
         "provider_blocked",
         "recognizer_unavailable",
         "recognizer_failed",

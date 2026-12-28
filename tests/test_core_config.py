@@ -937,3 +937,11 @@ def test_the_caller_scan_matches_the_orchestrator_by_its_receiver() -> None:
     assert not _is_orchestrator(ast.parse("connection").body[0].value)
     with pytest.raises(TypeError, match="config"):
         signature.bind(call.func.value, *call.args)
+
+
+def test_the_formula_check_budget_comes_from_its_variable(monkeypatch) -> None:
+    monkeypatch.delenv("FORMULA_CHECK_MAX_TOKENS", raising=False)
+    assert settings_module.Settings().formula_check_max_tokens == 1000
+    monkeypatch.setenv("FORMULA_CHECK_MAX_TOKENS", "0")
+    with pytest.raises(ValueError, match="FORMULA_CHECK_MAX_TOKENS must be positive"):
+        settings_module.Settings().validate()

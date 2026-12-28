@@ -4,6 +4,21 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
+### The check of a formula region has its own output budget
+
+- `ModelConfig.formula_check_max_tokens` (service: `FORMULA_CHECK_MAX_TOKENS`, 1000) caps
+  each try at checking whether a region holds mathematics. It used the general budget
+  (4096): in a staging run of `006`, one formula made the model repeat itself until that
+  limit, twice, and held the job for 16.7 minutes.
+- An answer cut off before its end is recorded as `answer_truncated` instead of
+  `model_failed`, is never used as a formula, and still marks the run as degraded. The
+  formula goes on to `math.recognize`, as before.
+- A salvaged description keeps the `classification_uncertain` its answer had: the region
+  goes to human review instead of becoming a confirmed drawing.
+- A caller that builds `ModelConfig` must give the new field. It takes part in the
+  processing identity, so results and enrichment checkpoints stored before are redone.
+  Capabilities, schemas and the Toolbox are unchanged.
+
 ### Rescue-omitted rejects unreadable replaced-primary evidence (#1231)
 
 - `rescue-omitted` now distinguishes a readable page with no omitted content
