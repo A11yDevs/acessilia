@@ -4,6 +4,16 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 ## Não lançado
 
+### A comparação das duas extrações conserva a resposta recebida
+
+- `document.fusion.compare@1` fechava o cliente HTTP em um segundo event loop. Com uma
+  conexão que a Toolbox mantém aberta, o fechamento lançava `Event loop is closed` e a
+  resposta já recebida era descartada. Com isso, a ordem de leitura, a escolha de tabelas, o
+  resgate de texto omitido e o filtro antes do juiz eram recusados. A recusa da escolha de
+  tabelas podia fazer falhar o documento inteiro.
+- O cliente agora é fechado no event loop que o abriu, e um teste faz a chamada por uma
+  conexão real mantida aberta.
+
 ### As imagens de um documento vão ao modelo de visão com até 1280 pixels (#370)
 
 - O lado maior do recorte de uma imagem passa de 2000 para 1280 pixels quando a origem é um

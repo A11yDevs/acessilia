@@ -4,6 +4,16 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
+### The comparison of the two extractions keeps the answer it received
+
+- `document.fusion.compare@1` closed its HTTP client on a second event loop. With a
+  connection the Toolbox keeps alive, the close raised `Event loop is closed` and the
+  answer already received was thrown away, so the reading order, the choice of tables, the
+  rescue of omitted text and the filter before the judge were refused. A refused choice of
+  tables could fail the whole document.
+- The client is now closed on the event loop that opened it, and a test makes the call over
+  a real kept-alive connection.
+
 ### Pictures of a document are sent to the vision model at up to 1280 pixels (#370)
 
 - The longest side of a picture crop is 1280 pixels instead of 2000 when the source is a
