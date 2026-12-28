@@ -32,7 +32,7 @@ Eliminating the bootstrap stays in 0.4.0 ([#816](https://github.com/A11yDevs/ace
 
 ## 2. Authority and integration dependencies
 
-The [Core Constitution], [Toolbox Constitution], applicable accepted ADRs and owner-published contracts govern. [Core #1068] owns normative reconciliation and requirement-to-verification ownership; its completion does not demonstrate product conformity. [ADR-0041] records the ratified D1–D7/A01–A05 pilot direction with implementation conditions still open. The transversal [ADR-0044] is Accepted for the single-host pilot only. Refer normative conflicts to #1068; this AEP changes no normative status.
+The [Core Constitution], [Toolbox Constitution], applicable accepted ADRs and owner-published contracts govern. [Core #1068] owns normative reconciliation and requirement-to-verification ownership; its completion does not demonstrate product conformity. [ADR-0041] records the ratified D1–D7/A01–A05 pilot direction with implementation conditions still open. The transversal [ADR-0044] remains Proposed. Refer normative conflicts to #1068; this AEP changes no normative status.
 
 | Deliverable | Owner / executor plan | Required dependency and handoff evidence |
 | --- | --- | --- |
