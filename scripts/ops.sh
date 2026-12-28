@@ -134,9 +134,33 @@ _tracked_branch() {
 }
 
 _pr_field() {
-  # $1 = head, $2 = base, $3 = jq expression over the most recent PR
+  # $1 = head, $2 = base, $3 = jq expression over the most recent PR that is open
+  # or merged (as in _pr_state, one closed without a merge does not count)
   gh pr list -R "$REPO" --head "$1" --base "$2" --state all \
-    --json number,state,mergeCommit --jq ".[0] | $3"
+    --json number,state,mergeCommit --jq "map(select(.state == \"MERGED\" or .state == \"OPEN\")) | .[0] | $3"
+}
+
+_remote_tag_commit() {
+  # $1 = tag; the commit it points to on origin (peeled when annotated), empty
+  # when there is no such tag. A failed lookup fails instead of reading as "none".
+  local refs
+  refs="$(git ls-remote origin "refs/tags/$1" "refs/tags/$1^{}")" || return 1
+  tail -1 <<< "$refs" | cut -f1
+}
+
+_warn_unless_ci_passed() {
+  # $1 = commit of develop. Only a warning: the push of the release branch runs CI
+  # again, and that is the run that counts for the release.
+  local state=""
+  if command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    state="$(_gh_api "actions/workflows/ci.yml/runs?event=push&head_sha=$1" 2>/dev/null \
+      | jq -r '.workflow_runs[0] | if . == null then "not run" else (.conclusion // .status) end')" || state=""
+  fi
+  case "$state" in
+    success) _info "CI passed on develop (${1:0:7})." ;;
+    "") _info "⚠️  Could not check the CI of develop (${1:0:7})." ;;
+    *) _info "⚠️  The CI of develop (${1:0:7}) has not passed: ${state}." ;;
+  esac
 }
 
 # ──────────────────────────────────────────────
@@ -165,6 +189,8 @@ _bhs_start() {
     _info "⚠️  The Toolbox has no ${branch} yet: the release CI fails its contract"
     _info "    check until the Toolbox is cut too."
   fi
+
+  _warn_unless_ci_passed "$(git rev-parse origin/develop)"
 
   worktree="$(mktemp -d "${TMPDIR:-/tmp}/bhs-worktree.XXXXXX")"
   # rm -rf covers a failed `git worktree add`: git does not know the directory
@@ -234,24 +260,30 @@ _bhs_finish() {
   git fetch origin --quiet --prune
 
   if [ "$mode" = "--cleanup" ]; then
-    _info "Checking the PRs of ${branch}..."
-    local main_state develop_state
-    main_state=$(_pr_field "$branch" main '.state // "NONE"')
-    develop_state=$(_pr_field "$sync_branch" develop '.state // "NONE"')
-    echo "  main:    ${main_state}"
-    echo "  develop: ${develop_state}"
-
-    if [ "$main_state" != "MERGED" ] || [ "$develop_state" != "MERGED" ]; then
-      _die "PR(s) still pending. Wait for approval/merge before cleaning up."
-    fi
-
-    merge_sha=$(_pr_field "$branch" main '.mergeCommit.oid')
     # A single-branch clone may not have main/develop remote-tracking refs.
     # Recheck the current release head, not only the state of older merged PRs.
     git fetch origin --quiet \
       "refs/heads/main:refs/remotes/origin/main" \
       "refs/heads/develop:refs/remotes/origin/develop" \
       "refs/heads/${branch}:refs/remotes/origin/${branch}"
+
+    _info "Checking the PRs of ${branch}..."
+    local main_state develop_state tag_sha answer
+    main_state=$(_pr_field "$branch" main '.state // "NONE"')
+    develop_state=$(_pr_field "$sync_branch" develop '.state // "NONE"')
+    echo "  main:    ${main_state}"
+    echo "  develop: ${develop_state}"
+
+    # A release that took no fix has nothing to carry over, so no sync PR exists.
+    if [[ ! "$develop_state" =~ ^(MERGED|OPEN)$ ]] && git merge-base --is-ancestor "origin/${branch}" origin/develop; then
+      echo "           (no sync PR needed: develop already contains ${branch})"
+      develop_state=MERGED
+    fi
+    if [ "$main_state" != "MERGED" ] || [ "$develop_state" != "MERGED" ]; then
+      _die "PR(s) still pending. Wait for approval/merge before cleaning up."
+    fi
+
+    merge_sha=$(_pr_field "$branch" main '.mergeCommit.oid')
     git merge-base --is-ancestor "origin/${branch}" origin/develop \
       || _die "develop lacks fixes from ${branch}; run bhs finish ${version} again and merge the updated sync PR."
     git merge-base --is-ancestor "origin/${branch}" origin/main \
@@ -265,24 +297,34 @@ _bhs_finish() {
       _die "${branch} reached main without a merge commit (squash/rebase); tag and delete the branch yourself after checking main."
     fi
 
-    if git ls-remote --exit-code --tags origin "$tag" >/dev/null; then
-      _info "Tag ${tag} already exists on origin."
-    else
-      _info "Tagging ${tag} at ${merge_sha:0:7} (merge of the release into main)..."
-      git fetch origin --quiet main
-      git tag "$tag" "$merge_sha"
-      git push origin "$tag"
+    tag_sha="$(_remote_tag_commit "$tag")" || _die "could not read the tags of origin; nothing was changed."
+    if [ -n "$tag_sha" ] && [ "$tag_sha" != "$merge_sha" ]; then
+      _die "tag ${tag} points to ${tag_sha:0:7}, not to the merge of the release into main (${merge_sha:0:7}); nothing was changed. Check who created it before going on."
     fi
 
-    _info "✅ Both PRs merged. Deleting ${branch} and ${sync_branch}..."
+    # The staging server cannot be reached from here, and deleting the branch it
+    # tracks stops its updates.
+    _info "⚠️  Staging must already track ${DEFAULT_BRANCH} (on the server: ./scripts/ops.sh track ${DEFAULT_BRANCH}): ${branch} is about to be deleted."
+    if [ -t 0 ]; then
+      read -r -p "[ops] Does staging track ${DEFAULT_BRANCH}? [y/N] " answer || answer=""
+      [[ "$answer" =~ ^[Yy]$ ]] || _die "nothing was changed."
+    fi
+
+    if [ -n "$tag_sha" ]; then
+      _info "Tag ${tag} already exists on origin, at the release merge."
+    else
+      _info "Tagging ${tag} at ${merge_sha:0:7} (merge of the release into main)..."
+      # Straight to origin: a local tag left by a failed push would block a rerun.
+      git push origin "${merge_sha}:refs/tags/${tag}"
+    fi
+
+    _info "✅ Release merged. Deleting ${branch} and ${sync_branch}..."
     git push origin --delete "$branch" || echo "  (remote branch ${branch} already deleted)"
     git push origin --delete "$sync_branch" || echo "  (remote branch ${sync_branch} already deleted)"
     git branch -D "$branch" 2>/dev/null || true
 
     echo ""
-    echo "Last manual steps:"
-    echo "  1. Staging must already track ${DEFAULT_BRANCH} before deleting the release branches."
-    echo "  2. Production stays pinned: follow docs/production-systemd.md; publishing ${tag} does not promote it."
+    echo "Production stays pinned: follow docs/production-systemd.md; publishing ${tag} does not promote it."
     return 0
   fi
 
@@ -313,6 +355,15 @@ _bhs_finish() {
 Merge with **Create a merge commit** (not squash/rebase). After the merge, \`./scripts/ops.sh bhs finish ${version} --cleanup\` creates the \`${tag}\` tag (see CONTRIBUTING.md section 6)."
   fi
 
+  # Nothing to carry over (no fix yet, or all of them already merged): GitHub
+  # refuses a PR without commits, and --cleanup does not ask for one.
+  git fetch origin --quiet "refs/heads/develop:refs/remotes/origin/develop"
+  if git merge-base --is-ancestor "origin/${branch}" origin/develop; then
+    echo "  develop already contains ${branch}; no sync PR needed."
+    _bhs_finish_next_steps "$version"
+    return 0
+  fi
+
   # Moves the sync branch up to the release by fast-forward only: when it
   # already holds conflict resolutions, they are not overwritten.
   if ! git push --quiet origin "refs/remotes/origin/${branch}:refs/heads/${sync_branch}"; then
@@ -333,9 +384,14 @@ Merge with **Create a merge commit** (not squash/rebase): \`develop\` and \`main
 Resolve conflicts on this branch (\`${sync_branch}\`), never on \`${branch}\`: the release goes to \`main\` and must not take in \`develop\`."
   fi
 
+  _bhs_finish_next_steps "$version"
+}
+
+_bhs_finish_next_steps() {
   echo ""
-  _info "PRs opened. Once both are reviewed and merged, run:"
-  echo "  ./scripts/ops.sh bhs finish ${version} --cleanup"
+  _info "Once the closing PRs are reviewed and merged:"
+  echo "  1. On the staging server, in the clone: ./scripts/ops.sh track ${DEFAULT_BRANCH}"
+  echo "  2. Here: ./scripts/ops.sh bhs finish $1 --cleanup"
 }
 
 # ──────────────────────────────────────────────
@@ -356,9 +412,26 @@ _gh_api() {
 }
 
 _pr_state() {
-  # $1 = head branch, $2 = base branch; state of the most recent PR
+  # $1 = head branch, $2 = base branch; state of the most recent PR. One closed
+  # without a merge closes nothing, and may belong to an earlier branch of the
+  # same name, so it does not count.
   _gh_api "pulls?state=all&head=${REPO%%/*}:$1&base=$2" \
-    | jq -r '.[0] | if . == null then "NONE" elif .merged_at then "MERGED" elif .state == "open" then "OPEN" else "CLOSED" end'
+    | jq -r 'map(select(.merged_at or .state == "open")) | .[0]
+        | if . == null then "NONE" elif .merged_at then "MERGED" else "OPEN" end'
+}
+
+_image_state() {
+  # $1 = image reference. Only the registry saying so means "not published": a
+  # missing login or an outage fails the same command.
+  local error
+  if error="$(docker manifest inspect "$1" 2>&1 >/dev/null)"; then
+    echo "published"
+    return 0
+  fi
+  case "$error" in
+    *"no such manifest"* | *"manifest unknown"*) echo "not published yet" ;;
+    *) echo "could not be checked (is docker logged in to ghcr.io?)" ;;
+  esac
 }
 
 _bhs_status() {
@@ -389,11 +462,7 @@ _bhs_status() {
     _gh_api "actions/runs?branch=${branch}&head_sha=${sha}" \
       | jq -r '.workflow_runs | if length == 0 then "    (none yet)" else .[] | "    \(.name): \(.status) \(.conclusion // "-")" end'
     if command -v docker >/dev/null 2>&1; then
-      if docker manifest inspect "${IMAGE}:sha-${sha:0:7}" >/dev/null 2>&1; then
-        echo "  Image: ${IMAGE}:sha-${sha:0:7} published"
-      else
-        echo "  Image: ${IMAGE}:sha-${sha:0:7} not published yet"
-      fi
+      echo "  Image: ${IMAGE}:sha-${sha:0:7} $(_image_state "${IMAGE}:sha-${sha:0:7}")"
     fi
     echo "  Open PRs into ${branch}:"
     _gh_api "pulls?state=open&base=${branch}" \
@@ -421,6 +490,12 @@ _check_trackable() {
   # before the release is carried over) would leave the timer broken.
   git cat-file -e "origin/${branch}:scripts/ops.sh" 2>/dev/null \
     || _die "origin/${branch} has no scripts/ops.sh yet (merge the release's sync PR into it first)."
+  # A branch deleted and cut again under the same name leaves the old one here:
+  # checking it out would leave the clone on it, with the pull refused.
+  if git show-ref --verify --quiet "refs/heads/${branch}" \
+    && ! git merge-base --is-ancestor "refs/heads/${branch}" "origin/${branch}"; then
+    _die "the clone's own ${branch} has commits that origin's does not (an earlier branch of the same name?); nothing was changed. Compare them with 'git log origin/${branch}..${branch} --', put it aside with 'git branch -m ${branch} old-${branch//\//-}' and run again."
+  fi
 }
 
 _track_checkout() {
@@ -428,7 +503,8 @@ _track_checkout() {
   _require_env_file
   _check_trackable "$branch"
   git checkout --quiet "$branch"
-  git pull --quiet --ff-only
+  # Not `git pull`: a local branch may have no upstream configured.
+  git merge --quiet --ff-only "origin/${branch}"
 
   if [ "$branch" = "$DEFAULT_BRANCH" ]; then
     _env_set TRACK_BRANCH ""
@@ -445,8 +521,30 @@ _track() {
   local branch="${1:-}"
   _require_project
   _track_checkout "${branch:-$(_tracked_branch)}"
-  # A new process: the pull above may have updated this script.
-  "$ROOT/scripts/ops.sh" auto-update start
+  # A new process: the checkout above may have updated this script. It waits for
+  # an update that the timer already started, instead of skipping its own.
+  UPDATE_LOCK_WAIT="${OPS_LOCK_TIMEOUT:-600}" "$ROOT/scripts/ops.sh" auto-update start
+  _wait_until_up
+}
+
+_services_up() {
+  curl -fsS --max-time 5 "$HEALTH_URL" >/dev/null 2>&1 \
+    && curl -fsS --max-time "$READY_TIMEOUT" "$READY_URL" >/dev/null 2>&1
+}
+
+# `compose up -d` returns before the services answer; a `check` right after it
+# would report them as down.
+_wait_until_up() {
+  local limit="${OPS_STARTUP_TIMEOUT:-300}" deadline
+  [ "$limit" -gt 0 ] || return 0
+  deadline=$((SECONDS + limit))
+  _info "Waiting for the services to answer (up to ${limit} s)..."
+  until _services_up; do
+    [ "$SECONDS" -lt "$deadline" ] \
+      || _die "the services did not answer within ${limit} s: see ./scripts/ops.sh auto-update check"
+    sleep "${OPS_STARTUP_POLL:-5}"
+  done
+  _info "✅ Services up."
 }
 
 # ──────────────────────────────────────────────

@@ -24,7 +24,11 @@ from acessilia_core.export.messages import (
     MSG_HTML_TABLE_OF_CONTENTS,
     MSG_HTML_TABLE_REGION,
 )
-from acessilia_core.i18n import t
+from acessilia_core.i18n import n, t
+from acessilia_core.i18n.delivery_messages import (
+    MSG_PDF_UA_FORMULAS_LEFT_AS_TEXT,
+    MSG_PDF_UA_FORMULAS_REFUSED,
+)
 from acessilia_core.i18n.log_messages import (
     LOG_PDF_UA_MATH_BUDGET_CAPPED,
     LOG_PDF_UA_MATH_DEGRADED,
@@ -173,8 +177,8 @@ def _export_of(
     return _Export(ToolboxCanonicalExportClient, options, False)
 
 
-def _log_recovery(recovery: dict[str, Any]) -> None:
-    """Warn about the formulas the PDF/UA shows as text."""
+def _report_recovery(recovery: dict[str, Any], on_warning: Callable[[str], None] | None) -> None:
+    """Tell the log and the reader about the formulas the PDF/UA shows as text."""
     degraded, total = len(recovery["degraded_formulas"]), recovery["total_formulas"]
     if not degraded:
         return
@@ -186,6 +190,13 @@ def _log_recovery(recovery: dict[str, Any]) -> None:
     else:
         message = LOG_PDF_UA_MATH_PARTIALLY_DEGRADED
     logger.warning(t(message).format(attempts=recovery["attempts"], **counts))
+    if on_warning is not None:
+        sentence = (
+            MSG_PDF_UA_FORMULAS_REFUSED
+            if recovery["stopped_by"] == "complete"
+            else MSG_PDF_UA_FORMULAS_LEFT_AS_TEXT
+        )
+        on_warning(n(*sentence, degraded).format(count=degraded))
 
 
 def export_canonical(
@@ -197,6 +208,7 @@ def export_canonical(
     recovery_attempts: int = 0,
     check_cancelled: Callable[[], None] | None = None,
     on_receipt: Callable[[str], None] | None = None,
+    on_warning: Callable[[str], None] | None = None,
     object_markers: Mapping[str, str] | None = None,
 ) -> Path:
     """Render the normalized ``document`` on the Toolbox and write it to ``output_path``.
@@ -213,6 +225,7 @@ def export_canonical(
         recovery_attempts (int): For "pdf_ua", the renders the Toolbox may spend to show as text only the formulas LaTeX refuses; 0 authorizes none, and a value above the capability's limit counts as the limit, with a warning.
         check_cancelled (Callable[[], None] | None): Checked before the call and before the file is put in place; raising aborts the export.
         on_receipt (Callable[[str], None] | None): Receives the ``artifact_id`` of the receipt, the digest of the export's evidence.
+        on_warning (Callable[[str], None] | None): Receives each sentence the reader must know about the delivered file, in the current locale.
         object_markers (Mapping[str, str] | None): Word of the markers around each object ("image", "table", "math"), from ``export.markers.object_marker_words``; None marks nothing.
 
     Returns:
@@ -262,7 +275,7 @@ def export_canonical(
         os.replace(staged, output_path)
     result = envelope["document"]
     if export.rendered:
-        _log_recovery(result["recovery"])
+        _report_recovery(result["recovery"], on_warning)
     receipt_id = result["receipt"]["artifact_id"]
     if on_receipt is not None:
         on_receipt(receipt_id)

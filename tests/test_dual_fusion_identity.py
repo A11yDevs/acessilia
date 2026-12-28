@@ -86,6 +86,7 @@ def _config(*, mode: str, candidate_enabled: bool):
             "openrouter_model": "vision-model",
             "toolbox_vlm_provider": "qwen3-vl-8b",
             "vision_region_max_tokens": 2000,
+            "formula_check_max_tokens": 1000,
         },
         toolbox={
             "availability_gate": "enforce",
@@ -100,24 +101,26 @@ def _config(*, mode: str, candidate_enabled: bool):
 
 #: The digests ``develop`` computed for :func:`_config` while the Core could
 #: still fuse locally, by ``(fusion.mode, fusion.candidate_enabled)``. Only the
-#: extraction and the execution read those two fields.
+#: extraction and the execution read those two fields. The enrichment and
+#: execution digests were computed again when ``formula_check_max_tokens``
+#: joined the identity in 0.3.0.
 _SHARED = {
     "media": "6fa637f2045911e1",
-    "enrichment": "138e975fa517c426",
+    "enrichment": "191ea5bac50c9bfc",
     "planning": "cfdbf64e20b39e5a",
 }
 _BEFORE = {
     ("single", False): {
-        **_SHARED, "extraction": "cf4b04e5932621f2", "execution": "f5e05d10e3c5ca5c",
+        **_SHARED, "extraction": "cf4b04e5932621f2", "execution": "a49a81b6856d4fea",
     },
     ("single", True): {
-        **_SHARED, "extraction": "870f8aec7ad4596c", "execution": "dbbc362a8ee28033",
+        **_SHARED, "extraction": "870f8aec7ad4596c", "execution": "f4c312f779d9f2bf",
     },
     ("dual", False): {
-        **_SHARED, "extraction": "af4a431bb119d69c", "execution": "a68426e5fa066caa",
+        **_SHARED, "extraction": "af4a431bb119d69c", "execution": "7d34566e4c58659c",
     },
     ("dual", True): {
-        **_SHARED, "extraction": "27dd7bc4d86769d5", "execution": "315fe92f8227f100",
+        **_SHARED, "extraction": "27dd7bc4d86769d5", "execution": "3323e4ae821a7a3d",
     },
 }
 

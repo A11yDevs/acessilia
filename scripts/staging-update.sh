@@ -132,9 +132,18 @@ if ! command -v flock >/dev/null 2>&1; then
 fi
 mkdir -p "$(dirname "$LOCK_FILE")"
 exec 9>"$LOCK_FILE"
+# UPDATE_LOCK_WAIT (seconds, set by `ops.sh track`) waits for a running update;
+# the timer skips, because its next run is minutes away.
+lock_mode=(-n)
+if [ "${UPDATE_LOCK_WAIT:-0}" -gt 0 ]; then
+  lock_mode=(-w "$UPDATE_LOCK_WAIT")
+fi
 lock_result=0
-flock -n -E "$LOCK_BUSY" 9 || lock_result=$?
-if [ "$lock_result" -eq "$LOCK_BUSY" ]; then
+flock "${lock_mode[@]}" -E "$LOCK_BUSY" 9 || lock_result=$?
+if [ "$lock_result" -eq "$LOCK_BUSY" ] && [ "${UPDATE_LOCK_WAIT:-0}" -gt 0 ]; then
+  echo "[staging-update] ❌ Another update is still running after ${UPDATE_LOCK_WAIT} s; this one did not run." >&2
+  exit 1
+elif [ "$lock_result" -eq "$LOCK_BUSY" ]; then
   echo "[staging-update] ⏭️  Another update is already running. Skipping."
   exit 0
 elif [ "$lock_result" -ne 0 ]; then

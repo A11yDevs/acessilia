@@ -476,6 +476,18 @@ def test_staging_update_skips_while_another_update_runs(staging):
     assert (staging.dir / "docker-args.txt").read_text() == ""
 
 
+def test_track_waits_for_a_running_update(staging):
+    """``ops.sh track`` sets UPDATE_LOCK_WAIT: a skipped run would not be an update."""
+    staging.has(named="running")
+    with (staging.data / ".update.lock").open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        result = staging.update(UPDATE_LOCK_WAIT="1")
+
+    assert result.returncode == 1
+    assert "still running after 1 s" in result.stderr
+    assert (staging.dir / "docker-args.txt").read_text() == ""
+
+
 def _path_without(command: str, folder: Path) -> str:
     """A PATH with every command of the system but one."""
     folder.mkdir()

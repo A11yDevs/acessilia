@@ -43,7 +43,7 @@ from typing import Any
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
 from acessilia_core.agents.output_schemas import VisionOutput
 from acessilia_core.agents.provider_breaker import ProviderBreaker
-from acessilia_core.agents.salvage import RegionOwner
+from acessilia_core.agents.salvage import ANSWER_CUT_OFF, RegionOwner
 from acessilia_core.agents.vision_agent import VisionAgent
 from acessilia_core.blocking import run_blocking
 from acessilia_core.config import (
@@ -69,9 +69,11 @@ from acessilia_core.manifest.builder import (
 from acessilia_core.manifest.derived import record_visual_ownership
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest
 from acessilia_core.pipeline.enrichment.common import (
+    _retry_failed,
     element_crop_page,
     propagating_task_group,
     saved_crop_path,
+    should_retry_vision_failure,
 )
 from acessilia_core.pipeline.enrichment.formula_check import check_formula_reading
 from acessilia_core.pipeline.enrichment.formula_recording import (
@@ -85,6 +87,7 @@ from acessilia_core.pipeline.enrichment.formula_vision import _formula_by_vision
 from acessilia_core.pipeline.formula_crop import FormulaCrop
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_formula_crop
+from acessilia_core.pipeline.visual_failures import is_unchecked_formula
 from acessilia_core.ports import RegionCache, RunPorts
 from acessilia_core.toolbox.toolbox_math_tools import toolbox_recognize_formula
 from acessilia_sdk.toolbox.clients.math import RECOGNIZE_LEGITIMATE_ABSENCE
@@ -218,6 +221,12 @@ def _escalate_unresolved_formula(
     manifest.summary.obligation_count = len(manifest.obligations)
 
 
+def _unusable_reason(errors: list[str]) -> str:
+    """Why a check that reached the model gave no usable answer."""
+    cut = bool(errors) and errors[-1].startswith(ANSWER_CUT_OFF)
+    return "answer_truncated" if cut else "model_failed"
+
+
 async def _classify_formula_regions(
     manifest: ProcessingManifest,
     source_file: Path,
@@ -242,9 +251,9 @@ async def _classify_formula_regions(
     A drawing is described once and reconciled as a picture; a candidate the
     model explicitly cannot classify (``classification_uncertain``) keeps its
     content and goes to human review; a call that gives no answer (open
-    breaker, no crop, model failure, admission rejection) is no evidence
+    breaker, no crop, model failure, cut answer, admission rejection) is no evidence
     against mathematics, so the candidate stays ``unclassified`` and takes the
-    formula path it took before this check.
+    formula path it took before this check, after :func:`_with_second_pass`.
     """
     candidates = [
         element for element in formulas_needing_classification(manifest)
@@ -274,14 +283,14 @@ async def _classify_formula_regions(
             output = await agent.describe_region(
                 image_bytes=image, classification="formula_candidate",
                 page_num=page, total_pages=len(manifest.pages), mode=mode,
-                full_budget=True, errors=errors, owner=RegionOwner(manifest, element.id, ports),
+                errors=errors, owner=RegionOwner(manifest, element.id, ports),
             )
         except ModelCallRejected as error:
             if isinstance(error, ModelCallClosed):
                 raise  # shutdown aborts the stage
             return None, None, "admission_rejected", [str(error) or "model-call admission rejected"]
         breaker.record(isinstance(output, VisionOutput))
-        return output, image, "model_failed", errors
+        return output, image, _unusable_reason(errors), errors
 
     async def classify(element: ManifestElement) -> None:
         async with slots:
@@ -306,7 +315,7 @@ async def _classify_formula_regions(
             if status == "unresolved":
                 _escalate_unresolved_formula(manifest, element)
 
-    async def classify_and_notify(element: ManifestElement) -> None:
+    async def classify_and_notify(_position: int, element: ManifestElement) -> bool:
         """Classify one formula, then let the caller persist its outcome (#407)."""
         try:
             await classify(element)
@@ -314,10 +323,38 @@ async def _classify_formula_regions(
             if on_progress is not None:
                 async with progress_lock:
                     await on_progress()
+        return not is_unchecked_formula(element)
 
+    await _with_second_pass(candidates, classify_and_notify, breaker, vision.retry_pass_delay_seconds)
+
+
+async def _with_second_pass(
+    candidates: list[ManifestElement],
+    attempt: Callable[[int, ManifestElement], Coroutine[Any, Any, bool]],
+    breaker: ProviderBreaker,
+    delay_seconds: int,
+) -> None:
+    """Check every region at once, then once more the ones an outage left unchecked.
+
+    The calls the model failed or the breaker skipped are tried again after a
+    wait, as for pictures and tables; a cut answer is not (#1341).
+    """
+    numbered = list(enumerate(candidates, start=1))
     async with propagating_task_group() as group:
-        for element in candidates:
-            group.create_task(classify_and_notify(element))
+        for position, element in numbered:
+            group.create_task(attempt(position, element))
+    await _retry_failed(
+        [
+            (position, element)
+            for position, element in numbered
+            if is_unchecked_formula(element)
+            and should_retry_vision_failure(element.metadata["formula_classification"]["reason"])
+        ],
+        attempt,
+        kind="formulas",
+        breaker=breaker,
+        delay_seconds=delay_seconds,
+    )
 
 
 #: The classification statuses that decide a region; ``unclassified`` does not.

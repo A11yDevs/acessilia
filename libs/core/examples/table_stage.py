@@ -100,6 +100,7 @@ def explicit_config(*, toolbox_url: str, data_dir: Path) -> CoreConfig:
             toolbox_vlm_provider=provider_default("toolbox_vlm_provider"),
             model_call_timeout_seconds=600,
             vision_region_max_tokens=2000,
+            formula_check_max_tokens=1000,
             data_agent_max_tokens=8192,
             data_agent_timeout_seconds=600,
         ),

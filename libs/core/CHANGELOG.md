@@ -4,6 +4,48 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
+### The check of the formula regions is tried again, and the reader is told what was not checked (#1341)
+
+- `_classify_formula_regions` has the second pass pictures and tables already had: after
+  `VISION_RETRY_PASS_DELAY_SECONDS`, the regions whose call failed, or that the open breaker
+  skipped, are asked once more. A model still down costs one extra call. An answer cut off
+  (`answer_truncated`) is not asked again.
+- The regions still unchecked are in `canonical_metadata.pddl_unchecked_formulas` (count and
+  pages), and `reading_warnings` tells the reader, so they reach the job's `avisos`, the
+  result e-mail and Telegram.
+
+### One text for what a delivered job lacks, on every channel (#1331, #1276)
+
+- `i18n/delivery_messages.py` has a fixed sentence for a missing DOCX, PDF/UA or MP3 and for
+  a PDF/UA delivered without the audit. The job's `erros`, the web page, the e-mail and
+  Telegram say the same. The cause, which named internal addresses, stays in the log.
+- `EMAIL_AUDIT_UNAVAILABLE` is gone: the e-mail's audit line is the same sentence, without
+  the name of the exception.
+- Telegram lists every missing format and the missing audit, in the reader's language
+  whatever the server's is. A missing DOCX, MP3 or audit was not mentioned before.
+- `export_docx`, `export_pdf_ua`, `export_accessible_document` and `export_canonical` accept
+  `on_warning`, which receives what the reader must know about the file. The PDF/UA reports
+  how many formulas it shows as LaTeX source, and whether the renderer refused them or the
+  search for the refused ones ended early. The job adds it to `avisos`.
+- A resumed job no longer restores `erros`: it delivers every file again, so a notice of the
+  interrupted delivery could be false.
+
+### The check of a formula region has its own output budget
+
+- `ModelConfig.formula_check_max_tokens` (service: `FORMULA_CHECK_MAX_TOKENS`, 1000) caps
+  each try at checking whether a region holds mathematics. It used the general budget
+  (4096): in a staging run of `006`, one formula made the model repeat itself until that
+  limit, twice, and held the job for 16.7 minutes.
+- An answer cut off before its end is recorded as `answer_truncated` instead of
+  `model_failed`, is never used as a formula, and still marks the run as degraded. The
+  formula goes on to `math.recognize`, as before.
+- A salvaged description keeps the `classification_uncertain` its answer had: the region
+  goes to human review instead of becoming a confirmed drawing. When the cut came before
+  that field, the formula check does not salvage the description: the region stays a formula.
+- A caller that builds `ModelConfig` must give the new field. It takes part in the
+  processing identity, so results and enrichment checkpoints stored before are redone.
+  Capabilities, schemas and the Toolbox are unchanged.
+
 ### Rescue-omitted rejects unreadable replaced-primary evidence (#1231)
 
 - `rescue-omitted` now distinguishes a readable page with no omitted content
