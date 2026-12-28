@@ -32,7 +32,7 @@ A eliminação do bootstrap fica na 0.4.0 ([#816](https://github.com/A11yDevs/ac
 
 ## 2. Autoridade e dependências de integração
 
-A [Constituição do Core], a [Constituição da Toolbox], ADRs aceitas aplicáveis e contratos publicados pelos donos governam. A [Core #1068] possui a reconciliação normativa e a atribuição de verificação por requisito; sua conclusão não demonstra conformidade do produto. A [ADR-0041] registra a direção piloto D1–D7/A01–A05 ratificada, com condições de implementação ainda abertas. A [ADR-0044] transversal está aceita só para o piloto em um único servidor. Encaminhar conflitos normativos à #1068; esta AEP não altera status normativo.
+A [Constituição do Core], a [Constituição da Toolbox], ADRs aceitas aplicáveis e contratos publicados pelos donos governam. A [Core #1068] possui a reconciliação normativa e a atribuição de verificação por requisito; sua conclusão não demonstra conformidade do produto. A [ADR-0041] registra a direção piloto D1–D7/A01–A05 ratificada, com condições de implementação ainda abertas. A [ADR-0044] transversal permanece Proposed. Encaminhar conflitos normativos à #1068; esta AEP não altera status normativo.
 
 | Entregável | Responsável / plano executor | Dependência exigida e evidência de passagem |
 | --- | --- | --- |
