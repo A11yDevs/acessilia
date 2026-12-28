@@ -4,6 +4,14 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
+### Pictures are sent to the vision model at up to 1280 pixels (#370)
+
+- The longest side of a picture crop is 1280 pixels instead of 2000. On the staging CPU
+  server, one call took 60 s instead of 154 s for a photo, and 83 s instead of 132 s for a
+  slide with a chart, whose 20 values were read the same.
+- The crops of tables and formulas are unchanged. Descriptions of pictures whose crop
+  gets smaller are asked again once, because the region cache is keyed by the image.
+
 ### The check of a formula region has its own output budget
 
 - `ModelConfig.formula_check_max_tokens` (service: `FORMULA_CHECK_MAX_TOKENS`, 1000) caps

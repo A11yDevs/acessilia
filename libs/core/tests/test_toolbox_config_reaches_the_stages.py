@@ -98,7 +98,7 @@ async def test_the_table_stage_gives_its_crops_the_run_config(monkeypatch) -> No
         async def process_region(self, **_kwargs):
             return None
 
-    def crop(*_args, toolbox):
+    def crop(*_args, toolbox, **_kwargs):
         seen.append(toolbox)
         return b"png", 1
 

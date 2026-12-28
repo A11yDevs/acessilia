@@ -59,6 +59,7 @@ from acessilia_core.manifest.toolbox_table_normalize import (
 from acessilia_core.pipeline.assembly_messages import TABLE_DETECTED
 from acessilia_core.pipeline.elements import _table_element_has_structured_content
 from acessilia_core.pipeline.enrichment.common import (
+    _TABLE_MAX_SIDE,
     _extract_picture_bytes,
     _retry_failed,
     element_crop_page,
@@ -195,6 +196,7 @@ class _TableReader:
             _source_artifact_id(self.manifest),
             self.manifest.source.media_type,
             toolbox=self.toolbox,
+            max_side=_TABLE_MAX_SIDE,
         )
         if not image_bytes:
             _record_table_read_failure(element, "crop_unavailable")

@@ -120,12 +120,17 @@ async def _retry_failed(
     return enriched
 
 
-#: Longest side of a picture crop sent to the vision model. The render runs at
-#: 160 dpi and the Toolbox refuses more than 20 MP, so an unbounded crop of a
-#: large standalone image (its page is sized in pixels) is rejected before the
-#: model sees it. Bounding the side keeps every source renderable, and the
-#: vision model's 8192-token slot would downscale it further anyway.
-_PICTURE_MAX_SIDE = 2000
+#: Longest side of a picture crop sent to the vision model. Reading the image is
+#: most of a call on a CPU model server, and its time follows the number of pixels:
+#: at 1280 a call took 37% to 61% less than at 2000, and a chart kept its 20 values
+#: (#370). The bound also keeps every source renderable: the Toolbox refuses more
+#: than 20 MP, which an unbounded crop of a large standalone image exceeds.
+_PICTURE_MAX_SIDE = 1280
+
+
+#: Longest side of a table crop: its cells are small text the model must copy, so
+#: it keeps the size the readings were checked at.
+_TABLE_MAX_SIDE = 2000
 
 
 #: Largest image decoded from a picture's embedded ``src``. A DOCX or HTML
@@ -213,8 +218,11 @@ def _extract_picture_bytes(
     media_type: str | None = None,
     *,
     toolbox: ToolboxConfig,
+    max_side: int = _PICTURE_MAX_SIDE,
 ) -> tuple[bytes | None, int]:
     """The picture's box rendered by the Toolbox, or its whole page.
+
+    ``max_side`` bounds the longest side of the render, in pixels.
 
     A box the Toolbox refuses (outside the page) or a sliver of one is not a
     picture, so the page is described instead. Any other failure, the Toolbox
@@ -247,7 +255,7 @@ def _extract_picture_bytes(
     def render(clip=None, origin: ClipOrigin = "TOPLEFT") -> RenderedPage:
         return _toolbox_render(
             source_file, page_number, media_type=media_type, dpi=160,
-            max_side=_PICTURE_MAX_SIDE, clip=clip,
+            max_side=max_side, clip=clip,
             clip_origin=origin, artifact_id=artifact_id, toolbox=toolbox,
         )
 

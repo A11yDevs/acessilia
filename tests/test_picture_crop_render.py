@@ -16,6 +16,7 @@ from PIL import Image
 from acessilia_core.manifest.models import BoundingBox, ManifestElement, Provenance
 from acessilia_core.pipeline.enrichment.common import (
     _PICTURE_MAX_SIDE,
+    _TABLE_MAX_SIDE,
     _extract_picture_bytes,
 )
 from tests.core_config_support import toolbox_config
@@ -66,3 +67,16 @@ def test_a_large_standalone_image_is_rendered_below_the_pixel_limit(
     assert longest_side <= _PICTURE_MAX_SIDE
     # The renderer scales the crop to the bound and rounds the other side.
     assert longest_side >= _PICTURE_MAX_SIDE - 1
+
+
+def test_a_table_crop_keeps_the_size_its_small_text_needs(fake_toolbox_render, tmp_path):
+    source = tmp_path / "page.jpg"
+    Image.new("RGB", (4087, 3072), "white").save(source, "JPEG")
+
+    _extract_picture_bytes(
+        source, _picture(4087, 3072), 1, media_type="image/jpeg",
+        toolbox=toolbox_config(), max_side=_TABLE_MAX_SIDE,
+    )
+
+    assert fake_toolbox_render.parameters[-1]["max_side"] == _TABLE_MAX_SIDE == 2000
+    assert _PICTURE_MAX_SIDE == 1280
