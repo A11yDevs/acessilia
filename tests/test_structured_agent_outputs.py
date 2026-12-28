@@ -615,7 +615,7 @@ async def test_context_overflow_retries_full_page_with_smaller_image_and_token_c
     token = set_request_locale("en_US")
     try:
         result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
-            image, "full_page_image", page_num=14, total_pages=14
+            image, "full_page_fallback", page_num=14, total_pages=14
         )
     finally:
         reset_request_locale(token)
@@ -662,7 +662,7 @@ async def test_context_retry_does_not_consume_a_region_answer_attempt(monkeypatc
     monkeypatch.setattr(settings, "vision_region_max_tokens", 1234)
 
     result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
-        _png_bytes(400, 240), "full_page_image", page_num=14, total_pages=14
+        _png_bytes(400, 240), "full_page_fallback", page_num=14, total_pages=14
     )
 
     assert isinstance(result, VisionOutput)
@@ -747,7 +747,7 @@ async def test_context_overflow_from_the_run_status_is_recovered(
     monkeypatch.setattr(settings, "vision_region_max_tokens", 1234)
 
     result = await vision_module.VisionAgent(region_cache=None, toolbox=toolbox_config(), models=model_config()).describe_region(
-        _png_bytes(400, 240), "full_page_image", page_num=14, total_pages=14
+        _png_bytes(400, 240), "full_page_fallback", page_num=14, total_pages=14
     )
 
     assert isinstance(result, VisionOutput)
@@ -906,6 +906,40 @@ async def test_a_looping_description_is_salvaged_without_the_loop(monkeypatch) -
     # The repetition collapses and the cut sentence is dropped.
     assert result.description == "The Periodic Table of the Elements on a blue background."
     assert result.language == "und"
+
+
+def test_the_lists_after_a_description_are_bounded_in_the_schema_sent() -> None:
+    properties = VisionOutput.model_json_schema()["properties"]
+
+    assert properties["mentioned_elements"]["maxItems"] == 40
+    assert properties["mentioned_elements"]["items"]["maxLength"] == 80
+    assert properties["warnings"]["maxItems"] == 10
+    assert properties["warnings"]["items"]["maxLength"] == 300
+
+
+def test_lists_over_their_bounds_are_shortened_and_the_answer_is_kept() -> None:
+    output = VisionOutput.model_validate({
+        "kind": "description",
+        "description": "A periodic table.",
+        "language": "en",
+        "confidence": 0.9,
+        "mentioned_elements": ["e" * 500, *(f"element {n}" for n in range(300))],
+        "warnings": ["w" * 5000] * 50,
+    })
+
+    assert output.description == "A periodic table."
+    assert output.mentioned_elements[0] == "e" * 80
+    assert len(output.mentioned_elements) == 40
+    assert output.warnings == ["w" * 300] * 10
+    # A stored answer is validated again when it is read from the cache.
+    assert VisionOutput.model_validate(output.model_dump(mode="json")) == output
+
+
+def test_a_list_with_another_type_is_still_refused() -> None:
+    fields = {"kind": "description", "description": "x", "language": "en", "confidence": 0.9}
+    for value in ("circle", [1], None):
+        with pytest.raises(ValidationError):
+            VisionOutput.model_validate({**fields, "mentioned_elements": value})
 
 
 def test_a_description_over_the_region_budget_is_truncated_and_warns() -> None:
@@ -1283,9 +1317,12 @@ BLANK_PAGE = {"kind": "blank", "language": "und", "confidence": 0.9}
     [
         # A picture description gets the region budget.
         (lambda agent: agent.describe_region(b"image", "embedded_image"), VALID_FORMULA, 1234),
+        # So does a slide shown as one picture: a runaway answer there held the
+        # model for minutes (#370).
+        (lambda agent: agent.describe_region(b"image", "full_page_image"), VALID_FORMULA, 1234),
         # A whole page and a region inspected for review-structure may need
         # transcribing: they keep the general budget.
-        (lambda agent: agent.describe_region(b"image", "full_page_image"), VALID_FORMULA, None),
+        (lambda agent: agent.describe_region(b"image", "full_page_fallback"), VALID_FORMULA, None),
         (
             lambda agent: agent.describe_region(b"image", "embedded_image", full_budget=True),
             VALID_FORMULA,
@@ -1293,7 +1330,7 @@ BLANK_PAGE = {"kind": "blank", "language": "und", "confidence": 0.9}
         ),
         (lambda agent: agent.inspect_page(b"image", page_num=1, total_pages=1), BLANK_PAGE, None),
     ],
-    ids=["picture", "full-page", "region-inspection", "page-inspection"],
+    ids=["picture", "slide-picture", "full-page", "region-inspection", "page-inspection"],
 )
 async def test_the_token_budget_of_each_vision_call(monkeypatch, call, answer, budget) -> None:
     vision_module, _ = _scripted_vision_agent(monkeypatch, [answer])
