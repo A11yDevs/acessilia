@@ -95,8 +95,8 @@ def reading_warnings(document: dict[str, Any]) -> list[str]:
         warnings.append(_to_check(sentence, len(found), _pages_of(document.get("sections", []), found)))
     metadata = document.get("metadata") or {}
     for key, sentence in _RUN_WARNINGS:
-        if found := metadata.get(key):
-            warnings.append(_to_check(sentence, found["count"], found["pages"]))
+        if noted := metadata.get(key):
+            warnings.append(_to_check(sentence, noted["count"], noted["pages"]))
     return warnings
 
 

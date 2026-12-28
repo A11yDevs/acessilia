@@ -16,8 +16,10 @@ from table_normalize_support import TableNormalizeRecorder
 
 from acessilia_core.agents.output_schemas import DataOutput
 from acessilia_core.manifest.models import BoundingBox, PageDescriptor, Provenance
-from acessilia_core.pipeline.enrichment import image_only_tables as module
-from acessilia_core.pipeline.enrichment import tables as table_stage
+from acessilia_core.pipeline.enrichment import (
+    image_only_tables as module,
+    tables as table_stage,
+)
 from acessilia_core.pipeline.enrichment.image_only_tables import (
     MAX_IMAGE_TABLE_REREADS,
     NO_TEXT_LAYER,

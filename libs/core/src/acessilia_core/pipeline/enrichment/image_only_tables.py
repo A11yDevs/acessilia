@@ -50,20 +50,26 @@ async def image_only_tables(
     """
     tables = [
         element for element in manifest.elements
-        if element.type == "table"
-        and (targets is None or element.id in targets)
-        and _table_element_has_structured_content(element)
-        and not _already_replaced(element)
+        if (targets is None or element.id in targets) and _may_be_read_again(element)
     ]
     media_type = manifest.source.media_type or ""
     if media_type.startswith("image/"):
         return {element.id: NO_TEXT_LAYER for element in tables}
     if media_type != "application/pdf":
         return {}
+    return await _without_text(manifest, tables, source_file, toolbox=toolbox)
+
+
+async def _without_text(
+    manifest: ProcessingManifest,
+    tables: list[ManifestElement],
+    source_file: Path,
+    *,
+    toolbox: ToolboxConfig,
+) -> dict[str, str]:
+    """The tables of a PDF whose box has no visible text."""
     heights = page_heights(manifest)
-    boxes = {
-        element.id: placed for element in tables if (placed := _placed(element, heights))
-    }
+    boxes = {element.id: placed for element in tables if (placed := _placed(element, heights))}
     if not boxes:
         return {}
     try:
@@ -103,8 +109,12 @@ def _review(element: ManifestElement) -> tuple[Any, Any]:
     return (review.get("reason"), review.get("outcome")) if isinstance(review, dict) else (None, None)
 
 
-def _already_replaced(element: ManifestElement) -> bool:
-    return _review(element) == (NO_TEXT_LAYER, "replaced")
+def _may_be_read_again(element: ManifestElement) -> bool:
+    return (
+        element.type == "table"
+        and _table_element_has_structured_content(element)
+        and _review(element) != (NO_TEXT_LAYER, "replaced")
+    )
 
 
 def _placed(
