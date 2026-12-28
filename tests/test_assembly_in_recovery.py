@@ -217,9 +217,10 @@ async def test_a_restarted_job_keeps_the_warning_of_a_misread_block(
     assert outcome == "done", status
     document = json.loads(state_manager.obter(TASK)["resultado"])
     warnings = reading_warnings(document)
-    assert len(warnings) == 1
+    # The code block and, with the Toolbox down, the formula region nobody checked (#1341).
+    assert len(warnings) == 2
     # The e-mail is written from the same document, so it says the same.
-    assert warnings[0] in document["technical_warnings"]
+    assert set(warnings) <= set(document["technical_warnings"])
 
 
 @pytest.mark.asyncio

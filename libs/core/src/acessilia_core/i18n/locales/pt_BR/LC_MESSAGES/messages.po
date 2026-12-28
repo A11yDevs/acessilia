@@ -463,13 +463,6 @@ msgstr ""
 msgid "⚠️ Check in the original document:"
 msgstr "⚠️ Confira no documento original:"
 
-msgid ""
-"⚠️ The PDF/UA could not be generated, the package's only PDF: the package"
-" continues without a PDF."
-msgstr ""
-"⚠️ Não foi possível gerar o PDF/UA, o único PDF do pacote: o pacote segue"
-" sem PDF."
-
 #, python-brace-format
 msgid "E-mail configured: {email}"
 msgstr "E-mail configurado: {email}"
@@ -2048,10 +2041,6 @@ msgid "... and {count} more rule(s), listed in the report in the ZIP package"
 msgstr "... e mais {count} regra(s), listadas no relatório do pacote ZIP"
 
 #, python-brace-format
-msgid "Audit unavailable: {error}"
-msgstr "Auditoria indisponível: {error}"
-
-#, python-brace-format
 msgid "Could not save the canonical JSON: {error}"
 msgstr "Não foi possível salvar o JSON canônico: {error}"
 
@@ -2270,6 +2259,26 @@ msgstr "Falha ao gerar o PDF/UA: {error}"
 
 msgid "The HTML was not generated because the document has too many images"
 msgstr "O HTML não foi gerado porque o documento tem imagens demais"
+
+msgid "The DOCX could not be generated: the package does not include it."
+msgstr "Não foi possível gerar o DOCX: o pacote segue sem ele."
+
+msgid ""
+"The PDF/UA could not be generated, the package's only PDF: the package "
+"continues without a PDF."
+msgstr ""
+"Não foi possível gerar o PDF/UA, o único PDF do pacote: o pacote segue "
+"sem PDF."
+
+msgid "The MP3 audio could not be generated: the package does not include it."
+msgstr "Não foi possível gerar o áudio MP3: o pacote segue sem ele."
+
+msgid ""
+"The PDF/UA was delivered without the accessibility audit, which could not"
+" be completed."
+msgstr ""
+"O PDF/UA foi entregue sem a auditoria de acessibilidade, que não pôde ser"
+" concluída."
 
 #, python-brace-format
 msgid "Failed to generate MP3: {error}"
@@ -2775,10 +2784,65 @@ msgstr[1] ""
 "perdido na leitura."
 
 #, python-brace-format
+msgid ""
+"{count} region read as a formula could not be checked: it may be a "
+"drawing."
+msgid_plural ""
+"{count} regions read as formulas could not be checked: they may be "
+"drawings."
+msgstr[0] ""
+"{count} região lida como fórmula não pôde ser conferida: pode ser um "
+"desenho."
+msgstr[1] ""
+"{count} regiões lidas como fórmulas não puderam ser conferidas: podem ser"
+" desenhos."
+
+#, python-brace-format
+msgid ""
+"{count} formula appears as LaTeX source in the PDF/UA, because the PDF "
+"renderer refused it."
+msgid_plural ""
+"{count} formulas appear as LaTeX source in the PDF/UA, because the PDF "
+"renderer refused them."
+msgstr[0] ""
+"{count} fórmula aparece como código LaTeX no PDF/UA, porque o gerador do "
+"PDF a recusou."
+msgstr[1] ""
+"{count} fórmulas aparecem como código LaTeX no PDF/UA, porque o gerador "
+"do PDF as recusou."
+
+#, python-brace-format
+msgid ""
+"{count} formula appears as LaTeX source in the PDF/UA: the search for the"
+" formulas the PDF renderer refuses ended early, so it may be a valid one."
+msgid_plural ""
+"{count} formulas appear as LaTeX source in the PDF/UA: the search for the"
+" formulas the PDF renderer refuses ended early, so some of them may be "
+"valid."
+msgstr[0] ""
+"{count} fórmula aparece como código LaTeX no PDF/UA: a busca pelas "
+"fórmulas que o gerador do PDF recusa terminou antes do fim, então ela "
+"pode ser válida."
+msgstr[1] ""
+"{count} fórmulas aparecem como código LaTeX no PDF/UA: a busca pelas "
+"fórmulas que o gerador do PDF recusa terminou antes do fim, então algumas"
+" podem ser válidas."
+
+#, python-brace-format
 msgid "Check page {pages} of the original."
 msgid_plural "Check pages {pages} of the original."
 msgstr[0] "Confira a página {pages} do original."
 msgstr[1] "Confira as páginas {pages} do original."
+
+#, python-brace-format
+msgid "{count} formula region not checked by the model; trying again in {delay}s"
+msgid_plural "{count} formula regions not checked by the model; trying again in {delay}s"
+msgstr[0] ""
+"{count} região de fórmula não conferida pelo modelo; nova tentativa em "
+"{delay}s"
+msgstr[1] ""
+"{count} regiões de fórmula não conferidas pelo modelo; nova tentativa em "
+"{delay}s"
 
 #, python-brace-format
 msgid ""

@@ -11,10 +11,11 @@ from acessilia_core.i18n import (
     set_request_locale,
     t,
 )
-from acessilia_core.i18n.log_messages import (
-    LOG_HTML_TOO_MANY_IMAGES,
-    LOG_PDF_UA_GENERATION_FAILED,
+from acessilia_core.i18n.delivery_messages import (
+    DELIVERY_NOTICES,
+    NOTICE_PDF_UA_MISSING,
 )
+from acessilia_core.i18n.log_messages import LOG_HTML_TOO_MANY_IMAGES
 from backend.config.settings import settings
 from backend.services.validators import MSG_FILE_TOO_LARGE, MSG_UNSUPPORTED_FORMAT
 from frontend.clients.api_client import ApiClient, ApiError
@@ -35,7 +36,6 @@ from frontend.telegram.messages import (
     MSG_MODE_NORMAL_ON,
     MSG_MODE_OCR_ON,
     MSG_PACKAGE_CHECK_ORIGINAL,
-    MSG_PACKAGE_PDF_UA_MISSING,
     MSG_TELEGRAM_FILE_TOO_LARGE,
 )
 from frontend.telegram.middlewares import pause_middleware
@@ -236,7 +236,7 @@ def test_document_flow_sends_download_link(doc_module_isolated, pdf_ua_failed):
     content = _fake_pdf_bytes()
     status = _done_status()
     if pdf_ua_failed:
-        status["erros"] = [t(LOG_PDF_UA_GENERATION_FAILED).format(error="pandoc indisponivel")]
+        status["erros"] = [t(NOTICE_PDF_UA_MISSING)]
     _mock_job_api(status)
     bot = _FakeBot(content)
     msg = _FakeMessage(bot, document=_FakeDocument("doc.pdf", len(content), "file1"))
@@ -268,6 +268,25 @@ def test_the_download_message_says_the_html_is_missing_in_the_user_locale(doc_mo
 
     assert LOG_HTML_TOO_MANY_IMAGES in text
     assert LOG_HTML_TOO_MANY_IMAGES not in plain
+
+
+@pytest.mark.parametrize("server_locale", ["pt_BR", "en"])
+def test_the_download_message_lists_everything_the_package_lacks(doc_module_isolated, server_locale):
+    token = set_request_locale(server_locale)
+    try:
+        status = {**_done_status(), "erros": [t(notice) for notice in DELIVERY_NOTICES]}
+    finally:
+        reset_request_locale(token)
+    token = set_request_locale("en")
+    try:
+        text = doc_module_isolated._download_message(status, None)
+    finally:
+        reset_request_locale(token)
+
+    # Each once, in the reader's language and in the same order as the other channels.
+    assert [line.removeprefix("⚠️ ") for line in text.splitlines() if line.startswith("⚠️")] == [
+        *DELIVERY_NOTICES
+    ]
 
 
 def test_the_download_message_lists_what_to_check_in_the_original(doc_module_isolated):
@@ -303,7 +322,7 @@ def test_document_flow_sends_the_download_link_in_the_user_locale(
     status = _done_status()
     worker_token = set_request_locale("pt_BR")
     try:
-        status["erros"] = [t(LOG_PDF_UA_GENERATION_FAILED).format(error="pandoc offline")]
+        status["erros"] = [t(NOTICE_PDF_UA_MISSING)]
     finally:
         reset_request_locale(worker_token)
     token = set_request_locale("en_US")
@@ -338,7 +357,7 @@ def test_pdf_ua_warning_survives_worker_and_user_locales_differing(
     status = _done_status()
     worker_token = set_request_locale(worker_locale)
     try:
-        status["erros"] = [t(LOG_PDF_UA_GENERATION_FAILED).format(error="pandoc offline")]
+        status["erros"] = [t(NOTICE_PDF_UA_MISSING)]
     finally:
         reset_request_locale(worker_token)
     _mock_job_api(status)
@@ -352,7 +371,7 @@ def test_pdf_ua_warning_survives_worker_and_user_locales_differing(
     finally:
         reset_request_locale(token)
 
-    expected = get_translations(user_locale).gettext(MSG_PACKAGE_PDF_UA_MISSING)
+    expected = get_translations(user_locale).gettext(NOTICE_PDF_UA_MISSING)
     assert expected in "\n".join(bot.sent)
 
 

@@ -197,8 +197,6 @@ EMAIL_AUDIT_NON_COMPLIANT: str = "{profile}: {rules} rule(s) not met ({checks} o
 EMAIL_AUDIT_RULE: str = "{specification}, clause {clause} (test {test}): {description} ({checks} occurrence(s))"
 #: Last audit line when more rules failed than the e-mail lists; {count} is how many are left out.
 EMAIL_AUDIT_MORE_RULES: str = "... and {count} more rule(s), listed in the report in the ZIP package"
-#: Audit line when the PDF/UA could not be validated; {error} is the short cause.
-EMAIL_AUDIT_UNAVAILABLE: str = "Audit unavailable: {error}"
 #: Info logged when a canonical-JSON persistence attempt raised; the exception text follows.
 LOG_CANONICAL_JSON_SAVE_FAILED: str = "Could not save the canonical JSON: {error}"
 #: Info logged when a processing job is cancelled by the user; {task_id} identifies the job.
@@ -233,9 +231,9 @@ LOG_DOWNLOAD_TOKEN_DIR_MISSING: str = (
 LOG_TELEGRAM_FILE_DOWNLOADING: str = "Downloading file: {file_path} -> {filename}"
 #: Info logged by the Telegram file service once the uploaded file finished downloading; {filename} the file name, {size} its size in bytes.
 LOG_TELEGRAM_FILE_DOWNLOADED: str = "File downloaded: {filename} ({size} bytes)"
-#: Warning logged by the API worker when PDF/UA export failed; {error} is the reason.
+#: Warning logged by the API worker when PDF/UA export failed; {error} is the reason, which the person does not read (``delivery_messages``).
 LOG_PDF_UA_GENERATION_FAILED: str = "Failed to generate PDF/UA: {error}"
-#: Warning logged (and reported as an optional export error) when the Toolbox cannot render the DOCX; {error} is the cause.
+#: Warning logged when the Toolbox cannot render the DOCX; {error} is the cause.
 LOG_DOCX_GENERATION_FAILED: str = "Failed to generate DOCX: {error}"
 #: Warning logged, shown to the user and sent by e-mail when the job is delivered without the HTML because the export is above the Toolbox's size limit.
 LOG_HTML_TOO_MANY_IMAGES: str = (
@@ -580,6 +578,13 @@ LOG_PDDL_VISION_RETRY_PASS_TABLES: tuple[str, str] = (
     "{count} table without a usable reading from the model; "
     "trying again in {delay}s",
     "{count} tables without a usable reading from the model; "
+    "trying again in {delay}s",
+)
+#: Warning logged before the check of the formula regions tries again what got no answer; {count} is how many regions, {delay} the seconds waited first.
+LOG_PDDL_VISION_RETRY_PASS_FORMULAS: tuple[str, str] = (
+    "{count} formula region not checked by the model; "
+    "trying again in {delay}s",
+    "{count} formula regions not checked by the model; "
     "trying again in {delay}s",
 )
 #: Warning logged when list items with no text are left out of the delivered document; {count} items, the {page} they are on and their {element_ids}.
