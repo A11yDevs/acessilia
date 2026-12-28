@@ -165,14 +165,14 @@ def _handle_table_enrichment_method(
             ports=ports,
         )
     )
-    image_only = (
-        run_sync(
-            image_only_tables(
-                manifest, Path(manifest.source.path), targets=targets, toolbox=config.toolbox
-            )
+    image_only = run_sync(
+        image_only_tables(
+            manifest,
+            Path(manifest.source.path),
+            visual_review=config.vision.table_visual_review,
+            targets=targets,
+            toolbox=config.toolbox,
         )
-        if config.vision.table_visual_review
-        else {}
     )
     needing, _ = _tables_to_read(
         manifest,

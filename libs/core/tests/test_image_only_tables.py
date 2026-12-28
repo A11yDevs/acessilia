@@ -74,9 +74,10 @@ def _spans(monkeypatch, *boxes, error: Exception | None = None):
     return asked
 
 
-def _find(manifest, targets=None):
+def _find(manifest, targets=None, visual_review=True):
     return asyncio.run(image_only_tables(
-        manifest, Path("/tmp/deck.pdf"), targets=targets, toolbox=toolbox_config()
+        manifest, Path("/tmp/deck.pdf"), visual_review=visual_review, targets=targets,
+        toolbox=toolbox_config(),
     ))
 
 
@@ -119,6 +120,7 @@ def test_what_is_not_looked_for(monkeypatch) -> None:
     assert _find(build_manifest([unstructured], [])) == {}
     assert _find(_manifest(_table("t-1")), targets=frozenset({"other"})) == {}
     assert _find(_manifest(_table("t-1"), media_type="text/html")) == {}
+    assert _find(_manifest(_table("t-1")), visual_review=False) == {}
     assert asked == []
 
 

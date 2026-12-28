@@ -39,6 +39,7 @@ async def image_only_tables(
     manifest: ProcessingManifest,
     source_file: Path,
     *,
+    visual_review: bool,
     targets: frozenset[str] | None,
     toolbox: ToolboxConfig,
 ) -> dict[str, str]:
@@ -46,8 +47,11 @@ async def image_only_tables(
 
     A table already replaced by a reading from its image is not named again. When
     the Toolbox cannot read the text layer nothing is named: which tables are
-    images is then unknown, and the document goes on as it was read.
+    images is then unknown, and the document goes on as it was read. With
+    the review off nothing is looked for.
     """
+    if not visual_review:
+        return {}
     tables = [
         element for element in manifest.elements
         if (targets is None or element.id in targets) and _may_be_read_again(element)
