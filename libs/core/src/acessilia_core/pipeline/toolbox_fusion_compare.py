@@ -500,22 +500,6 @@ def _journal_fingerprint(request: dict[str, Any], *, target_id: str) -> str:
     )
 
 
-async def _compare_once(
-    request: dict[str, Any], *, toolbox: ToolboxConfig
-) -> dict[str, Any]:
-    """Send one request and close the client on the loop that opened it.
-
-    A connection the Toolbox keeps alive belongs to the event loop that opened
-    it. Closing it from a later ``run_sync`` raises ``Event loop is closed`` and
-    discards the answer already received.
-    """
-    client = make_toolbox_client(ToolboxFusionCompareClient, toolbox)
-    try:
-        return await client.compare(request, use_remote_cache=toolbox.use_remote_cache)
-    finally:
-        await client.close()
-
-
 def _answer(
     request: dict[str, Any],
     *,
@@ -524,6 +508,17 @@ def _answer(
     target_id: str,
 ) -> tuple[dict[str, Any], CompareBinding, str | None]:
     """One verified answer, with its binding and the journal's operation id."""
+
+    async def call() -> dict[str, Any]:
+        # A kept-alive connection belongs to the event loop that opened it:
+        # closing it from a later ``run_sync`` raises ``Event loop is closed``
+        # and discards the answer already received.
+        client = make_toolbox_client(ToolboxFusionCompareClient, toolbox)
+        try:
+            return await client.compare(request, use_remote_cache=toolbox.use_remote_cache)
+        finally:
+            await client.close()
+
     fingerprint = _journal_fingerprint(request, target_id=target_id)
     operations = None if ports is None else ports.operations
     slot = call_target_slot(
@@ -541,7 +536,7 @@ def _answer(
         # labels it, and only a journaled call's id reaches the record.
         fallback_task_id=str(request["context"]["document_id"]),
     ) as operation_id:
-        envelope = run_sync(_compare_once(request, toolbox=toolbox))
+        envelope = run_sync(call())
     journaled_id = None if operations is None else operation_id
     with answer_of(journaled_id):
         document = verified_document(envelope, request["operation"])
