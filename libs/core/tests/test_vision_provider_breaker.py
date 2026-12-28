@@ -28,6 +28,7 @@ from pddl_support import (
 from acessilia_core.agents.model_calls import ModelCallClosed, ModelCallRejected
 from acessilia_core.agents.output_schemas import DataOutput, VisionOutput
 from acessilia_core.agents.provider_breaker import ProviderBreaker
+from acessilia_core.agents.salvage import ANSWER_CUT_OFF
 from acessilia_core.pipeline import payload as pipeline_payload
 from acessilia_core.pipeline.enrichment import common as enrichment_common
 from acessilia_core.pipeline.enrichment.formulas import _enrich_formula_latex
@@ -57,7 +58,7 @@ def _serial(**fields):
     return vision_config(**({"concurrency": 1, "breaker_threshold": 2} | fields))
 
 
-def _vision(monkeypatch, answers, failure: str = "TimeoutError: no answer"):
+def _vision(monkeypatch, answers, failure="TimeoutError: no answer"):
     """Answer each vision call with the next of ``answers`` (None is a failure)."""
     calls = []
 
@@ -69,7 +70,7 @@ def _vision(monkeypatch, answers, failure: str = "TimeoutError: no answer"):
             calls.append(kwargs)
             answer = answers[len(calls) - 1]
             if answer is None and errors is not None:
-                errors.append(failure)
+                errors.append(failure() if callable(failure) else failure)
             return answer
 
     monkeypatch.setattr("acessilia_core.pipeline.enrichment.formulas.VisionAgent", FakeVision)
@@ -404,9 +405,28 @@ async def test_a_breaker_opened_by_the_pictures_skips_the_formula_fallback(
     assert formulas.elements[0].text is None
 
 
+INVALID = "ValidationError: description: Field required"
+
+
 @pytest.mark.asyncio
-async def test_the_second_pass_waits_the_configured_delay(monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    "answers, failures, wait",
+    [
+        ([None, _DESCRIPTION, _DESCRIPTION], ["TimeoutError: no answer"], 5),
+        # The model is up: it answered, only badly.
+        ([None, _DESCRIPTION, _DESCRIPTION], [INVALID], 0),
+        ([None, _DESCRIPTION, _DESCRIPTION], [f"{ANSWER_CUT_OFF}: {INVALID}"], 0),
+        # One picture may have met an outage, so all of them wait.
+        ([None, None, _DESCRIPTION, _DESCRIPTION], [INVALID, "TimeoutError: no answer"], 5),
+        # Two bad answers in a row open the breaker, which skips the last picture.
+        ([None, None, None], [INVALID, INVALID, INVALID], 5),
+    ],
+)
+async def test_the_second_pass_waits_only_for_a_possible_outage(
+    monkeypatch, tmp_path, answers, failures, wait
+):
     waits = []
+    left = iter(failures)
 
     async def record_sleep(seconds):
         waits.append(seconds)
@@ -415,17 +435,18 @@ async def test_the_second_pass_waits_the_configured_delay(monkeypatch, tmp_path)
     monkeypatch.setattr(
         enrichment_common, "asyncio", SimpleNamespace(**(vars(asyncio) | {"sleep": record_sleep}))
     )
-    calls = _vision(monkeypatch, [_DESCRIPTION, None, _DESCRIPTION])
-    manifest = _pictures(2)
+    calls = _vision(monkeypatch, answers, failure=lambda: next(left))
+    threshold = 2 if answers[-1] is None else 3
+    manifest = _pictures(3 if answers[-1] is None else 2)
 
     unrelated_sleep = asyncio.create_task(asyncio.sleep(0))
     try:
-        await _enrich_picture_descriptions(manifest, tmp_path / "doc.pdf", mode="medio", vision=_serial(retry_pass_delay_seconds=5), toolbox=toolbox_config(), models=model_config(), region_cache=None)
+        await _enrich_picture_descriptions(manifest, tmp_path / "doc.pdf", mode="medio", vision=_serial(retry_pass_delay_seconds=5, breaker_threshold=threshold), toolbox=toolbox_config(), models=model_config(), region_cache=None)
     finally:
         await unrelated_sleep
 
-    assert waits == [5]
-    assert len(calls) == 3
+    assert waits == [wait]
+    assert len(calls) == len(answers)
 
 
 @pytest.mark.asyncio

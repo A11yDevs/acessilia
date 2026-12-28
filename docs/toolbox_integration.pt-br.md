@@ -570,7 +570,9 @@ A capacidade `media.inspect` (provider `pure-media-inspect`, PR
 
   Antes de uma imagem, uma tabela ou a conferência de uma região de fórmula ficar
   assim, o seu estágio tenta mais uma vez: depois de `VISION_RETRY_PASS_DELAY_SECONDS`
-  (60), os objetos sem resposta utilizável são enviados de novo, um de cada vez. Uma
+  (60), os objetos sem resposta utilizável são enviados de novo, um de cada vez. Não há
+  espera quando todas as imagens ou regiões de fórmula tiveram resposta, só que inválida
+  ou cortada, porque o modelo está no ar; as tabelas sempre esperam. Uma
   conferência de fórmula cuja resposta foi cortada não é. As regiões de fórmula que
   continuam sem conferência aparecem, com as páginas, nos `avisos` do job, no e-mail
   de resultado e no Telegram. Um provedor que

@@ -139,6 +139,17 @@ def is_cut_off(error: BaseException) -> bool:
     return isinstance(error, ValidationError) and _cut_json(error) is not None
 
 
+def is_unusable_answer(failure: str | None) -> bool:
+    """Whether ``failure``, a recorded region error, is about an answer the model gave.
+
+    The model was up and its answer was cut off or failed validation, so a wait
+    fixes nothing. Any other error may be an outage.
+    """
+    return failure is not None and failure.startswith(
+        (ANSWER_CUT_OFF, f"{ValidationError.__name__}:")
+    )
+
+
 def _stated_uncertainty(raw: str) -> bool | None:
     """The ``classification_uncertain`` of a cut answer; ``None`` when it is not there.
 
