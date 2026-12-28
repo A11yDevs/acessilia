@@ -14,6 +14,19 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 - The client is now closed on the event loop that opened it, and a test makes the call over
   a real kept-alive connection.
 
+### A runaway answer of the vision model holds it for less time (#370)
+
+- A slide shown as one picture gets the output budget of a picture
+  (`VISION_REGION_MAX_TOKENS`, 2000) instead of the general one (4096). On page 23 of case
+  006, a periodic table, the model repeated itself: one answer reached the 10-minute limit
+  and another took 8 minutes before it was asked again. The descriptions that were accepted
+  had at most 1,600 characters.
+- `mentioned_elements` holds at most 40 entries of 80 characters, and `warnings` 10 of 300.
+  The bounds go in the schema, so a server that decodes by it stops there. A provider that
+  ignores them gets its lists shortened, and the answer is kept.
+- The descriptions of slides shown as one picture are asked again once, because the region
+  cache is keyed by the budget.
+
 ### Pictures of a document are sent to the vision model at up to 1280 pixels (#370)
 
 - The longest side of a picture crop is 1280 pixels instead of 2000 when the source is a
@@ -23,6 +36,22 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   in one photo, the description made at 1280 left out a crane.
 - The crops of tables and formulas are unchanged. Descriptions of pictures whose crop
   gets smaller are asked again once, because the region cache is keyed by the image.
+
+### Tables that are only an image are read again by the vision model (#1364)
+
+- Text recognition does not keep superscripts: on slide 6 of case 006, 10⁸ m was delivered as
+  "108m" and 10¹⁷ m as "1011 m", with no notice. A structured table with no text under it in
+  the PDF, or in a source that is itself an image, is now read again from its image, once,
+  at up to 1280 pixels.
+  The new reading replaces the recognized text when it shares enough words with it.
+- At most 10 tables of a document are read again for this reason. A table over that limit, or
+  whose new reading failed or was refused, keeps the recognized text, and the reader is told
+  which pages to check (`canonical_metadata.pddl_unread_image_tables`).
+- When the Toolbox fails to read the text layer, no table is read again and the result is not
+  cached, so the next request tries again. `document.text.spans` is reported as an optional
+  capability of `table-enrichment`.
+- It follows `TABLE_VISUAL_REVIEW`, like the review of misread tables. Each table takes from
+  one and a half to four minutes on the staging CPU server.
 
 ### The check of the formula regions is tried again, and the reader is told what was not checked (#1341)
 

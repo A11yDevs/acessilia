@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeVar
+from typing import Annotated, Any, Literal, TypeVar
 
 from agno.run.base import RunStatus
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from acessilia_core.agents.run_helpers import RunIncompleteError, run_content
 
@@ -35,6 +43,20 @@ DATA_SCHEMA_INSTRUCTION = (
     "para tabelas, incluindo caption e notes quando visíveis, ou kind='formula' com "
     "latex para fórmulas. Sempre informe language, confidence e warnings."
 )
+
+
+#: Bounds of the lists that follow a description. They reach the model in the
+#: schema, and a server that decodes by it (llama.cpp) cannot write past them:
+#: 006.pdf, page 23 (a periodic table), had its whole description and then
+#: listed element names, or commented on one, until ``max_tokens`` (#370).
+MAX_MENTIONED_ELEMENTS = 40
+MAX_MENTIONED_ELEMENT_CHARS = 80
+MAX_VISION_WARNINGS = 10
+MAX_VISION_WARNING_CHARS = 300
+_VISION_LIST_BOUNDS = {
+    "mentioned_elements": (MAX_MENTIONED_ELEMENTS, MAX_MENTIONED_ELEMENT_CHARS),
+    "warnings": (MAX_VISION_WARNINGS, MAX_VISION_WARNING_CHARS),
+}
 
 
 def _blank_to_none(value: Any) -> Any:
@@ -81,8 +103,11 @@ class VisionOutput(AgentOutput):
             "metadata only, not an independently calibrated quality signal."
         ),
     )
-    mentioned_elements: list[str] = Field(
+    mentioned_elements: list[
+        Annotated[str, StringConstraints(max_length=MAX_MENTIONED_ELEMENT_CHARS)]
+    ] = Field(
         default_factory=list,
+        max_length=MAX_MENTIONED_ELEMENTS,
         description="Concrete visual elements explicitly mentioned in the description.",
     )
     institutional_logo: bool | None = Field(
@@ -98,10 +123,26 @@ class VisionOutput(AgentOutput):
         default=None,
         description="LaTeX when the region contains predominantly a mathematical formula, never for a drawn molecule or a written chemical formula.",
     )
-    warnings: list[str] = Field(
+    warnings: list[
+        Annotated[str, StringConstraints(max_length=MAX_VISION_WARNING_CHARS)]
+    ] = Field(
         default_factory=list,
+        max_length=MAX_VISION_WARNINGS,
         description="Uncertainties such as illegible or partially occluded content.",
     )
+
+    @field_validator("mentioned_elements", "warnings", mode="before")
+    @classmethod
+    def bound_lists(cls, value: Any, info: ValidationInfo) -> Any:
+        """Cut a list to its bounds, for a provider that ignores the schema's.
+
+        These lists are evidence about the description, never its content, so a
+        longer one is shortened instead of costing the whole answer.
+        """
+        if not isinstance(value, list):
+            return value
+        items, chars = _VISION_LIST_BOUNDS[info.field_name or ""]
+        return [item[:chars] if isinstance(item, str) else item for item in value[:items]]
 
     @field_validator("formula_latex", mode="before")
     @classmethod

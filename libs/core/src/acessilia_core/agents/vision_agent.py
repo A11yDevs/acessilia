@@ -159,12 +159,15 @@ def _region_max_tokens(
 
     A whole page, or a region inspected for review-structure (scanned text, a
     table), may need the general budget to be transcribed; a picture gets a
-    smaller one, which also bounds what a degenerate try costs. Checking a
+    smaller one, which also bounds what a degenerate try costs. So does a slide
+    shown as one picture (``full_page_image``): its description takes a few
+    hundred tokens, and in 006.pdf, page 23, two answers that repeated
+    themselves up to the general budget took 18 minutes (#370). Checking a
     formula candidate has its own, whatever the caller asks.
     """
     if classification == "formula_candidate":
         return models.formula_check_max_tokens
-    if full_budget or classification.startswith("full_page"):
+    if full_budget or classification == "full_page_fallback":
         return None
     return models.vision_region_max_tokens
 

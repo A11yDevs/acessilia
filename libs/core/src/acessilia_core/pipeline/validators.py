@@ -15,6 +15,7 @@ from acessilia_core.pipeline.assembly_messages import (
     MSG_CHECK_ORIGINAL_PAGES,
     MSG_CODE_WITHOUT_INDENTATION,
     MSG_FORMULA_REGIONS_NOT_CHECKED,
+    MSG_IMAGE_TABLES_NOT_READ_AGAIN,
     MSG_TABLES_WITH_UNEVEN_ROWS,
 )
 from acessilia_sdk.i18n.translation import resolve_findings
@@ -69,12 +70,20 @@ _READING_WARNINGS = (
 )
 
 
+#: What the run records in the document's metadata, and how the reader is told.
+_RUN_WARNINGS = (
+    ("pddl_unchecked_formulas", MSG_FORMULA_REGIONS_NOT_CHECKED),
+    ("pddl_unread_image_tables", MSG_IMAGE_TABLES_NOT_READ_AGAIN),
+)
+
+
 def reading_warnings(document: dict[str, Any]) -> list[str]:
     """What the document tells its reader to check against the original, with the pages.
 
     The export gate lets these findings through, so this is the only place the
-    reader learns of them. The formula regions nobody checked are not in the
-    blocks: the run records them in the document's metadata (#1341).
+    reader learns of them. The formula regions nobody checked and the tables that
+    keep a text recognized from an image are not in the blocks: the run records
+    them in the document's metadata (#1341, #1364).
     """
     findings = _docstruct_validation.audit_canonical_document(document)["WARNING"]
     warnings = []
@@ -84,11 +93,10 @@ def reading_warnings(document: dict[str, Any]) -> list[str]:
         if not found:
             continue
         warnings.append(_to_check(sentence, len(found), _pages_of(document.get("sections", []), found)))
-    unchecked = (document.get("metadata") or {}).get("pddl_unchecked_formulas")
-    if unchecked:
-        warnings.append(
-            _to_check(MSG_FORMULA_REGIONS_NOT_CHECKED, unchecked["count"], unchecked["pages"])
-        )
+    metadata = document.get("metadata") or {}
+    for key, sentence in _RUN_WARNINGS:
+        if noted := metadata.get(key):
+            warnings.append(_to_check(sentence, noted["count"], noted["pages"]))
     return warnings
 
 

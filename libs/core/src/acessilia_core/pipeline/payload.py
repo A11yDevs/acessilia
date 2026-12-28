@@ -17,6 +17,7 @@ from acessilia_core.i18n.log_messages import (
     MSG_STRUCTURAL_EXTRACTION_DEGRADED,
 )
 from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.pipeline.enrichment.image_only_tables import unread_image_tables
 from acessilia_core.pipeline.obligations import (
     _unsatisfied_obligations,
     _unsatisfied_summary,
@@ -208,6 +209,8 @@ def _build_canonical_metadata(
     metadata["pddl_visual_failures"] = facts.visual_failures
     if unchecked := unchecked_formulas(manifest):
         metadata["pddl_unchecked_formulas"] = unchecked
+    if unread := unread_image_tables(manifest):
+        metadata["pddl_unread_image_tables"] = unread
     metadata["pddl_media_inspection"] = (
         {
             "status": facts.media_inspection_status,
