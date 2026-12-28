@@ -17,7 +17,10 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from acessilia_core.capability_records import clear_capability_failure, mark_capability_failure
+from acessilia_core.capability_records import (
+    clear_capability_failure,
+    mark_capability_failure,
+)
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.logger import logger
 from acessilia_core.manifest.models import ManifestElement, ProcessingManifest

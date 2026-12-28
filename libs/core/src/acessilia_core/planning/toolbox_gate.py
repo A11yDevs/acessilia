@@ -327,7 +327,9 @@ def _table_enrichment_calls(
             *([text_layer] if config.vision.table_visual_review else []),
             _inline_math_requirement(config),
         ]
-    from acessilia_core.pipeline.enrichment.image_only_tables import reads_the_text_layer
+    from acessilia_core.pipeline.enrichment.image_only_tables import (
+        reads_the_text_layer,
+    )
     from acessilia_core.pipeline.enrichment.inline_math import (
         table_enrichment_calls_capability,
     )

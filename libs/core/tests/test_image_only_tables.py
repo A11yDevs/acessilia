@@ -28,7 +28,10 @@ from acessilia_core.pipeline.enrichment.image_only_tables import (
 )
 from acessilia_core.pipeline.handlers.tables import _handle_table_enrichment_method
 from acessilia_core.pipeline.validators import reading_warnings
-from acessilia_core.pipeline.visual_failures import _visual_failures, records_visual_failures
+from acessilia_core.pipeline.visual_failures import (
+    _visual_failures,
+    records_visual_failures,
+)
 from acessilia_core.ports import RunPorts
 from acessilia_sdk.toolbox.errors import (
     ToolboxCapabilityNotFound,
