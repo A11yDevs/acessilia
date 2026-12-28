@@ -30,16 +30,6 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 - A resumed job no longer restores `erros`: it delivers every file again, so a notice of the
   interrupted delivery could be false.
 
-### Work left open is named in the reader's words
-
-- The job's `avisos`, the result e-mail and the error of a failed job named what a run left
-  open by its identifier in the planning domain, as in `adjudicate-page (page 1)`. They now
-  say "differences between two readings of the page (page 1)", in the server's locale.
-- `i18n/obligation_messages.py` has the name of every kind that can be left open. The
-  identifiers stay in `canonical_metadata.pddl_unsatisfied_obligations`.
-- `canonical_metadata.pddl_unsatisfied_summary` keeps its place and meaning; only its text
-  changes. A caller that looked for a kind in it must read `pddl_unsatisfied_obligations`.
-
 ### The check of a formula region has its own output budget
 
 - `ModelConfig.formula_check_max_tokens` (service: `FORMULA_CHECK_MAX_TOKENS`, 1000) caps
@@ -55,6 +45,16 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 - A caller that builds `ModelConfig` must give the new field. It takes part in the
   processing identity, so results and enrichment checkpoints stored before are redone.
   Capabilities, schemas and the Toolbox are unchanged.
+
+### Work left open is named in the reader's words
+
+- The job's `avisos`, the result e-mail and the error of a failed job named what a run left
+  open by its identifier in the planning domain, as in `adjudicate-page (page 1)`. They now
+  say "differences between two readings of the page (page 1)", in the server's locale.
+- `i18n/obligation_messages.py` has the name of every kind that can be left open. The
+  identifiers stay in `canonical_metadata.pddl_unsatisfied_obligations`.
+- `canonical_metadata.pddl_unsatisfied_summary` keeps its place and meaning; only its text
+  changes. A caller that looked for a kind in it must read `pddl_unsatisfied_obligations`.
 
 ### Rescue-omitted rejects unreadable replaced-primary evidence (#1231)
 
