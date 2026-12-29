@@ -34,6 +34,7 @@ from acessilia_core.pipeline.delivery import (
     cached_pages_fault,
     deliver_cached,
     deliver_run,
+    titled_by_another_file,
 )
 from acessilia_core.pipeline.orchestrator import PddlAccessibilityOrchestrator
 from acessilia_core.pipeline.payload import (
@@ -129,7 +130,7 @@ def _cache_version(
     engine = _normalized_engine()
     service_settings = settings_snapshot if settings_snapshot is not None else settings
     return options_cache_key(
-        f"{config.models.ai_client}-{engine}-v17",
+        f"{config.models.ai_client}-{engine}-v18",
         mode=mode,
         custom_prompt=custom_prompt or "",
         thinking_mode=thinking_mode,
@@ -201,11 +202,12 @@ def _usable_cache(cached: Any, service_settings: Settings) -> dict[str, Any] | N
 
 
 async def _lookup_cache(
-    file_path: Path, cache_variant: str, *, task_id: str, service_settings: Settings,
+    file_path: Path, cache_variant: str, *, title: str, task_id: str, service_settings: Settings,
     commitment_scope: str | None = None,
 ) -> dict[str, Any] | None:
     """The usable cached payload of the document, timed as a ``cache_lookup`` stage (#370).
 
+    A deck that took the name of another upload as its title is processed again.
     A job of the commitment pilot never reads it: a hit proves no decision."""
     if commitment_scope is not None:
         return None
@@ -215,6 +217,8 @@ async def _lookup_cache(
         cached = _usable_cache(
             await get_cached(file_path, cache_variant), service_settings
         )
+        if cached is not None and titled_by_another_file(cached, title):
+            cached = None
         lookup.annotate(cache_hit=cached is not None)
     return cached
 
@@ -515,7 +519,7 @@ async def process(
         cache_variant = _cache_version(
             config, mode, custom_prompt, thinking_mode, settings_snapshot=service_settings
         )
-        cached = await _lookup_cache(file_path, cache_variant, task_id=task_id, service_settings=service_settings, commitment_scope=commitment_scope)
+        cached = await _lookup_cache(file_path, cache_variant, title=Path(shown_name).stem, task_id=task_id, service_settings=service_settings, commitment_scope=commitment_scope)
         if cached is not None:
             on_executed()
             canonical_document = await _serve_cached(
