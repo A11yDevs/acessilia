@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import re
+from collections.abc import Callable
 from typing import Annotated, Any, Literal, TypeVar
 
 from agno.run.base import RunStatus
@@ -163,6 +166,7 @@ class VisionOutput(AgentOutput):
         # meets the condition, so revalidating it changes nothing.
         # The inverse, kind='formula' with a description and no formula_latex, is
         # still rejected: there the content kind asks for is missing, not extra.
+        # Only for a picture is it a description (``picture_answer``).
         if self.kind == "description" and self.formula_latex is not None:
             if self.description:
                 self.warnings.append(
@@ -309,13 +313,111 @@ StructuredOutput = VisionOutput | DataOutput
 OutputModel = TypeVar("OutputModel", bound=AgentOutput)
 
 
-def validate_structured_run(response: Any, schema: type[OutputModel]) -> OutputModel:
-    """Reject unsuccessful agent runs before interpreting their content."""
+#: Shortest text that describes a whole slide, or a picture the model answered
+#: with drawing code: less is its title, without what it shows. In 006.pdf, slide 7 (a bar chart), one answer had only
+#: "Metals : Density", none of the 20 values.
+MIN_SLIDE_DESCRIPTION_CHARS = 40
+
+_LATEX_TEXT = re.compile(r"\\(?:text|textbf|textit|textrm|mathrm|mbox)\s*\{([^{}]*)\}")
+_MATH_SIGN = re.compile(r"[=^_+<>\\\u2190-\u22ff]")
+_LATEX_DRAWING = re.compile(r"\\begin\s*\{(?:tikzpicture|axis|picture|figure|tabular)")
+_WORD = re.compile(r"[^\W\d_]{3,}")
+
+
+def _prose_of(latex: str) -> str | None:
+    """The text of a ``formula_latex`` that has words and no mathematics, or ``None``."""
+    text = _LATEX_TEXT.sub(r"\1", latex).replace("\\\\", "\n")
+    text = re.sub(r"\\([%$&#])", r"\1", text).strip()
+    if _MATH_SIGN.search(text) or len(_WORD.findall(text)) < 2:
+        return None
+    return text
+
+
+def _formula_fields(content: Any) -> dict[str, Any] | None:
+    """The fields of a run's content that calls the region a formula, or ``None``.
+
+    A text or a list that is absent or ``null`` is empty in them.
+    """
+    if isinstance(content, VisionOutput):
+        content = content.model_dump()
+    elif isinstance(content, str):
+        try:
+            content = json.loads(_strip_json_fence(content))
+        except ValueError:
+            return None  # the schema says what is wrong with it
+    if not isinstance(content, dict) or content.get("kind") != "formula":
+        return None
+    fields = {name: value for name, value in content.items() if value is not None}
+    fields = {"formula_latex": "", "description": "", "warnings": [], **fields}
+    typed = isinstance(fields["warnings"], list) and all(
+        isinstance(fields[name], str) for name in ("formula_latex", "description")
+    )
+    return fields if typed else None
+
+
+def picture_answer(content: Any, *, whole_slide: bool) -> Any:
+    """The answer about a picture, with a drawing called a formula made a description.
+
+    A model may call a chart a formula, with ``formula_latex`` blank, copied from
+    the description or written as TikZ code (006.pdf, slide 7). The first was
+    refused, and the job failed; the others turned the chart into a formula. The
+    answer about a picture is a description when its LaTeX has no mathematics, and
+    so is every answer about a ``whole_slide``: a slide is more than the formula on
+    it, and for the same chart the model once answered only an invented formula,
+    delivered without the values or a warning. An answer without the text such a picture needs is left
+    without LaTeX, for the schema to refuse and the caller to ask again. A formula
+    candidate does not come here: there, an answer without LaTeX says nothing about
+    the region.
+
+    Args:
+        content (Any): The run's content: a model, a mapping or a JSON string.
+        whole_slide (bool): Whether the picture is a whole slide.
+
+    Returns:
+        ``content`` unchanged, or the fields of the description it holds.
+    """
+    fields = _formula_fields(content)
+    if fields is None:
+        return content
+    latex, description = fields["formula_latex"].strip(), fields["description"].strip()
+    drawn = _LATEX_DRAWING.search(latex) is not None
+    prose = None if drawn else _prose_of(latex)
+    text = max(description, prose or "", key=len)
+    enough = len(text) >= MIN_SLIDE_DESCRIPTION_CHARS
+    mathematics = bool(latex) and prose is None and not drawn
+    if mathematics and not whole_slide:
+        return content
+    if not text or (whole_slide or drawn) and not enough:
+        return {**fields, "formula_latex": None}
+    change = f"formula_latex dropped: {latex}" if mathematics else "formula_latex had no mathematics"
+    return {
+        **fields,
+        "kind": "description",
+        "description": text,
+        "formula_latex": None,
+        "warnings": [
+            f"kind changed from 'formula' to 'description'; {change}",
+            *fields["warnings"],
+        ],
+    }
+
+
+def validate_structured_run(
+    response: Any,
+    schema: type[OutputModel],
+    *,
+    reconcile: Callable[[Any], Any] | None = None,
+) -> OutputModel:
+    """Reject unsuccessful agent runs before interpreting their content.
+
+    ``reconcile`` settles the content of a completed run before the schema does
+    (``picture_answer``).
+    """
     content = run_content(response)
     status = getattr(response, "status", None)
     if status is not None and status != RunStatus.completed:
         raise RunIncompleteError(status, content)
-    return validate_structured_content(content, schema)
+    return validate_structured_content(reconcile(content) if reconcile else content, schema)
 
 
 def validate_structured_content(content: Any, schema: type[OutputModel]) -> OutputModel:

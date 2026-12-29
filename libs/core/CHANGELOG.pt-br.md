@@ -4,6 +4,25 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 ## Não lançado
 
+### Uma descrição em repetição ou uma fórmula inventada não é entregue no lugar de uma imagem (#370)
+
+- Uma descrição recuperada de uma resposta cortada termina onde as últimas frases começam a
+  se repetir, quando são ditas cinco vezes seguidas ou mais até o fim. No slide 37 do caso
+  006, a mesma frase foi entregue 80 vezes: ela tem 14 palavras, e a Toolbox reduz
+  repetições de até 12.
+- Uma imagem que o modelo chama de fórmula é uma descrição quando o LaTeX não tem
+  matemática: vazio, texto comum ou código de desenho. No slide 7, um gráfico de barras, o
+  LaTeX vazio fazia o trabalho falhar, e os outros transformavam o gráfico em fórmula.
+- Um slide mostrado como uma só imagem nunca é apenas uma fórmula. Sem uma descrição de pelo
+  menos 40 caracteres, ele é pedido de novo e, se isso também falhar, é informado como não
+  descrito. Em uma execução, o slide 7 foi entregue como uma fórmula inventada, sem os 20
+  valores e sem aviso. Um slide que mostra somente uma fórmula segue a mesma regra.
+- Quando um limite de uso do provedor encerra a execução com erro, o Core espera e pede de
+  novo, até duas vezes. "Provider returned error", tudo o que a mensagem do OpenRouter diz,
+  conta como um desses limites.
+- As descrições de imagens são pedidas de novo uma vez, porque a versão do cache de regiões
+  mudou.
+
 ### Uma fórmula que perdeu palavras não é entregue como matemática (#1274)
 
 - A leitura de uma fórmula é recusada quando falta nela uma palavra de três letras ou mais da
