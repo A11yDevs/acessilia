@@ -55,7 +55,8 @@ fallback likewise reclassifies the region as a picture, recorded with
 
 ## Operational cost and limits
 
-`FORMULA_CHECK_MAX_TOKENS` (1000) caps the output of each try. What one region
+`FORMULA_CHECK_MAX_TOKENS` (1000) caps the output of each try, and of each try at
+reading a formula that `math.recognize` did not (#1274). What one region
 can cost:
 
 | Bound | Value |

@@ -274,6 +274,11 @@ EXEMPT_STRINGS: list[tuple[str, str]] = [
     # accessible text; the other side is the engine's own speech the tests read.
     ("libs/docstruct/src/docstruct/text/named_operators.py", "domínio"),
     ("libs/docstruct/src/docstruct/text/named_operators.py", "maiúscula"),
+    # The words of a formula on a Portuguese page (#1274)
+    ("libs/core/tests/test_formula_words.py", "quantidade de soluto (mol) volume da solução"),
+    ("libs/core/tests/test_formula_words.py", "vmédia"),
+    ("libs/core/tests/test_formula_words.py", "casos favoráveis"),
+    ("libs/core/tests/test_formula_words.py", "Tmáx − Tmín"),
     ("libs/docstruct/tests/test_named_operators.py", "domínio"),
     ("libs/docstruct/tests/test_named_operators.py", "Domínio"),
     ("libs/docstruct/tests/test_canonical.py", "domínio"),

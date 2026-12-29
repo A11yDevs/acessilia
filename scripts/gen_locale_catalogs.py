@@ -2133,7 +2133,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "usando o modelo de visão"
         ),
         LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES: (
-            "Fórmula {element_id} (página {page}): o reconhecimento diverge da camada de texto {rejected}"
+            "Fórmula {element_id} (página {page}): o reconhecimento diverge da camada de texto "
+            "{rejected}; palavras perdidas: {lost_words}"
         ),
         LOG_PDDL_FORMULAS_RECOGNIZED: "LaTeX reconhecido para {count} fórmula(s)",
         LOG_PDDL_FORMULAS_FELL_BACK_TO_VISION: (
@@ -2145,11 +2146,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
         LOG_PDDL_TABLE_REREAD_ACCEPTED: (
             "A tabela {element_id} (página {page}) parecia mal lida ({reason}); "
-            "substituída pela leitura da sua imagem"
+            "substituída pela leitura da sua imagem (leituras: {attempts})"
         ),
         LOG_PDDL_TABLE_REREAD_REJECTED: (
             "A tabela {element_id} (página {page}) parecia mal lida ({reason}); "
-            "a leitura da sua imagem não foi usada ({why})"
+            "a leitura da sua imagem não foi usada ({why}; leituras: {attempts})"
         ),
         LOG_PROVIDER_BREAKER_OPEN: (
             "{failures} chamadas de visão seguidas sem resposta utilizável; "

@@ -56,7 +56,8 @@ visual matemático também reclassifica a região como imagem, com
 
 ## Custo operacional e limites
 
-`FORMULA_CHECK_MAX_TOKENS` (1000) limita a saída de cada tentativa. O que uma
+`FORMULA_CHECK_MAX_TOKENS` (1000) limita a saída de cada tentativa, e também de cada tentativa de ler
+uma fórmula que o `math.recognize` não leu (#1274). O que uma
 região pode custar:
 
 | Limite | Valor |

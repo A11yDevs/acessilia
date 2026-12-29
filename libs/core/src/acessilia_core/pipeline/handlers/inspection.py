@@ -40,6 +40,7 @@ from acessilia_core.pipeline.enrichment.formula_check import (
     check_formula_reading,
 )
 from acessilia_core.pipeline.enrichment.formula_recording import separate_read_number
+from acessilia_core.pipeline.enrichment.formula_words import spoken_latex
 from acessilia_core.pipeline.handlers.common import (
     _missing_obligation,
     _target_elements,
@@ -243,7 +244,7 @@ def _inspect_region_target(
     text = (
         output.description
         if output.kind == "description"
-        else normalize_latex(output.formula_latex or "")
+        else spoken_latex(normalize_latex(output.formula_latex or ""))
     )
     if not text.strip():
         raise ValueError(f"Region inspection returned empty content for {element.id}")

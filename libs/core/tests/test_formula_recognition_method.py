@@ -543,3 +543,34 @@ def test_a_failing_admission_observer_does_not_change_the_deferred_result(monkey
     assert result.failure_kind == "admission_rejected"
     assert result.success is False
     assert manifest.elements[-1].metadata["formula_recognition_failure"] == "admission_rejected"
+
+
+def test_a_vision_reading_that_lost_a_word_is_refused_too(monkeypatch, visual_context) -> None:
+    """Both readers go through the word rule (#1274), and the text of the document stays."""
+    text = "n = massa do elemento massa molar"
+    _recognizer(monkeypatch, latex=r"n=\frac{\max do elemento}{\max\max}")
+
+    class Vision:
+        def __init__(self, mode, *, region_cache, toolbox, models):
+            pass
+
+        async def describe_region(self, **_kwargs):
+            return VisionOutput(
+                kind="formula", language="pt", confidence=0.9,
+                formula_latex=r"n=\frac{\text{massa do elemento}}{\text{massa malor}}",
+            )
+
+    monkeypatch.setattr(formula_stage, "VisionAgent", Vision)
+    config = replace(CONFIG, document=replace(CONFIG.document, formula_text_agreement_min=0.5))
+    manifest = _formulas_manifest(("f-1", text))
+    step = reconcile_document_step(manifest, FORMULA_RECOGNITION)
+    handler = build_method_registry().get("formula-recognizer")
+
+    handler(manifest, step.id, config=config, ports=RunPorts.none())
+
+    formula = _by_id(manifest, "f-1")
+    assert formula.text == text
+    record = formula.metadata["formula_recognition"]
+    assert record["method"] == "text-layer"
+    assert record["lost_words"] == {"math.recognize": ["massa", "molar"], "vision": ["molar"]}
+    assert all(score >= 0.5 for score in record["rejected"].values())
