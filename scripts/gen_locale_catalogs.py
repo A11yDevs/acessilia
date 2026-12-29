@@ -2133,7 +2133,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
             "usando o modelo de visão"
         ),
         LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES: (
-            "Fórmula {element_id} (página {page}): o reconhecimento diverge da camada de texto {rejected}"
+            "Fórmula {element_id} (página {page}): o reconhecimento diverge da camada de texto "
+            "{rejected}; palavras perdidas: {lost_words}"
         ),
         LOG_PDDL_FORMULAS_RECOGNIZED: "LaTeX reconhecido para {count} fórmula(s)",
         LOG_PDDL_FORMULAS_FELL_BACK_TO_VISION: (

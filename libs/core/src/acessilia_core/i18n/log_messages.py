@@ -630,9 +630,10 @@ LOG_PDDL_FORMULA_RECOGNIZE_EMPTY: str = (
     "Formula {element_id} (page {page}): math.recognize ({provider}) returned no LaTeX; "
     "falling back to the vision model"
 )
-#: Info logged when every recognition of a formula was refused for disagreeing with its text layer; {element_id} is the formula, {page} its page and {rejected} the refused readings with their agreement.
+#: Info logged when every recognition of a formula was refused for disagreeing with its text layer; {element_id} is the formula, {page} its page, {rejected} the refused readings with their agreement and {lost_words} the words that the ones refused for their words lost.
 LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES: str = (
-    "Formula {element_id} (page {page}): recognition disagrees with the text layer {rejected}"
+    "Formula {element_id} (page {page}): recognition disagrees with the text layer "
+    "{rejected}; words lost: {lost_words}"
 )
 #: Info logged after formula enrichment; {count} is the number of formulas that received LaTeX by any method.
 LOG_PDDL_FORMULAS_RECOGNIZED: str = "LaTeX recognized for {count} formula(s)"

@@ -38,6 +38,7 @@ from acessilia_core.manifest.derived import (
 )
 from acessilia_core.manifest.models import ManifestElement
 from acessilia_core.pipeline.enrichment.formula_check import FormulaReading
+from acessilia_core.pipeline.enrichment.formula_words import missing_words
 from acessilia_core.pipeline.formula_crop import FormulaCrop
 from acessilia_core.toolbox.toolbox_math_tools import MathCapabilityUnavailable
 from acessilia_sdk.toolbox.clients.math import MathRecognition, RecognitionCandidate
@@ -92,19 +93,25 @@ class _TextLayerGate:
     text-layer text present and no score the reading has no evidence that it
     read the same formula, so it is refused exactly as a disagreeing one.
 
+    A reading that agrees enough is still refused when it lost a word of the
+    text layer (``missing_words``, #1274): the score counts single symbols, so
+    "massa molar" read as ``\\max\\max`` hardly lowers it.
+
     ``rejected`` maps each refused method (``math.recognize#2``) to its
-    agreement, ``None`` for no evidence; ``agreement`` is the score of the
-    accepted reading.
+    agreement, ``None`` for no evidence; ``lost_words`` maps those refused only
+    for their words to the words; ``agreement`` is the score of the accepted
+    reading.
     """
 
     def __init__(self, text_layer: str, agreement_min: float) -> None:
         self.text_layer = text_layer
         self.agreement_min = agreement_min
         self.rejected: dict[str, float | None] = {}
+        self.lost_words: dict[str, tuple[str, ...]] = {}
         self.agreement: float | None = None
 
     def accept(self, method: str, latex: str, score: float | None) -> str:
-        """``latex`` when ``score`` meets the threshold, else ``""``.
+        """``latex`` when ``score`` meets the threshold and no word is lost, else ``""``.
 
         ``score`` is the reading's agreement with the text layer:
         ``math.recognize@2``'s own ``text_layer_agreement`` for its candidates,
@@ -114,6 +121,10 @@ class _TextLayerGate:
             return latex
         if score is None or score < self.agreement_min:
             self.rejected[method] = None if score is None else round(score, 3)
+            return ""
+        if lost := missing_words(latex, self.text_layer):
+            self.rejected[method] = round(score, 3)
+            self.lost_words[method] = lost
             return ""
         self.agreement = round(score, 3)
         return latex
@@ -175,6 +186,7 @@ def _record_formula_recognition(
     if gate.rejected:
         logger.info(t(LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES).format(
             element_id=element.id, page=page_number, rejected=gate.rejected,
+            lost_words=gate.lost_words,
         ))
     if not latex:
         if gate.rejected:

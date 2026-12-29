@@ -1716,10 +1716,10 @@ msgstr ""
 #, python-brace-format
 msgid ""
 "Formula {element_id} (page {page}): recognition disagrees with the text "
-"layer {rejected}"
+"layer {rejected}; words lost: {lost_words}"
 msgstr ""
 "Fórmula {element_id} (página {page}): o reconhecimento diverge da camada "
-"de texto {rejected}"
+"de texto {rejected}; palavras perdidas: {lost_words}"
 
 #, python-brace-format
 msgid "LaTeX recognized for {count} formula(s)"

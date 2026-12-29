@@ -125,3 +125,37 @@ def test_a_lower_ranked_reading_equal_to_the_stripped_one_keeps_the_number() -> 
 
     assert element.text == "x = 1"
     assert element.metadata["equation_number"] == "7"
+
+
+def test_a_reading_that_lost_a_word_is_refused_and_the_next_one_gets_its_turn() -> None:
+    """Slide 36 of case 006 (#1274): enough symbols agree, the words do not."""
+    text = "% elemento = n × massa molar do elemento massa molar do composto × 100%"
+    element = build_element("f-1", "formula", text=text)
+    gate = _TextLayerGate(text, agreement_min=0.75)
+    wrong = RecognitionCandidate(
+        latex=(
+            r"\%elemento=\frac{n\times\max\max\max do elemento}"
+            r"{\max\max\max do control\%}\times100\%"
+        ),
+        confidence=None,
+        text_layer_agreement=0.822,
+    )
+
+    assert _first_agreeing_candidate((wrong,), gate, "math.recognize") == ("", None, 1)
+    assert not _record(element, gate, "", None, 1, _recognition({}))
+    assert gate.lost_words == {"math.recognize": ("composto", "massa", "molar")}
+    assert element.text == text
+    assert element.metadata["formula_recognition"] == {
+        "method": "text-layer", "rejected": {"math.recognize": 0.822},
+    }
+
+    right = RecognitionCandidate(
+        latex=(
+            r"\%\,\text{elemento}=\frac{n\times\text{massa molar do elemento}}"
+            r"{\text{massa molar do composto}}\times100\%"
+        ),
+        confidence=None,
+        text_layer_agreement=1.0,
+    )
+    latex, _, rank = _first_agreeing_candidate((wrong, right), gate, "math.recognize")
+    assert (latex, rank) == (right.latex, 2)

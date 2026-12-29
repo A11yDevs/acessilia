@@ -4,6 +4,18 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 ## Não lançado
 
+### Uma fórmula que perdeu palavras não é entregue como matemática (#1274)
+
+- A leitura de uma fórmula é recusada quando falta nela uma palavra de três letras ou mais da
+  camada de texto, mesmo que a concordância de símbolos esteja acima do limite. No slide 36 do
+  caso 006, "massa molar" foi lida como `\max\max\max` com concordância de 0,82, e o leitor
+  de tela anunciava "max de max de max". O modelo de visão é consultado no lugar, e, se a
+  leitura dele também falhar, a fórmula fica com o texto do documento.
+- Acentos, maiúsculas e o idioma do nome de uma função (`sen`, `sin`) não contam como
+  diferença. Em 78 leituras do reconhecedor da homologação, a regra recusou sete, todas
+  erradas, e nenhuma correta.
+- As fórmulas recusadas passam a fazer uma chamada ao modelo de visão que antes não faziam.
+
 ### A comparação das duas extrações conserva a resposta recebida
 
 - `document.fusion.compare@1` fechava o cliente HTTP em um segundo event loop. Com uma

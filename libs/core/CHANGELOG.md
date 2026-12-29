@@ -4,6 +4,18 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
+### A formula that lost its words is not delivered as math (#1274)
+
+- A reading of a formula is refused when a word of three letters or more of the text layer
+  is missing from it, even when the agreement of symbols is above the threshold. On slide 36
+  of case 006, "massa molar" was read as `\max\max\max` with an agreement of 0.82, and the
+  screen reader announced "max de max de max". The vision model is asked instead, and if its
+  reading fails too, the formula keeps the text of the document.
+- Accents, upper case and the language of a function's name (`sen`, `sin`) do not count as a
+  difference. On 78 readings of the staging recognizer the rule refused seven, all of them
+  wrong, and no correct one.
+- The refused formulas take a call to the vision model that they did not take before.
+
 ### The comparison of the two extractions keeps the answer it received
 
 - `document.fusion.compare@1` closed its HTTP client on a second event loop. With a
