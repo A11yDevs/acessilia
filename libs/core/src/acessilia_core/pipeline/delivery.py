@@ -30,7 +30,6 @@ from acessilia_core.pipeline.canonical_builder import ToolboxMathEnricher
 from acessilia_core.pipeline.payload import with_assembled_pages
 from acessilia_core.pipeline.validators import reading_warnings
 
-
 #: The payload key with the uploaded name a deck took as its title.
 _FILE_TITLE = "deck_file_title"
 
