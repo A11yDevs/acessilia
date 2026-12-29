@@ -167,8 +167,10 @@ def test_what_is_not_looked_for(monkeypatch) -> None:
     assert asked == []
 
 
-def _read_again(monkeypatch, manifest, reading, *, named=None):
-    """Read the tables ``named`` (all of them by default) as image-only ones."""
+def _read_again(monkeypatch, manifest, *readings, named=None):
+    """Read the tables ``named`` (all of them by default) as image-only ones.
+
+    The model answers each call with the next of ``readings``, and repeats the last."""
     TableNormalizeRecorder().install(monkeypatch)
     calls = []
 
@@ -178,7 +180,7 @@ def _read_again(monkeypatch, manifest, reading, *, named=None):
 
         async def process_region(self, **kwargs):
             calls.append(kwargs)
-            return reading
+            return readings[min(len(calls), len(readings)) - 1]
 
     monkeypatch.setattr(table_stage, "DataAgent", Agent)
     sides = []
@@ -200,9 +202,9 @@ def _read_again(monkeypatch, manifest, reading, *, named=None):
     return calls
 
 
-def _reading(rows):
+def _reading(rows, **fields):
     return DataOutput(
-        kind="table", language="en", confidence=0.9,
+        kind="table", language="en", confidence=0.9, **fields,
         rows=[{"cells": [{"text": text, "scope": "none" if index else "col"} for text in row]}
               for index, row in enumerate(rows)],
     )
@@ -357,3 +359,95 @@ def test_the_method_finds_reads_and_reports_the_image_only_tables(monkeypatch) -
     assert result.success
     assert unread_image_tables(manifest) == {"count": 1, "pages": [8]}
     assert answers == []
+
+
+#: Slide 8 of 006.pdf: the second bond of CH₃I has no molecule beside it.
+BONDS = [["Molecule", "Bond", "Length"], ["CH3I", "C-H", "0.110"], ["", "C-I", "0.221"], ["ClBr", "Cl-Br", "0.214"]]
+BONDS_SHORT = [["Molecule", "Bond", "Length"], ["CH₃I", "C-H", "0.110"], ["ClBr", "Cl-Br", "0.214"]]
+BONDS_RIGHT = [["Molecule", "Bond", "Length"], ["CH₃I", "C-H", "0.110"], ["", "C-I", "0.221"], ["ClBr", "Cl-Br", "0.214"]]
+
+
+def test_a_reading_that_lost_a_row_is_asked_once_more(monkeypatch) -> None:
+    table = _table("t-1", rows=BONDS)
+    manifest = _manifest(table)
+
+    calls = _read_again(monkeypatch, manifest, _reading(BONDS_SHORT), _reading(BONDS_RIGHT))
+
+    assert len(calls) == 2
+    body = table.metadata["table_ast"]["body"]
+    assert [row["cells"][-1]["text"] for row in body] == ["0.110", "0.221", "0.214"]
+    assert unread_image_tables(manifest) is None
+
+
+def test_a_reading_that_keeps_losing_a_row_does_not_replace_the_table(monkeypatch) -> None:
+    table = _table("t-1", rows=BONDS, page=8)
+    manifest = _manifest(table)
+
+    calls = _read_again(monkeypatch, manifest, _reading(BONDS_SHORT))
+
+    assert len(calls) == 2
+    assert table.metadata["table_ast"]["body"][1]["cells"][2]["text"] == "0.221"
+    assert unread_image_tables(manifest) == {"count": 1, "pages": [8]}
+
+
+NOT_A_TABLE = DataOutput(kind="formula", latex="x", language="en", confidence=0.9)
+
+
+@pytest.mark.parametrize(("readings", "calls_made", "why"), [
+    # Lost rows and too few words: the words decide, and no other reading is asked for.
+    ([_reading([["Month", "Sales", "Region"], ["May", "12", "North"]]), _reading(BONDS_RIGHT)], 1, "of its words"),
+    ([_reading(BONDS_SHORT), None], 2, "row(s) with text"),
+    ([_reading(BONDS_SHORT), NOT_A_TABLE], 2, "row(s) with text"),
+    ([_reading(BONDS_SHORT), _reading([["Month", "Sales", "Region"], ["May", "12", "North"]])], 2, "of its words"),
+    # One without an answer, then the two of the retry pass: the most a table costs.
+    ([None, _reading(BONDS_SHORT)], 3, "row(s) with text"),
+])
+def test_how_many_readings_a_table_gets_before_it_is_kept(monkeypatch, readings, calls_made, why) -> None:
+    table = _table("t-1", rows=BONDS, page=8)
+    manifest = _manifest(table)
+
+    calls = _read_again(monkeypatch, manifest, *readings)
+
+    assert len(calls) == calls_made
+    assert why in table.metadata["table_review"]["why"]
+    assert table.metadata["table_review"]["attempts"] == calls_made
+    assert table.metadata["table_ast"]["body"][1]["cells"][2]["text"] == "0.221"
+    assert unread_image_tables(manifest) == {"count": 1, "pages": [8]}
+
+
+def test_a_note_recognized_as_a_row_is_not_a_lost_row(monkeypatch) -> None:
+    note = "Lengths in nanometers"
+    table = _table("t-1", rows=[*BONDS, [note, "", ""]])
+    manifest = _manifest(table)
+
+    calls = _read_again(monkeypatch, manifest, _reading(BONDS_RIGHT, notes=[note]))
+
+    assert len(calls) == 1
+    assert table.metadata["table_review"]["outcome"] == "replaced"
+
+
+def test_a_row_read_without_its_empty_cell_keeps_its_columns(monkeypatch) -> None:
+    table = _table("t-1", rows=BONDS)
+    manifest = _manifest(table)
+    read = [BONDS_RIGHT[0], BONDS_RIGHT[1], ["C—I", "0.221"], BONDS_RIGHT[3]]
+
+    calls = _read_again(monkeypatch, manifest, _reading(read))
+
+    assert len(calls) == 1
+    [row] = [
+        cells for row in table.metadata["table_ast"]["body"]
+        if "0.221" in (cells := [cell["text"] for cell in row["cells"]])
+    ]
+    assert row == ["", "C—I", "0.221"]
+
+
+def test_a_reading_with_cells_missing_does_not_replace_the_table(monkeypatch) -> None:
+    table = _table("t-1", rows=BONDS, page=8)
+    manifest = _manifest(table)
+    read = [BONDS_RIGHT[0], BONDS_RIGHT[1], ["C—I", "0.227"], BONDS_RIGHT[3]]
+
+    calls = _read_again(monkeypatch, manifest, _reading(read))
+
+    assert len(calls) == 2
+    assert "cells missing" in table.metadata["table_review"]["why"]
+    assert unread_image_tables(manifest) == {"count": 1, "pages": [8]}

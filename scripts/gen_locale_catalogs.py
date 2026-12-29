@@ -2145,11 +2145,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
         LOG_PDDL_TABLE_REREAD_ACCEPTED: (
             "A tabela {element_id} (página {page}) parecia mal lida ({reason}); "
-            "substituída pela leitura da sua imagem"
+            "substituída pela leitura da sua imagem (leituras: {attempts})"
         ),
         LOG_PDDL_TABLE_REREAD_REJECTED: (
             "A tabela {element_id} (página {page}) parecia mal lida ({reason}); "
-            "a leitura da sua imagem não foi usada ({why})"
+            "a leitura da sua imagem não foi usada ({why}; leituras: {attempts})"
         ),
         LOG_PROVIDER_BREAKER_OPEN: (
             "{failures} chamadas de visão seguidas sem resposta utilizável; "
