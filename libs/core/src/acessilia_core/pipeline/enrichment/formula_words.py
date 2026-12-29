@@ -92,8 +92,8 @@ def missing_words(latex: str, text_layer: str) -> tuple[str, ...]:
     The reading is compared as one run of letters, without spaces, so a word is
     found across the borders the recognizer drew (``m a s s a``), and so is a
     product of variables (``mgh``). Longer words are looked for first and each
-    letter of the reading serves one word: "sol" is not found inside the
-    "solução" that another word already took. In a reading with scripts the
+    letter of the reading serves one word: "log" is not found inside the
+    "logaritmo" that another word already took. In a reading with scripts the
     letters of a word may be in any order, because the text layer may deliver
     the limits of an integral, or an index and an exponent, the other way round
     (``baf(x)`` for ``\\int_{a}^{b} f(x)``).

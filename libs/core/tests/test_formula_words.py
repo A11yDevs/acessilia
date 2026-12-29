@@ -29,7 +29,7 @@ from acessilia_core.pipeline.enrichment.formula_words import missing_words
         ("solucao",),
     ),
     # Letters of one word do not serve another: a substring, and two windows that overlap.
-    (r"\text{volume da solucao}", "sol volume da solução", ("sol",)),
+    (r"\text{volume da solucao}", "sol volume da solucao", ("sol",)),
     (r"\text{anana}", "ana ana ana", ("ana",)),
     # The same letters in another order, where nothing moved them.
     (r"\text{roma}", "amor", ("amor",)),
@@ -72,7 +72,7 @@ def test_a_word_that_was_dropped_or_replaced_is_missing(
     # A symbol the text layer spells out.
     (r"\alpha+\sum_{i}x_{i}", "alpha + sum xi"),
     # A hyphen, and a digit between the letters on both sides.
-    (r"\text{auto-indu\c{c}\~{a}o}", "auto-indução"),
+    (r"\text{auto-indu\c{c}\~{a}o}", "auto-induc\u0327a\u0303o"),
     (r"v_{0max}", "v0max"),
     # In a reading with scripts the order of the letters is free: accepted on purpose.
     (r"\text{roma}_{1}", "amor"),
