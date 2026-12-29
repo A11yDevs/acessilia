@@ -461,9 +461,7 @@ async def _read_table(
     """
     data_agent = reader.data_agent
     breaker = reader.breaker
-    # An image-only table has a usable reading already: one more is asked, not three.
-    attempts = 1 if reason in (None, NO_TEXT_LAYER) else _TABLE_REREAD_ATTEMPTS
-    min_shared = _IMAGE_TABLE_MIN_SHARED if reason == NO_TEXT_LAYER else _TABLE_REREAD_MIN_SHARED
+    attempts = _READING_ATTEMPTS.get(reason, _TABLE_REREAD_ATTEMPTS)
     table_output = None
     answered = False
     rejected = False
@@ -496,11 +494,15 @@ async def _read_table(
         breaker.record(candidate is not None)
         answered = answered or isinstance(candidate, DataOutput)
         if not isinstance(candidate, DataOutput) or candidate.kind != "table":
+            if reason == NO_TEXT_LAYER:
+                break  # the retry pass asks again when there was no answer
             continue
         if reason is not None:
-            disqualified, another = await _table_reread_disqualified(
-                reader, element, candidate.table_rows(), min_shared=min_shared
+            disqualify = (
+                _image_reading_disqualified if reason == NO_TEXT_LAYER
+                else _table_reread_disqualified
             )
+            disqualified, another = await disqualify(reader, element, candidate.table_rows())
             if disqualified:
                 why = disqualified
                 if not another:
@@ -679,6 +681,38 @@ _IMAGE_TABLE_MIN_SHARED = 0.3
 
 #: Readings asked for a misread table before it is kept as it is.
 _TABLE_REREAD_ATTEMPTS = 3
+
+#: The same for the other tables. One without a structure is read once per pass. An
+#: image-only table has a usable reading already: one more is asked, and another only
+#: when that one lost rows (``_image_reading_disqualified``).
+_READING_ATTEMPTS: dict[str | None, int] = {None: 1, NO_TEXT_LAYER: 2}
+
+
+async def _image_reading_disqualified(
+    reader: _TableReader, element: ManifestElement, rows: list[list[str]]
+) -> tuple[str | None, bool]:
+    """``_table_reread_disqualified`` for an image-only table, which must keep its rows.
+
+    Only a reading that lost rows is worth asking for again: it is the same table. The
+    words the recognition misread keep the shared-word limit low, so it does not
+    see one missing row: on 006.pdf, slide 8, the reading skipped the row whose first
+    cell is empty, and the bond length in it was lost (#1364).
+    """
+    disqualified, _ = await _table_reread_disqualified(
+        reader, element, rows, min_shared=_IMAGE_TABLE_MIN_SHARED
+    )
+    if disqualified:
+        return disqualified, False
+    table_ast = element.metadata["table_ast"]
+    before = sum(
+        any(str(cell.get("text") or "").strip() for cell in row.get("cells") or ())
+        for section in ("header", "body", "footer")
+        for row in table_ast.get(section) or ()
+    )
+    after = sum(any(cell.strip() for cell in row) for row in rows)
+    if after < before:
+        return f"the new reading has {after} row(s), the table {before}", True
+    return None, True
 
 
 async def _table_reread_disqualified(

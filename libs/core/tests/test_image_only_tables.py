@@ -167,8 +167,10 @@ def test_what_is_not_looked_for(monkeypatch) -> None:
     assert asked == []
 
 
-def _read_again(monkeypatch, manifest, reading, *, named=None):
-    """Read the tables ``named`` (all of them by default) as image-only ones."""
+def _read_again(monkeypatch, manifest, *readings, named=None):
+    """Read the tables ``named`` (all of them by default) as image-only ones.
+
+    The model answers each call with the next of ``readings``, and repeats the last."""
     TableNormalizeRecorder().install(monkeypatch)
     calls = []
 
@@ -178,7 +180,7 @@ def _read_again(monkeypatch, manifest, reading, *, named=None):
 
         async def process_region(self, **kwargs):
             calls.append(kwargs)
-            return reading
+            return readings[min(len(calls), len(readings)) - 1]
 
     monkeypatch.setattr(table_stage, "DataAgent", Agent)
     sides = []
@@ -357,3 +359,32 @@ def test_the_method_finds_reads_and_reports_the_image_only_tables(monkeypatch) -
     assert result.success
     assert unread_image_tables(manifest) == {"count": 1, "pages": [8]}
     assert answers == []
+
+
+#: Slide 8 of 006.pdf: the second bond of CH₃I has no molecule beside it.
+BONDS = [["Molecule", "Bond", "Length"], ["CH3I", "C-H", "0.110"], ["", "C-I", "0.221"], ["ClBr", "Cl-Br", "0.214"]]
+BONDS_SHORT = [["Molecule", "Bond", "Length"], ["CH₃I", "C-H", "0.110"], ["ClBr", "Cl-Br", "0.214"]]
+BONDS_RIGHT = [["Molecule", "Bond", "Length"], ["CH₃I", "C-H", "0.110"], ["", "C-I", "0.221"], ["ClBr", "Cl-Br", "0.214"]]
+
+
+def test_a_reading_that_lost_a_row_is_asked_once_more(monkeypatch) -> None:
+    table = _table("t-1", rows=BONDS)
+    manifest = _manifest(table)
+
+    calls = _read_again(monkeypatch, manifest, _reading(BONDS_SHORT), _reading(BONDS_RIGHT))
+
+    assert len(calls) == 2
+    body = table.metadata["table_ast"]["body"]
+    assert [row["cells"][-1]["text"] for row in body] == ["0.110", "0.221", "0.214"]
+    assert unread_image_tables(manifest) is None
+
+
+def test_a_reading_that_keeps_losing_a_row_does_not_replace_the_table(monkeypatch) -> None:
+    table = _table("t-1", rows=BONDS, page=8)
+    manifest = _manifest(table)
+
+    calls = _read_again(monkeypatch, manifest, _reading(BONDS_SHORT))
+
+    assert len(calls) == 2
+    assert table.metadata["table_ast"]["body"][1]["cells"][2]["text"] == "0.221"
+    assert unread_image_tables(manifest) == {"count": 1, "pages": [8]}
