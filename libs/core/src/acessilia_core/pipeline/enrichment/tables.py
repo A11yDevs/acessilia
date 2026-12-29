@@ -70,7 +70,11 @@ from acessilia_core.pipeline.enrichment.image_only_tables import (
     NO_TEXT_LAYER,
     was_read_as_image,
 )
-from acessilia_core.pipeline.enrichment.table_rows import missing_rows, short_rows, with_empty_cells
+from acessilia_core.pipeline.enrichment.table_rows import (
+    missing_rows,
+    short_rows,
+    with_empty_cells,
+)
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.ports import RunPorts
@@ -498,19 +502,12 @@ async def _read_table(
             if reason == NO_TEXT_LAYER:
                 break  # the retry pass asks again when there was no answer
             continue
-        if reason == NO_TEXT_LAYER:
-            candidate = with_empty_cells(element.metadata["table_ast"], candidate)
-        if reason is not None:
-            disqualify = (
-                _image_reading_disqualified if reason == NO_TEXT_LAYER
-                else _table_reread_disqualified
-            )
-            disqualified, another = await disqualify(reader, element, candidate)
-            if disqualified:
-                why = disqualified
-                if not another:
-                    break
-                continue
+        candidate, disqualified, another = await _judge_reading(reader, element, candidate, reason)
+        if disqualified:
+            why = disqualified
+            if not another:
+                break
+            continue
         table_output = candidate
         break
     return table_output, answered, why, attempt, rejected
@@ -692,6 +689,21 @@ _TABLE_REREAD_ATTEMPTS = 3
 #: reads again only a table that got no answer, so an image-only table costs at most three
 #: readings: one with no answer, then two in the retry pass.
 _READING_ATTEMPTS: dict[str | None, int] = {None: 1, NO_TEXT_LAYER: 2}
+
+
+async def _judge_reading(
+    reader: _TableReader, element: ManifestElement, candidate: DataOutput, reason: str | None
+) -> tuple[DataOutput, str | None, bool]:
+    """The reading to use, why it must not be used, and whether to ask for another.
+
+    A table without a structure (no ``reason``) takes any reading.
+    """
+    if reason is None:
+        return candidate, None, True
+    if reason != NO_TEXT_LAYER:
+        return candidate, *await _table_reread_disqualified(reader, element, candidate)
+    candidate = with_empty_cells(element.metadata["table_ast"], candidate)
+    return candidate, *await _image_reading_disqualified(reader, element, candidate)
 
 
 async def _image_reading_disqualified(

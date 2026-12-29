@@ -62,10 +62,6 @@ def missing_rows(table_ast: dict[str, Any], reading: DataOutput) -> tuple[int, i
     return None if found >= len(table) else (found, len(table))
 
 
-def _plain(cell: DataCell) -> bool:
-    return cell.rowspan == 1 and cell.colspan == 1
-
-
 def short_rows(reading: DataOutput) -> int:
     """How many rows have some cells missing, so that the columns of the others are unknown.
 
@@ -76,6 +72,23 @@ def short_rows(reading: DataOutput) -> int:
         return 0
     width = max(sum(cell.colspan for cell in row.cells) for row in reading.rows)
     return sum(1 < len(row.cells) and sum(cell.colspan for cell in row.cells) < width for row in reading.rows)
+
+
+def _places(table_ast: dict[str, Any], width: int) -> dict[tuple[str, ...], set[tuple[int, ...]]]:
+    """The columns the texts of each row without merged cells are in, by those texts."""
+    places: dict[tuple[str, ...], set[tuple[int, ...]]] = {}
+    for section in ("header", "body", "footer"):
+        for row in table_ast.get(section) or ():
+            cells = row.get("cells") or ()
+            merged = any((cell.get("colspan") or 1, cell.get("rowspan") or 1) != (1, 1) for cell in cells)
+            if len(cells) != width or merged:
+                continue
+            texts = {
+                index: _word(text) for index, cell in enumerate(cells)
+                if (text := str(cell.get("text") or "").strip())
+            }
+            places.setdefault(tuple(texts.values()), set()).add(tuple(texts))
+    return places
 
 
 def with_empty_cells(table_ast: dict[str, Any], reading: DataOutput) -> DataOutput:
@@ -89,21 +102,12 @@ def with_empty_cells(table_ast: dict[str, Any], reading: DataOutput) -> DataOutp
     """
     if not short_rows(reading):
         return reading
-    width = max(len(row.cells) for row in reading.rows)
-    places: dict[tuple[str, ...], set[tuple[int, ...]]] = {}
-    for section in ("header", "body", "footer"):
-        for row in table_ast.get(section) or ():
-            texts = [str(cell.get("text") or "").strip() for cell in row.get("cells") or ()]
-            if len(texts) != width or any(
-                cell.get(span, 1) not in (None, 1) for cell in row["cells"] for span in ("colspan", "rowspan")
-            ):
-                continue
-            filled = tuple(index for index, text in enumerate(texts) if text)
-            places.setdefault(tuple(_word(texts[index]) for index in filled), set()).add(filled)
+    width = max(sum(cell.colspan for cell in row.cells) for row in reading.rows)
+    places = _places(table_ast, width)
     rows = []
     for row in reading.rows:
         found = places.get(tuple(_word(cell.text) for cell in row.cells), set())
-        if len(row.cells) < width and len(found) == 1 and all(map(_plain, row.cells)):
+        if len(found) == 1 and sum(cell.colspan for cell in row.cells) < width:
             [filled] = found
             cells = dict(zip(filled, row.cells, strict=True))
             row = DataRow(cells=[cells.get(index) or DataCell(text="") for index in range(width)])
