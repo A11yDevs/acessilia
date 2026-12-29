@@ -50,6 +50,7 @@ from acessilia_core.pipeline.handlers.common import (
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_render
 from acessilia_core.ports import RegionCache, RunPorts, region_cache_for
 from acessilia_sdk.runtime import run_sync
+from docstruct.text.latex import bare_latex as normalize_latex
 
 if TYPE_CHECKING:
     from acessilia_sdk.toolbox.clients.pdf import ClipOrigin
