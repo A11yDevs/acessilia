@@ -4,6 +4,22 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
+### A deck without a title takes the name of the uploaded file (#333)
+
+- When its first slide has no title, a deck took as its title the random name the service
+  gives to an upload, such as "3c89a45f0ff7…", in every export. It takes the uploaded name
+  now, as the other documents already did.
+- The same content sent again under another name is processed again, instead of taking the
+  title of the first upload from the cache. The documents cached before are not reused.
+
+### A table read only up to its header is asked for again (#370)
+
+- For a table that is only a picture, a reading with nothing but the header is recognized and
+  asked for again. On slide 4 of case 006 the units kept the text of the recognizer, "m m"
+  for m² and m³, when the next reading had them right.
+- Such a table gets up to three readings in one pass, not two. The others are asked for only
+  when the one before lost rows or cells.
+
 ### A looped description or an invented formula is not delivered for a picture (#370)
 
 - A description recovered from a cut-off answer is cut where its last sentences start to
