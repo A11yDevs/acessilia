@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from acessilia_core.config import ToolboxConfig
 from acessilia_core.manifest.models import ProcessingManifest
+from acessilia_core.manifest.toolbox_structure_arrange import deck_file_title
 from acessilia_core.pipeline.assembly import (
     AssembledDocument,
     DocumentOptions,
@@ -28,6 +29,10 @@ from acessilia_core.pipeline.assembly_wire import project_pages
 from acessilia_core.pipeline.canonical_builder import ToolboxMathEnricher
 from acessilia_core.pipeline.payload import with_assembled_pages
 from acessilia_core.pipeline.validators import reading_warnings
+
+
+#: The payload key with the uploaded name a deck took as its title.
+_FILE_TITLE = "deck_file_title"
 
 
 class EmptyDocumentError(RuntimeError):
@@ -51,6 +56,33 @@ class Delivery:
     payload: dict[str, Any]
 
 
+def _titled_by_upload(
+    manifest: ProcessingManifest, source_path: str, title: str
+) -> ProcessingManifest | None:
+    """``manifest`` with ``title`` for a deck titled by its stored file; ``None`` for any other.
+
+    A deck whose first slide has no title takes the name of the file, which for
+    an upload is a random identifier (#333).
+    """
+    stored = deck_file_title(Path(source_path))
+    found = False
+    elements = []
+    for element in manifest.elements:
+        if element.metadata.get("slide_role") == "deck_title" and element.text == stored:
+            element = element.model_copy(update={"text": title})
+            found = True
+        elements.append(element)
+    return manifest.model_copy(update={"elements": elements}) if found else None
+
+
+def titled_by_another_file(payload: Mapping[str, Any], title: str) -> bool:
+    """Whether the pages of ``payload`` carry the name of another upload as the deck's title.
+
+    The cache is found by the content of the file, whatever its name.
+    """
+    return payload.get(_FILE_TITLE, title) != title
+
+
 def deliver_run(
     run: ExecutedRun,
     options: DocumentOptions,
@@ -67,14 +99,17 @@ def deliver_run(
         acessilia_sdk.toolbox.errors.ToolboxError: When the Toolbox cannot assemble the document or its answer is refused.
     """
     converter = ToolboxMathEnricher(toolbox)
+    renamed = _titled_by_upload(run.manifest, source_path, options.title)
     assembled = assemble_manifest(
-        run.manifest,
+        renamed or run.manifest,
         options,
         toolbox=toolbox,
         converter=converter,
         check_cancelled=check_cancelled,
     )
     payload = with_assembled_pages(run.payload, assembled.pages)
+    if renamed is not None:
+        payload[_FILE_TITLE] = options.title
     if not payload["text"].strip():
         raise EmptyDocumentError
     return Delivery(_document(assembled, payload, source_path, converter), payload)
@@ -182,4 +217,5 @@ __all__ = [
     "deliver_cached",
     "deliver_run",
     "deliver_text",
+    "titled_by_another_file",
 ]

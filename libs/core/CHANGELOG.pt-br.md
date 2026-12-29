@@ -4,6 +4,22 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 ## Não lançado
 
+### Uma apresentação sem título recebe o nome do arquivo enviado (#333)
+
+- Quando o primeiro slide não tinha título, a apresentação recebia como título o nome
+  aleatório que o serviço dá ao arquivo, como "3c89a45f0ff7…", em todas as exportações.
+  Agora recebe o nome do arquivo enviado, como os outros documentos já recebiam.
+- O mesmo conteúdo enviado de novo com outro nome é processado de novo, em vez de receber do
+  cache o título do primeiro envio. Os documentos em cache de antes não são reutilizados.
+
+### Uma tabela lida só até o cabeçalho é pedida de novo (#370)
+
+- Em uma tabela que é só uma imagem, uma leitura que traz apenas o cabeçalho é reconhecida e
+  pedida de novo. No slide 4 do caso 006, as unidades ficavam com o texto do reconhecedor,
+  "m m" para m² e m³, quando a leitura seguinte as trazia certas.
+- Essa tabela recebe até três leituras em uma passada, não duas. As outras só são pedidas
+  quando a anterior perdeu linhas ou células.
+
 ### Uma descrição em repetição ou uma fórmula inventada não é entregue no lugar de uma imagem (#370)
 
 - Uma descrição recuperada de uma resposta cortada termina onde as últimas frases começam a
