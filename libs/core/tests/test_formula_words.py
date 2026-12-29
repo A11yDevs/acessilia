@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from acessilia_core.pipeline.enrichment.formula_words import missing_words
+from acessilia_core.pipeline.enrichment.formula_words import missing_words, spoken_latex
 
 
 @pytest.mark.parametrize(("latex", "text", "lost"), [
@@ -86,3 +86,21 @@ def test_a_word_that_was_dropped_or_replaced_is_missing(
 ])
 def test_a_reading_with_every_word_loses_none(latex: str, text: str) -> None:
     assert missing_words(latex, text) == ()
+
+
+@pytest.mark.parametrize(("written", "spoken"), [
+    # Slide 36 of case 006, as the vision model wrote it.
+    (
+        r"% elemento = \frac{n \times massa molar do elemento}{massa molar do composto} \times 100\%",
+        r"\% elemento = \frac{n \times \text{massa molar do elemento}}"
+        r"{\text{massa molar do composto}} \times 100\%",
+    ),
+    (r"\frac{\text{massa total da amostra}}{2}", r"\frac{\text{massa total da amostra}}{2}"),
+    # Variables, a lone word and the names of commands are left alone.
+    (r"a b = mgh", r"a b = mgh"),
+    (r"\alpha x + \sin y", r"\alpha x + \sin y"),
+    (r"d = massa", r"d = massa"),
+    ("", ""),
+])
+def test_the_words_a_vision_model_writes_are_kept_for_speech(written: str, spoken: str) -> None:
+    assert spoken_latex(written) == spoken

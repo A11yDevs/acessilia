@@ -1,4 +1,4 @@
-"""The words of a formula's text layer that a reading of the formula lost (#1274).
+"""The words of a formula: those a reading lost, and how a reading writes them (#1274).
 
 The agreement of a reading with the text layer counts single letters, digits
 and symbols. A recognizer that reads "massa molar" as ``\\max\\max`` keeps most
@@ -121,3 +121,27 @@ def missing_words(latex: str, text_layer: str) -> tuple[str, ...]:
             else:
                 lost.add(word)
     return tuple(sorted(lost))
+
+
+#: Text already marked as text, or two words or more, with spaces between, that are not.
+_PROSE_RE = re.compile(
+    r"\\(?:text\w*|mbox|mathrm|operatorname\*?)\s*\{[^{}]*\}"
+    r"|(?<![\\\w])(?P<prose>[^\W\d_]+(?: +[^\W\d_]+)+)(?!\w)"
+)
+
+
+def _as_text(match: re.Match[str]) -> str:
+    prose = match["prose"]
+    if prose is None or sum(len(word) >= _MIN_LETTERS for word in prose.split()) < 2:
+        return match[0]
+    return rf"\text{{{prose}}}"
+
+
+def spoken_latex(latex: str) -> str:
+    """The LaTeX a vision model wrote, with its words kept for speech.
+
+    The model copies what the page shows. A bare ``%`` starts a comment in LaTeX, so
+    "% elemento = ..." became an empty formula, with nothing to speak. Words side by
+    side are a product of letters: "massa molar" was spoken as one word.
+    """
+    return _PROSE_RE.sub(_as_text, re.sub(r"(?<!\\)%", r"\%", latex))

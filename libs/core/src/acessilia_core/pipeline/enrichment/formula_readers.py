@@ -56,6 +56,7 @@ from acessilia_core.pipeline.enrichment.formula_recording import (
     log_refused_readings,
 )
 from acessilia_core.pipeline.enrichment.formula_vision import _formula_by_vision
+from acessilia_core.pipeline.enrichment.formula_words import spoken_latex
 from acessilia_core.pipeline.enrichment.formulas import (
     _reclassify_formula_picture,
     _recognize_provider,
@@ -241,7 +242,7 @@ def fold_vision_formula_reading(
     if output.kind != "formula":
         return "unanswered"
     gate = _TextLayerGate(normalize_latex(element.text or ""), agreement_min)
-    reading = normalize_latex(output.formula_latex or "")
+    reading = spoken_latex(normalize_latex(output.formula_latex or ""))
     # No marker on the manifest: an action of the pilot writes only its effects.
     owner = RegionOwner(manifest, element.id, ports, is_element=False)
     checked = run_sync(check_formula_reading(reading, gate.text_layer or None, owner=owner, toolbox=toolbox))

@@ -18,6 +18,9 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   expoentes ou índices, elas podem estar em qualquer ordem. Palavras de uma ou duas letras,
   uma camada de texto com letras espaçadas e uma página escaneada não são conferidas, e só os
   nomes de funções em português e em inglês são tratados como iguais.
+- Um `%` solto no que o modelo de visão escreve é escapado, e palavras lado a lado são marcadas
+  como texto. O LaTeX tomava o primeiro como comentário, e a fórmula do slide 36 saía vazia; e
+  as palavras eram faladas como uma só.
 - `formula_recognition.lost_words` registra as palavras, ao lado de `rejected`, e o log também.
 - As fórmulas recusadas passam a fazer uma chamada ao modelo de visão que antes não faziam.
   Essa chamada agora tem o limite da conferência de fórmulas (`FORMULA_CHECK_MAX_TOKENS`,

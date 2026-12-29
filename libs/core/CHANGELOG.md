@@ -18,6 +18,9 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   exponents or indices they may be in any order. Words of one or two letters, a text layer
   with spaced letters and a scanned page are not checked, and only the Portuguese and the
   English names of functions are taken as the same.
+- A bare `%` in what the vision model writes is escaped, and words side by side are marked as
+  text. LaTeX took the first as a comment, so the formula of slide 36 came out empty, and the
+  words were spoken as one.
 - `formula_recognition.lost_words` records the words, beside `rejected`, and so does the log.
 - The refused formulas take a call to the vision model that they did not take before. That
   call now has the budget of the formula check (`FORMULA_CHECK_MAX_TOKENS`, 1000) instead of

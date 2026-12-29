@@ -84,6 +84,7 @@ from acessilia_core.pipeline.enrichment.formula_recording import (
     _TextLayerGate,
 )
 from acessilia_core.pipeline.enrichment.formula_vision import _formula_by_vision
+from acessilia_core.pipeline.enrichment.formula_words import spoken_latex
 from acessilia_core.pipeline.formula_crop import FormulaCrop
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id, _toolbox_formula_crop
@@ -729,7 +730,7 @@ class _FormulaEnrichment:
             )
             return _VisionReading(latex="", confidence=None, reclassified=True)
         if output.kind == "formula":
-            reading = normalize_latex(output.formula_latex or "")
+            reading = spoken_latex(normalize_latex(output.formula_latex or ""))
             checked = await check_formula_reading(
                 reading, gate.text_layer or None,
                 owner=RegionOwner(self.manifest, element.id, self.ports), toolbox=self.toolbox,
