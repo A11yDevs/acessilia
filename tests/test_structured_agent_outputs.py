@@ -908,6 +908,179 @@ async def test_a_looping_description_is_salvaged_without_the_loop(monkeypatch) -
     assert result.language == "und"
 
 
+#: 006.pdf, slide 37: a sentence of 14 words was said 80 times, and the Toolbox
+#: collapses runs of up to 12.
+VITAMIN_C = (
+    "The image shows the structural formula of vitamin C. "
+    "A hydroxyl group (OH) is attached to the ring carbon."
+)
+LOOPED_SENTENCE = "A hydroxyl group (OH) is attached to the ring carbon by one single bond."
+OTHER_SENTENCE = "An oxygen atom is attached to the ring carbon by one double and one single bond."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("looped", "end"),
+    [
+        pytest.param([LOOPED_SENTENCE], "A hydroxyl gr", id="one-sentence"),
+        pytest.param([LOOPED_SENTENCE, OTHER_SENTENCE], "A hydroxyl gr", id="two-sentences"),
+        pytest.param([LOOPED_SENTENCE, OTHER_SENTENCE], f"{LOOPED_SENTENCE} An", id="cut-inside-the-loop"),
+    ],
+)
+async def test_a_loop_of_long_sentences_is_said_once_in_the_salvaged_description(
+    monkeypatch, looped, end
+) -> None:
+    from acessilia_core.agents.vision_agent import REGION_ATTEMPTS
+
+    description = " ".join([VITAMIN_C, *looped * 80, end])
+    answer = f'{{"kind": "description", "description": "{description}'
+    vision_module, _ = _scripted_vision_agent(monkeypatch, [answer] * REGION_ATTEMPTS)
+
+    result = await vision_module.VisionAgent(
+        region_cache=None, toolbox=toolbox_config(), models=model_config(vision_region_max_tokens=16000)
+    ).describe_region(b"image", "embedded_image", page_num=37, owner=_owner())
+
+    assert isinstance(result, VisionOutput)
+    assert result.description == " ".join([VITAMIN_C, *looped])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        " ".join([VITAMIN_C, *[LOOPED_SENTENCE] * 4]),
+        " ".join([*[LOOPED_SENTENCE] * 6, "The ring has five members."]),
+        "No final period",
+        "",
+    ],
+    ids=["four-times", "text-after-it", "no-sentence-end", "empty"],
+)
+def test_a_repetition_that_is_not_the_loop_of_a_cut_answer_is_kept(text) -> None:
+    from acessilia_core.agents.salvage import _without_final_loop
+
+    assert _without_final_loop(text) == text
+
+
+#: 006.pdf, slide 7: a bar chart the model called a formula.
+CHART = (
+    "Metals : Density\n\nVertical axis: Density (gram/cm3)\nHorizontal axis: Metal\n\n"
+    "Values:\nAluminum: 2.70\nCadmium: 8.65\nChromium: 7.19"
+)
+
+
+CHART_CODE = (
+    "Metals : Density\n\n\\begin{tikzpicture}\n\\begin{axis}[xlabel={Metal}, title={Metals : Density}]\n"
+    "\\addplot coordinates {\n(Aluminum, 2.70)\n(Cadmium, 8.65)\n};\n\\end{axis}\n\\end{tikzpicture}"
+)
+
+
+async def _describe(monkeypatch, answers, classification):
+    vision_module, calls = _scripted_vision_agent(monkeypatch, answers)
+    result = await vision_module.VisionAgent(
+        region_cache=None, toolbox=toolbox_config(), models=model_config()
+    ).describe_region(b"image", classification, page_num=7)
+    return result, calls
+
+
+def _formula_answer(description: str, latex: str | None) -> str:
+    return _vision_json(kind="formula", description=description, formula_latex=latex)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("classification", ["full_page_image", "embedded_image"])
+@pytest.mark.parametrize(
+    ("description", "latex"),
+    [
+        pytest.param(CHART, " ", id="blank-latex"),
+        pytest.param(CHART, None, id="no-latex"),
+        pytest.param(CHART, CHART, id="description-copied"),
+        pytest.param(CHART, CHART_CODE, id="drawing-code"),
+        pytest.param("Metals : Density", CHART, id="values-only-in-the-latex"),
+        pytest.param("", f"\\text{{{CHART}}}", id="text-command"),
+    ],
+)
+async def test_a_chart_called_a_formula_is_a_description(
+    monkeypatch, classification, description, latex
+) -> None:
+    answer = _formula_answer(description, latex)
+
+    result, calls = await _describe(monkeypatch, [answer], classification)
+
+    assert isinstance(result, VisionOutput)
+    assert (result.kind, result.description, result.formula_latex) == ("description", CHART, None)
+    assert result.warnings == [
+        "kind changed from 'formula' to 'description'; formula_latex had no mathematics"
+    ]
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("description", "latex"),
+    [
+        ("Metals : Density", "Metals : Density"),
+        ("Metals : Density", CHART_CODE),
+        # Invented for the chart, and delivered in its place.
+        ("", "\\text{Density} = \\sum_{i=1}^{n} \\frac{m_i}{V_i}"),
+    ],
+    ids=["title", "drawing-code", "invented-formula"],
+)
+async def test_a_slide_that_was_not_described_is_asked_again(monkeypatch, description, latex) -> None:
+    title = _formula_answer(description, latex)
+
+    result, calls = await _describe(monkeypatch, [title, _formula_answer(CHART, CHART)], "full_page_image")
+
+    assert isinstance(result, VisionOutput)
+    assert result.description == CHART
+    assert len(calls) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("classification", "kind"), [("full_page_image", "description"), ("embedded_image", "formula")]
+)
+async def test_a_described_slide_with_a_formula_is_a_description(monkeypatch, classification, kind) -> None:
+    text = "A slide titled Density, with the formula of density and a photograph of a scale."
+
+    result, _ = await _describe(monkeypatch, [_formula_answer(text, "d = m/v")], classification)
+
+    assert isinstance(result, VisionOutput)
+    assert (result.kind, result.description) == (kind, text)
+    if kind == "description":
+        assert result.warnings == [
+            "kind changed from 'formula' to 'description'; formula_latex dropped: d = m/v"
+        ]
+
+
+@pytest.mark.asyncio
+async def test_a_short_text_in_a_picture_is_its_description(monkeypatch) -> None:
+    answer = _formula_answer("", "Central Bank")
+
+    result, _ = await _describe(monkeypatch, [answer], "embedded_image")
+
+    assert isinstance(result, VisionOutput)
+    assert (result.kind, result.description) == ("description", "Central Bank")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "latex", ["SO_4^{2-}", "NaCl", "x", "\\text{mass} = \\text{volume}", "\\frac{\\text{mass}}{\\text{volume}}"]
+)
+async def test_a_formula_in_a_picture_stays_a_formula(monkeypatch, latex) -> None:
+    result, _ = await _describe(monkeypatch, [_formula_answer("", latex)], "embedded_image")
+
+    assert isinstance(result, VisionOutput)
+    assert (result.kind, result.formula_latex, result.warnings) == ("formula", latex, [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("classification", ["formula_candidate", "formula"])
+async def test_a_formula_candidate_without_latex_is_not_a_description(monkeypatch, classification) -> None:
+    result, calls = await _describe(monkeypatch, [_formula_answer(CHART, " ")] * 2, classification)
+
+    assert result is None
+    assert len(calls) == 2
+
+
 def test_the_lists_after_a_description_are_bounded_in_the_schema_sent() -> None:
     properties = VisionOutput.model_json_schema()["properties"]
 
@@ -1149,11 +1322,20 @@ async def test_a_rate_limit_budget_exhausted_degrades_the_region(monkeypatch) ->
 
 
 @pytest.mark.asyncio
-async def test_an_incomplete_run_rejected_as_a_rate_limit_is_retried(monkeypatch) -> None:
-    vision_module, calls = _scripted_vision_agent(
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [
+        ("cancelled", "429 Too Many Requests"),
+        ("error", "429 Too Many Requests"),
+        # A 429 of the provider behind OpenRouter: Agno keeps only its message.
+        ("error", "Provider returned error"),
+    ],
+)
+async def test_a_failed_run_rejected_as_a_rate_limit_is_retried(monkeypatch, status, message) -> None:
+    vision_module, calls, _ = _context_retry_vision(
         monkeypatch,
         [
-            type("Incomplete", (), {"status": "cancelled", "content": "429 Too Many Requests"})(),
+            _errored_run(status, message),
             VALID_FORMULA,
         ],
     )
@@ -1165,6 +1347,8 @@ async def test_an_incomplete_run_rejected_as_a_rate_limit_is_retried(monkeypatch
 
     assert isinstance(result, VisionOutput)
     assert len(calls) == 2
+    # Asked again as it was: the busy provider did not use up an answer try.
+    assert calls[0]["input"] == calls[1]["input"]
 
 
 @pytest.mark.asyncio
@@ -1319,7 +1503,7 @@ BLANK_PAGE = {"kind": "blank", "language": "und", "confidence": 0.9}
         (lambda agent: agent.describe_region(b"image", "embedded_image"), VALID_FORMULA, 1234),
         # So does a slide shown as one picture: a runaway answer there held the
         # model for minutes (#370).
-        (lambda agent: agent.describe_region(b"image", "full_page_image"), VALID_FORMULA, 1234),
+        (lambda agent: agent.describe_region(b"image", "full_page_image"), _vision_json(kind="description", description=CHART), 1234),
         # A whole page and a region inspected for review-structure may need
         # transcribing: they keep the general budget.
         (lambda agent: agent.describe_region(b"image", "full_page_fallback"), VALID_FORMULA, None),

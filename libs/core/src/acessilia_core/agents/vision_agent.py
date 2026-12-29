@@ -29,6 +29,7 @@ from acessilia_core.agents.output_schemas import (
     PageInspectionOutput,
     RunIncompleteError,
     VisionOutput,
+    picture_answer,
     validate_structured_run,
 )
 from acessilia_core.agents.prompt_tools import (
@@ -38,6 +39,7 @@ from acessilia_core.agents.prompt_tools import (
     load_region_prompt,
     load_system_prompt,
 )
+from acessilia_core.agents.run_helpers import AgentRunError
 from acessilia_core.agents.salvage import (
     ANSWER_CUT_OFF,
     RegionOwner,
@@ -99,6 +101,10 @@ _CONTEXT_RETRY_IMAGE_SCALE = 0.5
 _CHEMISTRY_CLASSIFICATIONS = frozenset(
     {"embedded_image", "full_page_image", "full_page_fallback", "formula_candidate"}
 )
+
+#: Regions already known to be a picture, whose answer is a description unless it
+#: has mathematics (``picture_answer``).
+_PICTURE_CLASSIFICATIONS = frozenset({"embedded_image", "full_page_image"})
 
 #: The prompt of each region class. A class missing here is read as scanned text.
 _DEFAULT_REGION_PROMPT = "regiao_texto_escaneado"
@@ -529,7 +535,12 @@ class _VisionRetryRunner(Generic[OutputModel]):
         self, response: Any
     ) -> tuple[OutputModel | None, bool]:
         try:
-            return validate_structured_run(response, self.schema), False
+            reconcile = (
+                functools.partial(picture_answer, whole_slide=self.label == "full_page_image")
+                if self.label in _PICTURE_CLASSIFICATIONS
+                else None
+            )
+            return validate_structured_run(response, self.schema, reconcile=reconcile), False
         except ValidationError as error:
             if self.attempt == REGION_ATTEMPTS:
                 raise
@@ -543,7 +554,7 @@ class _VisionRetryRunner(Generic[OutputModel]):
                 )
             )
             return None, True
-        except RunIncompleteError as error:
+        except (AgentRunError, RunIncompleteError) as error:
             if await self._retry_provider_failure(error):
                 return None, True
             raise
@@ -623,9 +634,13 @@ async def _run_with_retry(
 
 
 #: Pattern identifying a provider rate-limit rejection (HTTP 429) in the error
-#: text an incomplete run carries — the provider's own error message, not
-#: model content, which never reaches this check.
-_RATE_LIMIT_PATTERN = re.compile(r"\b429\b|rate[ _-]?limit", re.IGNORECASE)
+#: text a failed run carries — the provider's own error message, not
+#: model content, which never reaches this check. "Provider returned error" is all
+#: that OpenRouter's message says when the provider behind it refuses the request,
+#: a rate limit included: Agno keeps the message and drops the 429 status.
+_RATE_LIMIT_PATTERN = re.compile(
+    r"\b429\b|rate[ _-]?limit|provider returned error", re.IGNORECASE
+)
 _CONTEXT_OVERFLOW_PATTERN = re.compile(
     r"context\s+size\b.{0,80}\b(?:exceed|maximum|limit)|"
     r"context\s+length\b|maximum\s+context\b|context[_ ]window\b|"
@@ -681,7 +696,7 @@ def _is_rate_limited(error: BaseException) -> bool:
     """Whether a provider failure looks like an HTTP 429 rate-limit rejection.
 
     Typed signals first — an SDK exception carrying the HTTP status — and the
-    error text as a fallback, scoped to incomplete runs: their content is the
+    error text as a fallback, scoped to failed runs: their content is the
     provider's error message, where a 429 shows up, while completed model
     content never takes this path.
     """
@@ -689,7 +704,7 @@ def _is_rate_limited(error: BaseException) -> bool:
         return True
     if getattr(getattr(error, "response", None), "status_code", None) == 429:
         return True
-    return isinstance(error, RunIncompleteError) and bool(
+    return isinstance(error, (AgentRunError, RunIncompleteError)) and bool(
         _RATE_LIMIT_PATTERN.search(str(error))
     )
 
@@ -834,7 +849,7 @@ def _region_cache_extra(
     )
     return options_cache_key(
         "vision_region",
-        version="v2",
+        version="v3",
         ai_client=models.ai_client,
         model=active_model_name(models),
         mode=mode,
