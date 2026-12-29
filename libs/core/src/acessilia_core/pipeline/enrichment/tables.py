@@ -70,6 +70,7 @@ from acessilia_core.pipeline.enrichment.image_only_tables import (
     NO_TEXT_LAYER,
     was_read_as_image,
 )
+from acessilia_core.pipeline.enrichment.table_rows import missing_rows
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.ports import RunPorts
@@ -502,7 +503,7 @@ async def _read_table(
                 _image_reading_disqualified if reason == NO_TEXT_LAYER
                 else _table_reread_disqualified
             )
-            disqualified, another = await disqualify(reader, element, candidate.table_rows())
+            disqualified, another = await disqualify(reader, element, candidate)
             if disqualified:
                 why = disqualified
                 if not another:
@@ -585,6 +586,7 @@ def _fold_table_reading(
         logger.info(
             t(LOG_PDDL_TABLE_REREAD_ACCEPTED).format(
                 element_id=element.id, page=page_number, reason=reason,
+                attempts=element.metadata["table_review"]["attempts"],
             )
         )
 
@@ -661,7 +663,7 @@ def _keep_misread_table(
     }
     logger.warning(
         t(LOG_PDDL_TABLE_REREAD_REJECTED).format(
-            element_id=element.id, page=page_number, reason=reason, why=why,
+            element_id=element.id, page=page_number, reason=reason, why=why, attempts=attempts,
         )
     )
 
@@ -682,43 +684,41 @@ _IMAGE_TABLE_MIN_SHARED = 0.3
 #: Readings asked for a misread table before it is kept as it is.
 _TABLE_REREAD_ATTEMPTS = 3
 
-#: The same for the other tables. One without a structure is read once per pass. An
-#: image-only table has a usable reading already: one more is asked, and another only
-#: when that one lost rows (``_image_reading_disqualified``).
+#: The same for the other tables, in one pass of the stage. One without a structure is
+#: read once. An image-only table has a usable reading already: one more is asked, and
+#: another only when that one lost rows (``_image_reading_disqualified``). The retry pass
+#: reads again only a table that got no answer, so an image-only table costs at most three
+#: readings: one with no answer, then two in the retry pass.
 _READING_ATTEMPTS: dict[str | None, int] = {None: 1, NO_TEXT_LAYER: 2}
 
 
 async def _image_reading_disqualified(
-    reader: _TableReader, element: ManifestElement, rows: list[list[str]]
+    reader: _TableReader, element: ManifestElement, candidate: DataOutput
 ) -> tuple[str | None, bool]:
     """``_table_reread_disqualified`` for an image-only table, which must keep its rows.
 
-    Only a reading that lost rows is worth asking for again: it is the same table. The
-    words the recognition misread keep the shared-word limit low, so it does not
-    see one missing row: on 006.pdf, slide 8, the reading skipped the row whose first
+    The words decide first. A reading they refuse is not asked for again, whether or not
+    it lost rows too: nothing says that it is this table, and the table keeps a usable
+    reading. One that shares the words and lost rows is this table, read short, and is
+    asked for again. The words alone do not see one missing row, because the limit is low
+    for an image-only table: on 006.pdf, slide 8, the reading skipped the row whose first
     cell is empty, and the bond length in it was lost (#1364).
     """
     disqualified, _ = await _table_reread_disqualified(
-        reader, element, rows, min_shared=_IMAGE_TABLE_MIN_SHARED
+        reader, element, candidate, min_shared=_IMAGE_TABLE_MIN_SHARED
     )
     if disqualified:
         return disqualified, False
-    table_ast = element.metadata["table_ast"]
-    before = sum(
-        any(str(cell.get("text") or "").strip() for cell in row.get("cells") or ())
-        for section in ("header", "body", "footer")
-        for row in table_ast.get(section) or ()
-    )
-    after = sum(any(cell.strip() for cell in row) for row in rows)
-    if after < before:
-        return f"the new reading has {after} row(s), the table {before}", True
+    missing = missing_rows(element.metadata["table_ast"], candidate)
+    if missing:
+        return "the new reading has {} row(s) with text, the table {}".format(*missing), True
     return None, True
 
 
 async def _table_reread_disqualified(
     reader: _TableReader,
     element: ManifestElement,
-    rows: list[list[str]],
+    candidate: DataOutput,
     *,
     min_shared: float = _TABLE_REREAD_MIN_SHARED,
 ) -> tuple[str | None, bool]:
@@ -735,7 +735,7 @@ async def _table_reread_disqualified(
         reader.manifest,
         element_id=element.id,
         misread_ast=element.metadata["table_ast"],
-        candidate_rows=rows,
+        candidate_rows=candidate.table_rows(),
         toolbox=reader.toolbox,
         ports=reader.ports,
     )

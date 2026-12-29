@@ -44,7 +44,9 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   sob ela no PDF, ou em uma origem que é uma imagem, agora é lida de novo da imagem, uma
   vez, com até 1280 pixels.
   A nova leitura substitui o texto reconhecido quando tem palavras suficientes em comum e
-  pelo menos o mesmo número de linhas. Uma leitura que perdeu linhas é pedida mais uma vez.
+  pelo menos o mesmo número de linhas com texto. Uma leitura que perdeu linhas é pedida mais
+  uma vez, o que pode levar uns quatro minutos. Só o número de linhas é comparado, e não o
+  que cada uma diz.
 - No máximo 10 tabelas de um documento são lidas de novo por esse motivo. Uma tabela acima do
   limite, ou cuja nova leitura falhou ou foi recusada, fica com o texto reconhecido, e o
   leitor é avisado das páginas a conferir (`canonical_metadata.pddl_unread_image_tables`).

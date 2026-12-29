@@ -202,9 +202,9 @@ def _read_again(monkeypatch, manifest, *readings, named=None):
     return calls
 
 
-def _reading(rows):
+def _reading(rows, **fields):
     return DataOutput(
-        kind="table", language="en", confidence=0.9,
+        kind="table", language="en", confidence=0.9, **fields,
         rows=[{"cells": [{"text": text, "scope": "none" if index else "col"} for text in row]}
               for index, row in enumerate(rows)],
     )
@@ -388,3 +388,39 @@ def test_a_reading_that_keeps_losing_a_row_does_not_replace_the_table(monkeypatc
     assert len(calls) == 2
     assert table.metadata["table_ast"]["body"][1]["cells"][2]["text"] == "0.221"
     assert unread_image_tables(manifest) == {"count": 1, "pages": [8]}
+
+
+NOT_A_TABLE = DataOutput(kind="formula", latex="x", language="en", confidence=0.9)
+
+
+@pytest.mark.parametrize(("readings", "calls_made", "why"), [
+    # Lost rows and too few words: the words decide, and no other reading is asked for.
+    ([_reading([["Month", "Sales", "Region"], ["May", "12", "North"]]), _reading(BONDS_RIGHT)], 1, "of its words"),
+    ([_reading(BONDS_SHORT), None], 2, "row(s) with text"),
+    ([_reading(BONDS_SHORT), NOT_A_TABLE], 2, "row(s) with text"),
+    ([_reading(BONDS_SHORT), _reading([["Month", "Sales", "Region"], ["May", "12", "North"]])], 2, "of its words"),
+    # One without an answer, then the two of the retry pass: the most a table costs.
+    ([None, _reading(BONDS_SHORT)], 3, "row(s) with text"),
+])
+def test_how_many_readings_a_table_gets_before_it_is_kept(monkeypatch, readings, calls_made, why) -> None:
+    table = _table("t-1", rows=BONDS, page=8)
+    manifest = _manifest(table)
+
+    calls = _read_again(monkeypatch, manifest, *readings)
+
+    assert len(calls) == calls_made
+    assert why in table.metadata["table_review"]["why"]
+    assert table.metadata["table_review"]["attempts"] == calls_made
+    assert table.metadata["table_ast"]["body"][1]["cells"][2]["text"] == "0.221"
+    assert unread_image_tables(manifest) == {"count": 1, "pages": [8]}
+
+
+def test_a_note_recognized_as_a_row_is_not_a_lost_row(monkeypatch) -> None:
+    note = "Lengths in nanometers"
+    table = _table("t-1", rows=[*BONDS, [note, "", ""]])
+    manifest = _manifest(table)
+
+    calls = _read_again(monkeypatch, manifest, _reading(BONDS_RIGHT, notes=[note]))
+
+    assert len(calls) == 1
+    assert table.metadata["table_review"]["outcome"] == "replaced"

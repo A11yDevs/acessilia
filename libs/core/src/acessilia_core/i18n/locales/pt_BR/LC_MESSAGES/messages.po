@@ -1740,18 +1740,18 @@ msgstr "Pipeline PDDL: {count} tabela(s) enriquecida(s) com OCR/reconstrução"
 #, python-brace-format
 msgid ""
 "Table {element_id} (page {page}) looked misread ({reason}); replaced with"
-" the reading from its image"
+" the reading from its image (readings: {attempts})"
 msgstr ""
 "A tabela {element_id} (página {page}) parecia mal lida ({reason}); "
-"substituída pela leitura da sua imagem"
+"substituída pela leitura da sua imagem (leituras: {attempts})"
 
 #, python-brace-format
 msgid ""
 "Table {element_id} (page {page}) looked misread ({reason}); the reading "
-"from its image was not used ({why})"
+"from its image was not used ({why}; readings: {attempts})"
 msgstr ""
 "A tabela {element_id} (página {page}) parecia mal lida ({reason}); a "
-"leitura da sua imagem não foi usada ({why})"
+"leitura da sua imagem não foi usada ({why}; leituras: {attempts})"
 
 #, python-brace-format
 msgid ""

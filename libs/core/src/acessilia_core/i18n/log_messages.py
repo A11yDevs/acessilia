@@ -552,15 +552,15 @@ LOG_PDDL_IMAGES_ENRICHED: str = (
 LOG_PDDL_TABLES_ENRICHED: str = (
     "Pipeline PDDL: {count} table(s) enriched with OCR/reconstruction"
 )
-#: Info logged when a table that looked misread was read again from its image and the new reading replaced it; {element_id} and {page} name it, {reason} the misreading.
+#: Info logged when a table that looked misread was read again from its image and the new reading replaced it; {element_id} and {page} name it, {reason} the misreading, {attempts} how many readings it had.
 LOG_PDDL_TABLE_REREAD_ACCEPTED: str = (
     "Table {element_id} (page {page}) looked misread ({reason}); "
-    "replaced with the reading from its image"
+    "replaced with the reading from its image (readings: {attempts})"
 )
-#: Warning logged when a table that looked misread was read again from its image but the new reading was not used; {element_id}, {page} and {reason} as above, {why} what disqualified the new reading.
+#: Warning logged when a table that looked misread was read again from its image but the new reading was not used; {element_id}, {page}, {reason} and {attempts} as above, {why} what disqualified the new reading.
 LOG_PDDL_TABLE_REREAD_REJECTED: str = (
     "Table {element_id} (page {page}) looked misread ({reason}); "
-    "the reading from its image was not used ({why})"
+    "the reading from its image was not used ({why}; readings: {attempts})"
 )
 #: Warning logged when {failures} vision calls in a row got no usable answer and the remaining vision calls of the job are skipped.
 LOG_PROVIDER_BREAKER_OPEN: str = (
