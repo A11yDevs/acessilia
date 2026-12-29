@@ -546,6 +546,8 @@ class _FormulaEnrichment:
     ``rank`` when a lower-ranked ``math.recognize`` candidate was used, and
     ``rejected`` (refused readings keyed by ``method`` or ``method#rank``,
     valued by their agreement score or ``None`` for no evidence).
+    ``lost_words`` lists, by the same keys, the words of the text layer that a
+    reading with enough agreement was refused for (#1274).
     """
 
     def __init__(
@@ -819,7 +821,7 @@ class _FormulaEnrichment:
                     return False
                 if vision_reading.unchecked:
                     if gate.rejected:
-                        element.metadata["formula_recognition_pending"] = {"rejected": gate.rejected}
+                        element.metadata["formula_recognition_pending"] = gate.refusals()
                     return False
                 latex, confidence = vision_reading.latex, vision_reading.confidence
                 equation_number = vision_reading.equation_number

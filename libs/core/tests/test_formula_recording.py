@@ -147,6 +147,7 @@ def test_a_reading_that_lost_a_word_is_refused_and_the_next_one_gets_its_turn() 
     assert element.text == text
     assert element.metadata["formula_recognition"] == {
         "method": "text-layer", "rejected": {"math.recognize": 0.822},
+        "lost_words": {"math.recognize": ["composto", "massa", "molar"]},
     }
 
     right = RecognitionCandidate(

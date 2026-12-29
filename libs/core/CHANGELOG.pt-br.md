@@ -14,6 +14,11 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 - Acentos, maiúsculas e o idioma do nome de uma função (`sen`, `sin`) não contam como
   diferença. Em 78 leituras do reconhecedor da homologação, a regra recusou sete, todas
   erradas, e nenhuma correta.
+- Uma palavra é procurada pelas suas letras, sem os espaços da leitura. Em uma fórmula com
+  expoentes ou índices, elas podem estar em qualquer ordem. Palavras de uma ou duas letras,
+  uma camada de texto com letras espaçadas e uma página escaneada não são conferidas, e só os
+  nomes de funções em português e em inglês são tratados como iguais.
+- `formula_recognition.lost_words` registra as palavras, ao lado de `rejected`, e o log também.
 - As fórmulas recusadas passam a fazer uma chamada ao modelo de visão que antes não faziam.
 
 ### A comparação das duas extrações conserva a resposta recebida

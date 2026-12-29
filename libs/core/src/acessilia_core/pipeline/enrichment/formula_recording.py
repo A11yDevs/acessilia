@@ -110,6 +110,15 @@ class _TextLayerGate:
         self.lost_words: dict[str, tuple[str, ...]] = {}
         self.agreement: float | None = None
 
+    def refusals(self) -> dict[str, Any]:
+        """What the formula's record says of the refused readings; empty without one."""
+        refusals: dict[str, Any] = {}
+        if self.rejected:
+            refusals["rejected"] = self.rejected
+        if self.lost_words:
+            refusals["lost_words"] = {method: list(words) for method, words in self.lost_words.items()}
+        return refusals
+
     def accept(self, method: str, latex: str, score: float | None) -> str:
         """``latex`` when ``score`` meets the threshold and no word is lost, else ``""``.
 
@@ -128,6 +137,15 @@ class _TextLayerGate:
             return ""
         self.agreement = round(score, 3)
         return latex
+
+
+def log_refused_readings(element: ManifestElement, gate: _TextLayerGate, page_number: int) -> None:
+    """Log what ``gate`` refused for ``element``, with the agreement and the words lost."""
+    if gate.rejected:
+        logger.info(t(LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES).format(
+            element_id=element.id, page=page_number, rejected=gate.rejected,
+            lost_words=gate.lost_words,
+        ))
 
 
 def _first_agreeing_candidate(
@@ -183,23 +201,15 @@ def _record_formula_recognition(
     """
     before = content_revision(element)
     source_number = element.metadata.get("equation_number")
-    if gate.rejected:
-        logger.info(t(LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES).format(
-            element_id=element.id, page=page_number, rejected=gate.rejected,
-            lost_words=gate.lost_words,
-        ))
+    log_refused_readings(element, gate, page_number)
     if not latex:
         if gate.rejected:
-            element.metadata["formula_recognition"] = {
-                "method": "text-layer",
-                "rejected": gate.rejected,
-            }
+            element.metadata["formula_recognition"] = {"method": "text-layer", **gate.refusals()}
         return False
     record: dict[str, Any] = {"method": method, "confidence": confidence}
     if method == "math.recognize" and rank > 1:
         record["rank"] = rank
-    if gate.rejected:
-        record["rejected"] = gate.rejected
+    record.update(gate.refusals())
     if recognition is None:
         element.text = latex
         recognized_number = _printable(equation_number)

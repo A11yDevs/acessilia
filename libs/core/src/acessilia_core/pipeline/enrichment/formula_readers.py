@@ -53,6 +53,7 @@ from acessilia_core.pipeline.enrichment.formula_evidence import (
 from acessilia_core.pipeline.enrichment.formula_recording import (
     _first_agreeing_candidate,
     _record_formula_recognition,
+    log_refused_readings,
 )
 from acessilia_core.pipeline.enrichment.formula_vision import _formula_by_vision
 from acessilia_core.pipeline.enrichment.formulas import (
@@ -197,6 +198,7 @@ def recognize_formula_crop(
         candidates = recognition.candidates
     latex, confidence, rank = _first_agreeing_candidate(candidates, gate, "math.recognize")
     if not latex:
+        log_refused_readings(element, gate, page_number)
         record_refusal(element, "math.recognize", gate.rejected, source_sha256)
         return "refused"
     _accept(
@@ -258,8 +260,11 @@ def fold_vision_formula_reading(
     for refusals in reading_refusals(element, manifest.source.sha256).values():
         rejected.update(refusals)
     rejected.update(gate.rejected)
+    log_refused_readings(element, gate, page_number)
     record_refusal(element, "vision.formula", gate.rejected, manifest.source.sha256)
-    element.metadata["formula_recognition"] = {"method": "text-layer", "rejected": rejected}
+    element.metadata["formula_recognition"] = {
+        "method": "text-layer", **gate.refusals(), "rejected": rejected,
+    }
     element.metadata.pop("formula_recognition_pending", None)
     return "refused"
 

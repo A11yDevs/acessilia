@@ -14,6 +14,11 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 - Accents, upper case and the language of a function's name (`sen`, `sin`) do not count as a
   difference. On 78 readings of the staging recognizer the rule refused seven, all of them
   wrong, and no correct one.
+- A word is found by its letters, without the spaces of the reading. In a formula with
+  exponents or indices they may be in any order. Words of one or two letters, a text layer
+  with spaced letters and a scanned page are not checked, and only the Portuguese and the
+  English names of functions are taken as the same.
+- `formula_recognition.lost_words` records the words, beside `rejected`, and so does the log.
 - The refused formulas take a call to the vision model that they did not take before.
 
 ### The comparison of the two extractions keeps the answer it received

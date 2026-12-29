@@ -28,6 +28,15 @@ from acessilia_core.pipeline.enrichment.formula_words import missing_words
         "C = quantidade de soluto (mol) volume da solução (L)",
         ("solucao",),
     ),
+    # Letters of one word do not serve another: a substring, and two windows that overlap.
+    (r"\text{volume da solucao}", "sol volume da solução", ("sol",)),
+    (r"\text{anana}", "ana ana ana", ("ana",)),
+    # The same letters in another order, where nothing moved them.
+    (r"\text{roma}", "amor", ("amor",)),
+    # What a command takes without printing it.
+    (r"\label{massa}\color{red}m", "massa red", ("massa", "red")),
+    # A unit spelled out and read as its symbol: refused, and the text of the document stays.
+    (r"F=5\,\mathrm{N}", "F = 5 newton", ("newton",)),
     # Read once, printed twice.
     (r"\frac{\text{massa}}{x}", "massa massa", ("massa",)),
 ])
@@ -57,7 +66,21 @@ def test_a_word_that_was_dropped_or_replaced_is_missing(
     (r"E_{p}=m g h", "Ep = mgh"),
     (r"\int_{a}^{b}f(x)dx", "∫baf(x)dx"),
     (r"\omega=2\pi f L", "ω = 2πfL"),
+    # Function names as commands of their own, and two in one run.
+    (r"\sen x+\tg y+\arctg z", "sen x + tg y + arctg z"),
+    (r"\sin\cot x", "sencotg x"),
+    # A symbol the text layer spells out.
+    (r"\alpha+\sum_{i}x_{i}", "alpha + sum xi"),
+    # A hyphen, and a digit between the letters on both sides.
+    (r"\text{auto-indu\c{c}\~{a}o}", "auto-indução"),
+    (r"v_{0max}", "v0max"),
+    # In a reading with scripts the order of the letters is free: accepted on purpose.
+    (r"\text{roma}_{1}", "amor"),
+    # The text layer spaced the letters, or they are only two: there is no word to look for.
+    (r"x", "m a s s a"),
+    (r"x", "kg de"),
     # An extractor that wrote LaTeX itself.
+    (r"\begin{aligned}x&=1\end{aligned}", r"\begin{aligned}x&=1\end{aligned}"),
     (r"\frac{a}{b}", r"\frac{a}{b}"),
     ("x", ""),
 ])
