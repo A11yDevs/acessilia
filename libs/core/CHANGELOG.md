@@ -4,6 +4,24 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
+### A looped description or an invented formula is not delivered for a picture (#370)
+
+- A description recovered from a cut-off answer is cut where its last sentences start to
+  repeat, when they are said five or more times in a row up to the end. On slide 37 of case
+  006 the same sentence was delivered 80 times: it has 14 words, and the Toolbox collapses
+  runs of up to 12.
+- A picture that the model calls a formula is a description when its LaTeX has no
+  mathematics: blank, prose or drawing code. On slide 7, a bar chart, the blank one failed
+  the job and the others turned the chart into a formula.
+- A slide shown as one picture is never only a formula. Without a description of at least 40
+  characters it is asked again, and if that fails too it is reported as not described. In one
+  run, slide 7 was delivered as an invented formula, without its 20 values or a warning. A
+  slide that shows nothing but a formula is held to the same rule.
+- A rate limit that ends the run with an error is waited out and asked again, up to twice.
+  "Provider returned error", all that OpenRouter's message says, counts as one.
+- Descriptions of pictures are asked again once, because the version of the region cache
+  changed.
+
 ### A formula that lost its words is not delivered as math (#1274)
 
 - A reading of a formula is refused when a word of three letters or more of the text layer
