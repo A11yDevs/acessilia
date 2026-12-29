@@ -149,7 +149,7 @@ class DataAgent:
         try:
             grid = validate_structured_run(response, TableGrid)
         except ValidationError as error:
-            why = short_validation_error(error)
+            why: str | None = short_validation_error(error)
         else:
             why = grid.not_a_grid()
             if why is None and grid.columns < min_columns:
