@@ -112,8 +112,11 @@ def _evidence_pages(envelope: Mapping[str, Any]) -> list[dict[str, Any]]:
     return list(evidence.get("pages") or []) if isinstance(evidence, Mapping) else []
 
 
-def _deck_title(source_path: Path) -> str:
+def deck_file_title(source_path: Path) -> str:
     """The title of a deck whose first slide has none: the file's name.
+
+    The service stores an upload under a random name, and the delivery puts the
+    uploaded name in its place (``pipeline.delivery``).
 
     A name that is only an extension (``.pdf``) is kept whole, because the
     Toolbox refuses a blank title.
@@ -157,7 +160,7 @@ def arrange_request(
         else {
             "visual_coverage": slides.visual_coverage,
             "fold_figure_labels": slides.fold_figure_labels,
-            "file_stem": _deck_title(source_path),
+            "file_stem": deck_file_title(source_path),
             # Translated here, for this run's locale; the Toolbox only fills
             # in the numbers and the title.
             "texts": {
@@ -461,6 +464,7 @@ __all__ = [
     "ArrangedExtraction",
     "SlideArrangement",
     "adopt_arrangement",
+    "deck_file_title",
     "arrange_extraction",
     "arrange_request",
     "operation_slot",

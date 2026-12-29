@@ -367,6 +367,36 @@ BONDS_SHORT = [["Molecule", "Bond", "Length"], ["CH₃I", "C-H", "0.110"], ["ClB
 BONDS_RIGHT = [["Molecule", "Bond", "Length"], ["CH₃I", "C-H", "0.110"], ["", "C-I", "0.221"], ["ClBr", "Cl-Br", "0.214"]]
 
 
+#: What the hosted model answered for slide 4 of 006.pdf: one row for each header cell.
+ONLY_HEADER = DataOutput(
+    kind="table", language="en", confidence=0.99,
+    rows=[{"cells": [{"text": text, "header": True, "scope": "colgroup"}]} for text in BONDS[0]],
+)
+
+
+def test_a_reading_with_only_the_header_is_asked_again(monkeypatch) -> None:
+    table = _table("t-1", rows=BONDS)
+    manifest = _manifest(table)
+
+    calls = _read_again(monkeypatch, manifest, ONLY_HEADER, ONLY_HEADER, _reading(BONDS_RIGHT))
+
+    assert len(calls) == 3
+    assert table.metadata["table_ast"]["body"][0]["cells"][0]["text"] == "CH₃I"
+    assert unread_image_tables(manifest) is None
+
+
+def test_a_whole_reading_with_every_cell_marked_as_header_is_kept(monkeypatch) -> None:
+    table = _table("t-1", rows=BONDS)
+    manifest = _manifest(table)
+    marked = DataOutput(
+        kind="table", language="en", confidence=0.9,
+        rows=[{"cells": [{"text": text, "header": True} for text in row]} for row in BONDS_RIGHT],
+    )
+
+    assert len(_read_again(monkeypatch, manifest, marked)) == 1
+    assert table.metadata["table_review"]["outcome"] == "replaced"
+
+
 def test_a_reading_that_lost_a_row_is_asked_once_more(monkeypatch) -> None:
     table = _table("t-1", rows=BONDS)
     manifest = _manifest(table)
@@ -385,7 +415,7 @@ def test_a_reading_that_keeps_losing_a_row_does_not_replace_the_table(monkeypatc
 
     calls = _read_again(monkeypatch, manifest, _reading(BONDS_SHORT))
 
-    assert len(calls) == 2
+    assert len(calls) == 3
     assert table.metadata["table_ast"]["body"][1]["cells"][2]["text"] == "0.221"
     assert unread_image_tables(manifest) == {"count": 1, "pages": [8]}
 
@@ -398,9 +428,10 @@ NOT_A_TABLE = DataOutput(kind="formula", latex="x", language="en", confidence=0.
     ([_reading([["Month", "Sales", "Region"], ["May", "12", "North"]]), _reading(BONDS_RIGHT)], 1, "of its words"),
     ([_reading(BONDS_SHORT), None], 2, "row(s) with text"),
     ([_reading(BONDS_SHORT), NOT_A_TABLE], 2, "row(s) with text"),
+    ([ONLY_HEADER], 3, "only the header"),
     ([_reading(BONDS_SHORT), _reading([["Month", "Sales", "Region"], ["May", "12", "North"]])], 2, "of its words"),
-    # One without an answer, then the two of the retry pass: the most a table costs.
-    ([None, _reading(BONDS_SHORT)], 3, "row(s) with text"),
+    # One without an answer, then the three of the retry pass: the most a table costs.
+    ([None, _reading(BONDS_SHORT)], 4, "row(s) with text"),
 ])
 def test_how_many_readings_a_table_gets_before_it_is_kept(monkeypatch, readings, calls_made, why) -> None:
     table = _table("t-1", rows=BONDS, page=8)
@@ -448,6 +479,6 @@ def test_a_reading_with_cells_missing_does_not_replace_the_table(monkeypatch) ->
 
     calls = _read_again(monkeypatch, manifest, _reading(read))
 
-    assert len(calls) == 2
+    assert len(calls) == 3
     assert "cells missing" in table.metadata["table_review"]["why"]
     assert unread_image_tables(manifest) == {"count": 1, "pages": [8]}

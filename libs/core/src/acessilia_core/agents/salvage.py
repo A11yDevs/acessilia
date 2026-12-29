@@ -30,6 +30,12 @@ SALVAGE_WARNING = "description recovered from an answer cut off before its end"
 #: a stage can tell it from a provider that gave nothing.
 ANSWER_CUT_OFF = "answer cut off before its end"
 
+#: How many times in a row the last sentences are said before they are a loop:
+#: the count from which the Toolbox cuts a repeated run of words.
+_LOOP_REPEATS = 5
+
+_SENTENCE = re.compile(r"\S.*?(?:[.!?](?=\s|$)|$)", re.DOTALL)
+
 
 @dataclass(frozen=True)
 class RegionOwner:
@@ -110,7 +116,7 @@ async def salvage_truncated_description(
         # Cut mid-sentence: keep the sentences that ended.
         end = max(text.rfind(mark) for mark in (". ", ".\n", "! ", "? "))
         text = text[: end + 1] if end > 0 else text
-    text = text.strip()
+    text = _without_final_loop(text.strip())
     kept = len(text) >= SALVAGE_MIN_CHARS
     outcome.settle(
         owner.manifest,
@@ -148,6 +154,26 @@ def is_unusable_answer(failure: str | None) -> bool:
     return failure is not None and failure.startswith(
         (ANSWER_CUT_OFF, f"{ValidationError.__name__}:")
     )
+
+
+def _without_final_loop(text: str) -> str:
+    """``text`` up to the point where it only repeats its last sentences.
+
+    The Toolbox collapses a repeated run of up to 12 words, and a loop of longer
+    sentences passes it whole: in 006.pdf, slide 37, one of 14 words was
+    delivered 80 times. An answer that ends in a loop ran out of tokens there,
+    so it is cut where the loop first repeats, as it is cut at its last whole
+    sentence. A repetition with other text after it is not touched.
+    """
+    spans = [found.span() for found in _SENTENCE.finditer(text)]
+    said = [" ".join(text[start:end].split()) for start, end in spans]
+    for period in range(1, len(said) // _LOOP_REPEATS + 1):
+        repeated = 0
+        while repeated < len(said) - period and said[-1 - repeated] == said[-1 - repeated - period]:
+            repeated += 1
+        if repeated >= (_LOOP_REPEATS - 1) * period:
+            return text[: spans[-1 - repeated][1]]
+    return text
 
 
 def _stated_uncertainty(raw: str) -> bool | None:

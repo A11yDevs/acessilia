@@ -72,6 +72,7 @@ from acessilia_core.pipeline.enrichment.image_only_tables import (
 )
 from acessilia_core.pipeline.enrichment.table_rows import (
     missing_rows,
+    only_header,
     short_rows,
     with_empty_cells,
 )
@@ -684,11 +685,13 @@ _IMAGE_TABLE_MIN_SHARED = 0.3
 _TABLE_REREAD_ATTEMPTS = 3
 
 #: The same for the other tables, in one pass of the stage. One without a structure is
-#: read once. An image-only table has a usable reading already: one more is asked, and
-#: another only when that one lost rows or cells (``_image_reading_disqualified``). The retry pass
-#: reads again only a table that got no answer, so an image-only table costs at most three
-#: readings: one with no answer, then two in the retry pass.
-_READING_ATTEMPTS: dict[str | None, int] = {None: 1, NO_TEXT_LAYER: 2}
+#: read once. An image-only table has a usable reading already: one more is asked, and up
+#: to two others only when that one lost rows or cells (``_image_reading_disqualified``).
+#: Two in all were not enough: for slide 4 of 006.pdf the hosted model answered only the
+#: header in 5 of 16 tries (#370). The retry pass reads again only a table that got no
+#: answer, so an image-only table costs at most four readings: one with no answer, then
+#: three in the retry pass.
+_READING_ATTEMPTS: dict[str | None, int] = {None: 1, NO_TEXT_LAYER: 3}
 
 
 async def _judge_reading(
@@ -719,7 +722,13 @@ async def _image_reading_disqualified(
     cell is empty, and the bond length in it was lost (#1364). A row still short after
     ``with_empty_cells`` would put its values under the wrong columns: it is asked for
     again too.
+
+    A reading with only the header is asked for again before the words are compared: it
+    has too few of them to pass, and on 006.pdf, slide 4, the table kept units without
+    their exponents ("m m" for m² and m³) when the next reading had them right.
     """
+    if only_header(element.metadata["table_ast"], candidate):
+        return "the new reading has only the header of the table", True
     disqualified, _ = await _table_reread_disqualified(
         reader, element, candidate, min_shared=_IMAGE_TABLE_MIN_SHARED
     )

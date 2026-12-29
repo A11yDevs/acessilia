@@ -4,6 +4,40 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
+### A deck without a title takes the name of the uploaded file (#333)
+
+- When its first slide has no title, a deck took as its title the random name the service
+  gives to an upload, such as "3c89a45f0ff7…", in every export. It takes the uploaded name
+  now, as the other documents already did.
+- The same content sent again under another name is processed again, instead of taking the
+  title of the first upload from the cache. The documents cached before are not reused.
+
+### A table read only up to its header is asked for again (#370)
+
+- For a table that is only a picture, a reading with nothing but the header is recognized and
+  asked for again. On slide 4 of case 006 the units kept the text of the recognizer, "m m"
+  for m² and m³, when the next reading had them right.
+- Such a table gets up to three readings in one pass, not two. The others are asked for only
+  when the one before lost rows or cells.
+
+### A looped description or an invented formula is not delivered for a picture (#370)
+
+- A description recovered from a cut-off answer is cut where its last sentences start to
+  repeat, when they are said five or more times in a row up to the end. On slide 37 of case
+  006 the same sentence was delivered 80 times: it has 14 words, and the Toolbox collapses
+  runs of up to 12.
+- A picture that the model calls a formula is a description when its LaTeX has no
+  mathematics: blank, prose or drawing code. On slide 7, a bar chart, the blank one failed
+  the job and the others turned the chart into a formula.
+- A slide shown as one picture is never only a formula. Without a description of at least 40
+  characters it is asked again, and if that fails too it is reported as not described. In one
+  run, slide 7 was delivered as an invented formula, without its 20 values or a warning. A
+  slide that shows nothing but a formula is held to the same rule.
+- A rate limit that ends the run with an error is waited out and asked again, up to twice.
+  "Provider returned error", all that OpenRouter's message says, counts as one.
+- Descriptions of pictures are asked again once, because the version of the region cache
+  changed.
+
 ### A formula that lost its words is not delivered as math (#1274)
 
 - A reading of a formula is refused when a word of three letters or more of the text layer

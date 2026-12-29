@@ -94,6 +94,83 @@ async def test_a_client_path_in_the_uploaded_name_is_reduced_to_the_name(
     assert document["source"]["name"] == "relat\u00f3rio.pdf"
 
 
+def _deck_run(title: str = STORED.removesuffix(".pdf")):
+    """A one-slide deck; the Toolbox titles it by the stored file when its slide has no title."""
+    from acessilia_core.pipeline.delivery import ExecutedRun
+    from tests.pddl_support import build_element, build_manifest
+
+    deck = build_element(
+        "element-slide-deck-title", "title", text=title, metadata={"slide_role": "deck_title"}
+    )
+    slide = build_element(
+        "slide-1", "heading", text="Slide 1 of 1", metadata={"slide_role": "slide_heading"}
+    )
+    return ExecutedRun(build_manifest([deck, slide], []), {})
+
+
+@pytest.mark.asyncio
+async def test_a_deck_without_a_title_takes_the_uploaded_name(
+    isolated_runtime, monkeypatch, tmp_path
+):
+    """On staging, the page of 006.pdf with the chart was titled "3c89a45f...", on every export."""
+    from backend import service
+
+    source = tmp_path / STORED
+    source.write_bytes(b"%PDF")
+    _patch_pipeline(monkeypatch)
+    stored = {}
+
+    async def set_cache(_path, payload, _variant):
+        stored.update(payload)
+
+    async def execute(*args, **kwargs):
+        return _deck_run()
+
+    monkeypatch.setattr(service, "set_cache", set_cache)
+    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=execute))
+
+    async def process(task_id, name, cached=None):
+        async def get_cached(*args):
+            return cached
+
+        monkeypatch.setattr(service, "get_cached", get_cached)
+        return await service.process(
+            source, task_id=task_id, display_filename=name, config=core_config()
+        )
+
+    document = await process("deck", UPLOADED)
+
+    assert document["title"] == "51-pages"
+    assert STORED.removesuffix(".pdf") not in str(document) + str(stored)
+
+    # The cache is found by the content: another name for it is another title.
+    kept = dict(stored)
+    monkeypatch.setattr(service, "agente", None)
+    assert (await process("deck-same-name", UPLOADED, kept))["title"] == "51-pages"
+    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=execute))
+    assert (await process("deck-other-name", "chart.pdf", kept))["title"] == "chart"
+
+
+@pytest.mark.asyncio
+async def test_the_title_of_the_first_slide_is_kept(isolated_runtime, monkeypatch, tmp_path):
+    from backend import service
+
+    source = tmp_path / STORED
+    source.write_bytes(b"%PDF")
+    _patch_pipeline(monkeypatch)
+
+    async def execute(*args, **kwargs):
+        return _deck_run("Metals")
+
+    monkeypatch.setattr(service, "agente", SimpleNamespace(execute=execute))
+
+    document = await service.process(
+        source, task_id="titled-deck", display_filename=UPLOADED, config=core_config()
+    )
+
+    assert document["title"] == "Metals"
+
+
 @pytest.mark.asyncio
 async def test_without_an_uploaded_name_the_file_name_is_still_the_fallback(
     isolated_runtime, monkeypatch, tmp_path
