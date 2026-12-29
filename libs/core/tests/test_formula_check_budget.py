@@ -325,7 +325,7 @@ async def test_another_region_is_salvaged_without_stating_a_doubt(script, visual
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("classification", "full_budget", "expected"),
-    [("formula", True, None), ("table", True, None), ("embedded_image", False, 2000)],
+    [("formula", True, CAP), ("table", True, None), ("embedded_image", False, 2000)],
 )
 async def test_the_other_regions_keep_their_budget(
     script, classification, full_budget, expected

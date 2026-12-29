@@ -176,7 +176,8 @@ async def test_unavailable_recognizer_falls_back_to_vision(monkeypatch, cropped)
     assert element.metadata["formula_recognition"]["method"] == "vision"
     assert len(FakeVision.calls) == 1
     assert FakeVision.calls[0]["classification"] == "formula"
-    assert FakeVision.calls[0]["full_budget"] is True
+    # The agent gives a formula its own budget, whatever the caller asks (#1274).
+    assert "full_budget" not in FakeVision.calls[0]
     # Read by the fallback because math.recognize was down: not cached.
     assert element.metadata["formula_recognition_failure"] == "recognizer_unavailable"
 

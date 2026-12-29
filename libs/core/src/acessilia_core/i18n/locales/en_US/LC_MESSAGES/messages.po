@@ -1688,10 +1688,10 @@ msgstr ""
 #, python-brace-format
 msgid ""
 "Formula {element_id} (page {page}): recognition disagrees with the text "
-"layer {rejected}"
+"layer {rejected}; words lost: {lost_words}"
 msgstr ""
 "Formula {element_id} (page {page}): recognition disagrees with the text "
-"layer {rejected}"
+"layer {rejected}; words lost: {lost_words}"
 
 #, python-brace-format
 msgid "LaTeX recognized for {count} formula(s)"
@@ -1712,18 +1712,18 @@ msgstr "Pipeline PDDL: {count} table(s) enriched with OCR/reconstruction"
 #, python-brace-format
 msgid ""
 "Table {element_id} (page {page}) looked misread ({reason}); replaced with"
-" the reading from its image"
+" the reading from its image (readings: {attempts})"
 msgstr ""
 "Table {element_id} (page {page}) looked misread ({reason}); replaced with"
-" the reading from its image"
+" the reading from its image (readings: {attempts})"
 
 #, python-brace-format
 msgid ""
 "Table {element_id} (page {page}) looked misread ({reason}); the reading "
-"from its image was not used ({why})"
+"from its image was not used ({why}; readings: {attempts})"
 msgstr ""
 "Table {element_id} (page {page}) looked misread ({reason}); the reading "
-"from its image was not used ({why})"
+"from its image was not used ({why}; readings: {attempts})"
 
 #, python-brace-format
 msgid ""

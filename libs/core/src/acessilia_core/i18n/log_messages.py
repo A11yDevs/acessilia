@@ -552,15 +552,15 @@ LOG_PDDL_IMAGES_ENRICHED: str = (
 LOG_PDDL_TABLES_ENRICHED: str = (
     "Pipeline PDDL: {count} table(s) enriched with OCR/reconstruction"
 )
-#: Info logged when a table that looked misread was read again from its image and the new reading replaced it; {element_id} and {page} name it, {reason} the misreading.
+#: Info logged when a table that looked misread was read again from its image and the new reading replaced it; {element_id} and {page} name it, {reason} the misreading, {attempts} how many readings it had.
 LOG_PDDL_TABLE_REREAD_ACCEPTED: str = (
     "Table {element_id} (page {page}) looked misread ({reason}); "
-    "replaced with the reading from its image"
+    "replaced with the reading from its image (readings: {attempts})"
 )
-#: Warning logged when a table that looked misread was read again from its image but the new reading was not used; {element_id}, {page} and {reason} as above, {why} what disqualified the new reading.
+#: Warning logged when a table that looked misread was read again from its image but the new reading was not used; {element_id}, {page}, {reason} and {attempts} as above, {why} what disqualified the new reading.
 LOG_PDDL_TABLE_REREAD_REJECTED: str = (
     "Table {element_id} (page {page}) looked misread ({reason}); "
-    "the reading from its image was not used ({why})"
+    "the reading from its image was not used ({why}; readings: {attempts})"
 )
 #: Warning logged when {failures} vision calls in a row got no usable answer and the remaining vision calls of the job are skipped.
 LOG_PROVIDER_BREAKER_OPEN: str = (
@@ -630,9 +630,10 @@ LOG_PDDL_FORMULA_RECOGNIZE_EMPTY: str = (
     "Formula {element_id} (page {page}): math.recognize ({provider}) returned no LaTeX; "
     "falling back to the vision model"
 )
-#: Info logged when every recognition of a formula was refused for disagreeing with its text layer; {element_id} is the formula, {page} its page and {rejected} the refused readings with their agreement.
+#: Info logged when every recognition of a formula was refused for disagreeing with its text layer; {element_id} is the formula, {page} its page, {rejected} the refused readings with their agreement and {lost_words} the words that the ones refused for their words lost.
 LOG_PDDL_FORMULA_TEXT_LAYER_DISAGREES: str = (
-    "Formula {element_id} (page {page}): recognition disagrees with the text layer {rejected}"
+    "Formula {element_id} (page {page}): recognition disagrees with the text layer "
+    "{rejected}; words lost: {lost_words}"
 )
 #: Info logged after formula enrichment; {count} is the number of formulas that received LaTeX by any method.
 LOG_PDDL_FORMULAS_RECOGNIZED: str = "LaTeX recognized for {count} formula(s)"

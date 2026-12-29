@@ -163,9 +163,11 @@ def _region_max_tokens(
     shown as one picture (``full_page_image``): its description takes a few
     hundred tokens, and in 006.pdf, page 23, two answers that repeated
     themselves up to the general budget took 18 minutes (#370). Checking a
-    formula candidate has its own, whatever the caller asks.
+    formula candidate and reading a formula have their own, whatever the caller
+    asks: in 006.pdf, page 36, the model repeated a formula of one line until a
+    limit stopped it (#1274).
     """
-    if classification == "formula_candidate":
+    if classification in {"formula_candidate", "formula"}:
         return models.formula_check_max_tokens
     if full_budget or classification == "full_page_fallback":
         return None
@@ -293,7 +295,7 @@ class VisionAgent:
             mode (str | None): Prompting mode override; falls back to instance default.
             custom_prompt (str | None): Replaces all prompt selection logic when given.
             full_budget (bool): Use the general token budget instead of the region cap.
-                A ``formula_candidate`` ignores it: its budget is always
+                A ``formula_candidate`` and a ``formula`` ignore it: their budget is always
                 ``ModelConfig.formula_check_max_tokens``.
             errors (list[str] | None): Receives a one-line error summary on failure.
             surrounding_text (Sequence[str] | None): Independent text already present on the page near the image (#263, #653).
@@ -302,8 +304,8 @@ class VisionAgent:
         Returns:
             A validated visual result, or None when inference or validation fails.
             Descriptions above the region token budget are truncated with a warning;
-            ``full_budget`` regions, other than a ``formula_candidate``, are never
-            truncated. A defect in this agent's
+            ``full_budget`` regions, other than a ``formula_candidate`` or a ``formula``, are
+            never truncated. A defect in this agent's
             own code, or a fatal local failure, propagates instead of becoming None.
         """
         effective_mode = mode or self.mode

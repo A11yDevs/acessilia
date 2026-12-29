@@ -4,6 +4,28 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 ## Não lançado
 
+### Uma fórmula que perdeu palavras não é entregue como matemática (#1274)
+
+- A leitura de uma fórmula é recusada quando falta nela uma palavra de três letras ou mais da
+  camada de texto, mesmo que a concordância de símbolos esteja acima do limite. No slide 36 do
+  caso 006, "massa molar" foi lida como `\max\max\max` com concordância de 0,82, e o leitor
+  de tela anunciava "max de max de max". O modelo de visão é consultado no lugar, e, se a
+  leitura dele também falhar, a fórmula fica com o texto do documento.
+- Acentos, maiúsculas e o idioma do nome de uma função (`sen`, `sin`) não contam como
+  diferença. Em 78 leituras do reconhecedor da homologação, a regra recusou sete, todas
+  erradas, e nenhuma correta.
+- Uma palavra é procurada pelas suas letras, sem os espaços da leitura. Em uma fórmula com
+  expoentes ou índices, elas podem estar em qualquer ordem. Palavras de uma ou duas letras,
+  uma camada de texto com letras espaçadas e uma página escaneada não são conferidas, e só os
+  nomes de funções em português e em inglês são tratados como iguais.
+- Um `%` solto no que o modelo de visão escreve é escapado, e palavras lado a lado são marcadas
+  como texto. O LaTeX tomava o primeiro como comentário, e a fórmula do slide 36 saía vazia; e
+  as palavras eram faladas como uma só.
+- `formula_recognition.lost_words` registra as palavras, ao lado de `rejected`, e o log também.
+- As fórmulas recusadas passam a fazer uma chamada ao modelo de visão que antes não faziam.
+  Essa chamada agora tem o limite da conferência de fórmulas (`FORMULA_CHECK_MAX_TOKENS`,
+  1000), e não o geral (4096): no slide 36, o modelo repetiu a fórmula até ser interrompido.
+
 ### A comparação das duas extrações conserva a resposta recebida
 
 - `document.fusion.compare@1` fechava o cliente HTTP em um segundo event loop. Com uma
@@ -43,7 +65,12 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   entregue como "108m" e 10¹⁷ m como "1011 m", sem aviso. Uma tabela estruturada sem texto
   sob ela no PDF, ou em uma origem que é uma imagem, agora é lida de novo da imagem, uma
   vez, com até 1280 pixels.
-  A nova leitura substitui o texto reconhecido quando tem palavras suficientes em comum.
+  A nova leitura substitui o texto reconhecido quando tem palavras suficientes em comum e
+  pelo menos o mesmo número de linhas com texto. Uma leitura que perdeu linhas é pedida mais
+  uma vez, o que pode levar uns quatro minutos. Só o número de linhas é comparado, e não o
+  que cada uma diz. Uma linha que volta sem a célula vazia a recebe de volta da tabela
+  reconhecida, para que os valores fiquem nas suas colunas; quando isso não é possível, a
+  leitura é recusada.
 - No máximo 10 tabelas de um documento são lidas de novo por esse motivo. Uma tabela acima do
   limite, ou cuja nova leitura falhou ou foi recusada, fica com o texto reconhecido, e o
   leitor é avisado das páginas a conferir (`canonical_metadata.pddl_unread_image_tables`).
