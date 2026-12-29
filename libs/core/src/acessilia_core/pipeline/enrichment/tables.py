@@ -73,6 +73,7 @@ from acessilia_core.pipeline.enrichment.image_only_tables import (
 from acessilia_core.pipeline.enrichment.table_rows import (
     missing_rows,
     short_rows,
+    table_columns,
     with_empty_cells,
 )
 from acessilia_core.pipeline.page_labels import _pages_label
@@ -467,6 +468,11 @@ async def _read_table(
     data_agent = reader.data_agent
     breaker = reader.breaker
     attempts = _READING_ATTEMPTS.get(reason, _TABLE_REREAD_ATTEMPTS)
+    # Only an image-only table has a structure to check the short form against
+    # (``TableGrid``): a misread one may have the wrong columns.
+    known_columns = (
+        table_columns(element.metadata["table_ast"]) if reason == NO_TEXT_LAYER else None
+    )
     table_output = None
     answered = False
     rejected = False
@@ -483,6 +489,7 @@ async def _read_table(
                 classification="table",
                 page_num=page_number,
                 fallback_text=element.text or "",
+                min_columns=known_columns if attempt == 1 else None,
             )
         except ModelCallClosed:
             raise  # shutdown aborts the stage instead of degrading the table

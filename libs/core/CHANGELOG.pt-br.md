@@ -4,6 +4,18 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 ## Não lançado
 
+### Uma tabela que é só imagem é lida primeiro em uma resposta curta (#370)
+
+- O modelo de visão escrevia cinco campos por célula, e uma tabela de 11 linhas e 3 colunas
+  gastava 1.548 tokens. Agora o primeiro pedido é de um texto por célula: a mesma tabela gasta
+  cerca de 300.
+- A resposta curta só é usada quando é uma grade completa: todas as linhas com o mesmo número de
+  células, nenhuma célula mesclada e pelo menos tantas colunas quanto a tabela reconhecida. Caso
+  contrário, a resposta longa é pedida, como antes. No slide 3 do caso 006, cuja imagem tem um
+  vão entre duas colunas, a resposta curta deixou uma coluna de fora, e esta conferência a recusa.
+- A segunda leitura da tabela e a tabela que tem texto na página continuam na forma longa. As
+  linhas e as palavras da leitura são comparadas com a tabela como antes.
+
 ### Uma fórmula que perdeu palavras não é entregue como matemática (#1274)
 
 - A leitura de uma fórmula é recusada quando falta nela uma palavra de três letras ou mais da

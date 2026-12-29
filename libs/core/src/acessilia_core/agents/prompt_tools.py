@@ -28,6 +28,7 @@ REGION_PROMPT_MAP = {
     "regiao_imagem": "regiao_imagem.md",
     "regiao_texto_escaneado": "regiao_texto_escaneado.md",
     "regiao_tabela": "regiao_tabela.md",
+    "regiao_tabela_grade": "regiao_tabela_grade.md",
     "regiao_formula": "regiao_formula.md",
 }
 

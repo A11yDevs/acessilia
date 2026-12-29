@@ -74,6 +74,18 @@ def short_rows(reading: DataOutput) -> int:
     return sum(1 < len(row.cells) and sum(cell.colspan for cell in row.cells) < width for row in reading.rows)
 
 
+def table_columns(table_ast: dict[str, Any]) -> int:
+    """How many columns the widest row of the table has."""
+    return max(
+        (
+            sum(cell.get("colspan") or 1 for cell in row.get("cells") or ())
+            for section in ("header", "body", "footer")
+            for row in table_ast.get(section) or ()
+        ),
+        default=0,
+    )
+
+
 def _places(table_ast: dict[str, Any], width: int) -> dict[tuple[str, ...], set[tuple[int, ...]]]:
     """The columns the texts of each row without merged cells are in, by those texts."""
     places: dict[tuple[str, ...], set[tuple[int, ...]]] = {}

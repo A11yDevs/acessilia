@@ -2092,6 +2092,14 @@ msgstr "[page {page_num}] DataAgent processing region ({size} bytes, type={type}
 
 #, python-brace-format
 msgid ""
+"[page {page_num}] The short table answer was not used, asking for the "
+"long one: {reason}"
+msgstr ""
+"[page {page_num}] The short table answer was not used, asking for the "
+"long one: {reason}"
+
+#, python-brace-format
+msgid ""
 "[page {page_num}] DataAgent error in region {type}: {error} | Traceback:\n"
 "{tb}"
 msgstr ""

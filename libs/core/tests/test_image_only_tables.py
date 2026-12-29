@@ -198,7 +198,8 @@ def _read_again(monkeypatch, manifest, *readings, named=None):
             element.id: NO_TEXT_LAYER for element in manifest.elements
         },
     ))
-    assert set(sides) <= {1280}  # a larger crop only takes longer to read
+    if set((named or {}).values()) <= {NO_TEXT_LAYER}:
+        assert set(sides) <= {1280}  # a larger crop only takes longer to read
     return calls
 
 
@@ -208,6 +209,22 @@ def _reading(rows, **fields):
         rows=[{"cells": [{"text": text, "scope": "none" if index else "col"} for text in row]}
               for index, row in enumerate(rows)],
     )
+
+
+def test_the_short_form_is_asked_for_once_with_the_width_of_the_table(monkeypatch) -> None:
+    # The first reading loses a row, so the second is asked for in the long form.
+    calls = _read_again(monkeypatch, _manifest(_table("t-1")), _reading(RIGHT[:2]), _reading(RIGHT))
+
+    assert [call["min_columns"] for call in calls] == [2, None]
+
+
+def test_the_short_form_is_not_asked_for_a_misread_table(monkeypatch) -> None:
+    # Its columns may be wrong, so there is no width to check the answer against.
+    calls = _read_again(
+        monkeypatch, _manifest(_table("t-1")), _reading(RIGHT), named={"t-1": "cells doubled"}
+    )
+
+    assert {call["min_columns"] for call in calls} == {None}
 
 
 def test_the_reading_from_the_image_replaces_the_recognized_text(monkeypatch) -> None:

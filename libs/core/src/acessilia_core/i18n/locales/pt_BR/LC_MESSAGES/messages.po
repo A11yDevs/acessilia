@@ -2128,6 +2128,14 @@ msgstr ""
 
 #, python-brace-format
 msgid ""
+"[page {page_num}] The short table answer was not used, asking for the "
+"long one: {reason}"
+msgstr ""
+"[página {page_num}] A resposta curta da tabela não foi usada; pedindo a "
+"longa: {reason}"
+
+#, python-brace-format
+msgid ""
 "[page {page_num}] DataAgent error in region {type}: {error} | Traceback:\n"
 "{tb}"
 msgstr ""

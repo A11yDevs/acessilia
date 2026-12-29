@@ -144,6 +144,7 @@ from acessilia_core.i18n.log_messages import (
     LOG_CLEANUP_ITEM_FAILED,
     LOG_CLEANUP_OUTPUT_FAILED,
     LOG_CLEANUP_PERIODIC_ERROR,
+    LOG_DATA_AGENT_GRID_REFUSED,
     LOG_DATA_AGENT_PROCESSING_REGION,
     LOG_DATA_AGENT_PROMPT_NOT_FOUND,
     LOG_DATA_AGENT_REGION_ERROR,
@@ -1050,6 +1051,7 @@ MESSAGES: tuple[str, ...] = (
     MSG_MODEL_CALL_FULL,
     MSG_MODEL_CALL_DEADLINE,
     LOG_DATA_AGENT_PROCESSING_REGION,
+    LOG_DATA_AGENT_GRID_REFUSED,
     LOG_DATA_AGENT_REGION_ERROR,
     LOG_VISION_AGENT_CONTEXT_RETRY,
     LOG_VISION_AGENT_DESCRIPTION_TRUNCATED,
@@ -2305,6 +2307,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         ),
         LOG_DATA_AGENT_PROCESSING_REGION: (
             "[página {page_num}] DataAgent processando região ({size} bytes, tipo={type})"
+        ),
+        LOG_DATA_AGENT_GRID_REFUSED: (
+            "[página {page_num}] A resposta curta da tabela não foi usada; pedindo a longa: {reason}"
         ),
         LOG_DATA_AGENT_REGION_ERROR: (
             "[página {page_num}] DataAgent erro na região {type}: {error} | Traceback:\n{tb}"

@@ -305,6 +305,85 @@ class DataOutput(AgentOutput):
         return [[cell.text for cell in row.cells] for row in self.rows]
 
 
+class TableGrid(AgentOutput):
+    """A table without merged cells, one string per cell.
+
+    ``DataOutput`` repeats five fields for every cell, and the vision model
+    writes every one of them: 11 rows of 3 cells took 1,548 tokens, of which
+    about 100 were the table (#370). This is the short form the model is asked
+    for first. It can only say what a plain grid says, so ``as_data_output``
+    refuses any answer that is not one, and the caller asks for the long form.
+    """
+
+    columns: int = Field(ge=1, description="Number of columns of the table.")
+    merged_cells: bool = Field(
+        description="Whether any cell spans more than one row or more than one column."
+    )
+    header_rows: int = Field(
+        ge=0, description="Number of top rows that only name the columns; 0 when there is none."
+    )
+    first_column_header: bool = Field(
+        description="Whether the first column names the rows, instead of being data like the others."
+    )
+    rows: list[list[str]] = Field(
+        min_length=1,
+        description=(
+            "Every row, top to bottom, header rows included. Each row has exactly "
+            "`columns` strings, one per cell, left to right; an empty cell is an empty string."
+        ),
+    )
+    caption: str | None = Field(default=None, description="Visible table caption, if present.")
+    notes: list[str] = Field(
+        default_factory=list,
+        description="Visible notes or footnotes associated with the table, in reading order.",
+    )
+    language: str = Field(
+        min_length=2,
+        max_length=35,
+        description="BCP 47 language tag of the table's text, or 'und' when unknown.",
+    )
+    confidence: float = Field(
+        ge=0.0, le=1.0, description="Confidence in the extraction, from 0 to 1."
+    )
+    warnings: list[str] = Field(
+        default_factory=list, description="Uncertainties such as illegible cells."
+    )
+
+    def not_a_grid(self) -> str | None:
+        """Why the long form is needed, or ``None`` when this answer is a whole grid."""
+        if self.merged_cells:
+            return "the table has merged cells"
+        widths = sorted({len(row) for row in self.rows})
+        if widths != [self.columns]:
+            return f"rows of {widths} cells in a table of {self.columns} columns"
+        if self.header_rows >= len(self.rows):
+            return f"{self.header_rows} header rows in {len(self.rows)} rows"
+        return None
+
+    def as_data_output(self) -> "DataOutput":
+        """The same table in the form the pipeline reads."""
+
+        def cell(row: int, column: int, text: str) -> DataCell:
+            if row < self.header_rows:
+                return DataCell(text=text, header=True, scope="col")
+            if column == 0 and self.first_column_header and self.columns > 1:
+                return DataCell(text=text, header=True, scope="row")
+            return DataCell(text=text)
+
+        return DataOutput(
+            kind="table",
+            rows=[
+                DataRow(cells=[cell(r, c, text) for c, text in enumerate(row)])
+                for r, row in enumerate(self.rows)
+            ],
+            caption=self.caption,
+            notes=self.notes,
+            language=self.language,
+            confidence=self.confidence,
+            warnings=self.warnings,
+        )
+
+
 StructuredOutput = VisionOutput | DataOutput
 OutputModel = TypeVar("OutputModel", bound=AgentOutput)
 

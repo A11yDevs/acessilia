@@ -26,7 +26,7 @@ The core is the `acessilia_core` package in `libs/core` ([ADR-0016](adr/0016-cor
 - [libs/core/src/acessilia_core/agents/ai_client.py](../libs/core/src/acessilia_core/agents/ai_client.py): central `get_agno_model(models, toolbox)` initializer that instantiates Agno Model wrappers for Ollama, OpenRouter or the Toolbox VLM gateway (`AI_CLIENT=toolbox`, [ADR-0012](adr/0012-agents-reach-the-vlm-through-the-toolbox.md)) from the run's `ModelConfig` and `ToolboxConfig` ([ADR-0016](adr/0016-core-package.md), step 3).
 - [libs/core/src/acessilia_core/agents/prompt_tools.py](../libs/core/src/acessilia_core/agents/prompt_tools.py): prompt loader and template resolver over the prompts in [libs/core/src/acessilia_core/agents/prompts/](../libs/core/src/acessilia_core/agents/prompts/).
 
-**DataAgent call deadline (#276, step 1).** Each `process_region` call awaits
+**DataAgent call deadline (#276, step 1).** Each model call awaits
 `Agent.run` for at most `DATA_AGENT_TIMEOUT_SECONDS + 30` seconds. The HTTP
 client still uses `DATA_AGENT_TIMEOUT_SECONDS`; the extra grace bounds the
 asynchronous wait even if a provider keeps resetting the per-read HTTP timeout
@@ -42,6 +42,11 @@ degradation path. Successful answers still undergo structured-output and
 region-kind validation. Table rereads (`_TABLE_REREAD_ATTEMPTS`) and the
 `_retry_failed` pass keep their own policies;
 the deadline bounds one model call, not the whole table or document.
+
+An image-only table is asked for in a short form first (`TableGrid`, one string per
+cell), so one `process_region` call may make two model calls, each with its own
+deadline: the long form (`DataOutput`) follows when the short answer is not a whole
+grid with at least the columns of the recognized table (#370).
 
 **Shared model execution (#276, step 2).** VisionAgent and DataAgent receive the
 core's `ModelCallRunner` port by composition. The application owns its

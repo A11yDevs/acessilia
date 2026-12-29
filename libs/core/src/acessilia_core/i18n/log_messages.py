@@ -453,6 +453,10 @@ LOG_DATA_AGENT_PROMPT_NOT_FOUND: str = (
 LOG_DATA_AGENT_PROCESSING_REGION: str = (
     "[page {page_num}] DataAgent processing region ({size} bytes, type={type})"
 )
+#: Info logged by the data agent when the short form of a table (one string per cell) cannot be used and the long form is asked for; {page_num} is the page number, {reason} why.
+LOG_DATA_AGENT_GRID_REFUSED: str = (
+    "[page {page_num}] The short table answer was not used, asking for the long one: {reason}"
+)
 #: Critical error logged by the data agent when an unhandled exception occurs while processing a region; {page_num} is the page number, {type} the region classification, {error} the exception.
 LOG_DATA_AGENT_REGION_ERROR: str = (
     "[page {page_num}] DataAgent error in region {type}: {error} | Traceback:\n{tb}"

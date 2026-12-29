@@ -4,6 +4,17 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
+### An image-only table is read in a short answer first (#370)
+
+- The vision model wrote five fields for each cell, so a table of 11 rows and 3 columns took
+  1,548 tokens. It is now asked for one string per cell first: the same table takes about 300.
+- The short answer is used only when it is a whole grid: every row with the same number of
+  cells, no merged cell, and at least as many columns as the recognized table. Otherwise the
+  long answer is asked for, as before. On slide 3 of case 006, whose picture has a gap between
+  two columns, the short answer left a column out, and this check refuses it.
+- A second reading of the table, and a table that has text under it, are still asked for in the
+  long form. The rows and the words of a reading are compared with the table as before.
+
 ### A formula that lost its words is not delivered as math (#1274)
 
 - A reading of a formula is refused when a word of three letters or more of the text layer

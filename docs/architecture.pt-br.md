@@ -45,6 +45,11 @@ de tabela (`_TABLE_REREAD_ATTEMPTS`) e a passagem `_retry_failed` mantêm suas p
 políticas; o deadline limita uma chamada de modelo, não toda a tabela ou o
 documento.
 
+Uma tabela que é só imagem é pedida primeiro na forma curta (`TableGrid`, um texto por
+célula). Por isso, uma chamada de `process_region` pode fazer duas chamadas de modelo,
+cada uma com o seu deadline: a forma longa (`DataOutput`) vem quando a resposta curta não
+é uma grade completa com pelo menos as colunas da tabela reconhecida (#370).
+
 **Execução compartilhada de modelos (#276, etapa 2).** VisionAgent e DataAgent
 recebem por composição a interface `ModelCallRunner` do core. A aplicação é
 dona da implementação, `backend.services.model_calls.ModelCallExecutor`,
