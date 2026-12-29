@@ -107,7 +107,7 @@ def with_empty_cells(table_ast: dict[str, Any], reading: DataOutput) -> DataOutp
     rows = []
     for row in reading.rows:
         found = places.get(tuple(_word(cell.text) for cell in row.cells), set())
-        if len(found) == 1 and sum(cell.colspan for cell in row.cells) < width:
+        if len(found) == 1 and len(row.cells) == sum(cell.colspan for cell in row.cells) < width:
             [filled] = found
             cells = dict(zip(filled, row.cells, strict=True))
             row = DataRow(cells=[cells.get(index) or DataCell(text="") for index in range(width)])
