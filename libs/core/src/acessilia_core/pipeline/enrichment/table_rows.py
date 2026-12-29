@@ -1,6 +1,7 @@
 """The rows of a new reading of a table, checked against the table (#1364).
 
-:func:`missing_rows` says whether the reading has fewer rows with text, and
+:func:`missing_rows` says whether the reading has fewer rows with text,
+:func:`only_header` whether it stopped at the header, and
 :func:`short_rows` and :func:`with_empty_cells` find and fill a row that came back
 without its empty cells. The first counts rows, it does not compare them: a row lost while another is split in two, or
 a cell read wrong in a row that is there, does not change the count. The words are
@@ -60,6 +61,25 @@ def missing_rows(table_ast: dict[str, Any], reading: DataOutput) -> tuple[int, i
     aside = [reading.caption or "", *reading.notes]
     found += sum(_take_whole_rows(_words([text]), pending) for text in aside)
     return None if found >= len(table) else (found, len(table))
+
+
+def only_header(table_ast: dict[str, Any], reading: DataOutput) -> bool:
+    """Whether the reading stopped at the header of a table that has more.
+
+    Every cell with text is marked as a header, and there are fewer than half of the
+    cells with text of the table. The mark alone does not say it: a model may mark
+    every cell of a whole table.
+    """
+    read = [cell for row in reading.rows for cell in row.cells if cell.text.strip()]
+    if not read or not all(cell.header or cell.scope != "none" for cell in read):
+        return False
+    filled = sum(
+        bool(str(cell.get("text") or "").strip())
+        for section in ("header", "body", "footer")
+        for row in table_ast.get(section) or ()
+        for cell in row.get("cells") or ()
+    )
+    return 2 * len(read) < filled
 
 
 def short_rows(reading: DataOutput) -> int:
