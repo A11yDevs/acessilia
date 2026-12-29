@@ -34,7 +34,6 @@ async def _formula_by_vision(
         page_num=page_number,
         total_pages=total_pages,
         mode=mode,
-        full_budget=True,
         owner=owner,
     )
     breaker.record(output is not None)

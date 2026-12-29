@@ -20,6 +20,8 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
   nomes de funções em português e em inglês são tratados como iguais.
 - `formula_recognition.lost_words` registra as palavras, ao lado de `rejected`, e o log também.
 - As fórmulas recusadas passam a fazer uma chamada ao modelo de visão que antes não faziam.
+  Essa chamada agora tem o limite da conferência de fórmulas (`FORMULA_CHECK_MAX_TOKENS`,
+  1000), e não o geral (4096): no slide 36, o modelo repetiu a fórmula até ser interrompido.
 
 ### A comparação das duas extrações conserva a resposta recebida
 

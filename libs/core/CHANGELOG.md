@@ -19,7 +19,9 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
   with spaced letters and a scanned page are not checked, and only the Portuguese and the
   English names of functions are taken as the same.
 - `formula_recognition.lost_words` records the words, beside `rejected`, and so does the log.
-- The refused formulas take a call to the vision model that they did not take before.
+- The refused formulas take a call to the vision model that they did not take before. That
+  call now has the budget of the formula check (`FORMULA_CHECK_MAX_TOKENS`, 1000) instead of
+  the general one (4096): on slide 36 the model repeated the formula until it was stopped.
 
 ### The comparison of the two extractions keeps the answer it received
 
