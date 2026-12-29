@@ -424,3 +424,30 @@ def test_a_note_recognized_as_a_row_is_not_a_lost_row(monkeypatch) -> None:
 
     assert len(calls) == 1
     assert table.metadata["table_review"]["outcome"] == "replaced"
+
+
+def test_a_row_read_without_its_empty_cell_keeps_its_columns(monkeypatch) -> None:
+    table = _table("t-1", rows=BONDS)
+    manifest = _manifest(table)
+    read = [BONDS_RIGHT[0], BONDS_RIGHT[1], ["C—I", "0.221"], BONDS_RIGHT[3]]
+
+    calls = _read_again(monkeypatch, manifest, _reading(read))
+
+    assert len(calls) == 1
+    [row] = [
+        cells for row in table.metadata["table_ast"]["body"]
+        if "0.221" in (cells := [cell["text"] for cell in row["cells"]])
+    ]
+    assert row == ["", "C—I", "0.221"]
+
+
+def test_a_reading_with_cells_missing_does_not_replace_the_table(monkeypatch) -> None:
+    table = _table("t-1", rows=BONDS, page=8)
+    manifest = _manifest(table)
+    read = [BONDS_RIGHT[0], BONDS_RIGHT[1], ["C—I", "0.227"], BONDS_RIGHT[3]]
+
+    calls = _read_again(monkeypatch, manifest, _reading(read))
+
+    assert len(calls) == 2
+    assert "cells missing" in table.metadata["table_review"]["why"]
+    assert unread_image_tables(manifest) == {"count": 1, "pages": [8]}

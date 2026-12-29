@@ -5,7 +5,11 @@ from __future__ import annotations
 import pytest
 
 from acessilia_core.agents.output_schemas import DataOutput
-from acessilia_core.pipeline.enrichment.table_rows import missing_rows
+from acessilia_core.pipeline.enrichment.table_rows import (
+    missing_rows,
+    short_rows,
+    with_empty_cells,
+)
 
 HEADER = ["Molecule", "Bond", "Length"]
 BODY = [["CH3I", "C-H", "0.110"], ["", "C-I", "0.221"], ["ClBr", "Cl-Br", "0.214"]]
@@ -65,3 +69,41 @@ def test_a_lost_row_beside_a_split_one_is_not_seen() -> None:
     split = [HEADER, ["CH₃I", "C-H", ""], ["", "", "0.110"], READ[2]]
 
     assert missing_rows(_ast(BODY, header=[HEADER]), _reading(split)) is None
+
+
+#: Slide 8 of 006.pdf as the staging model reads it: the empty cell is left out.
+SHORT = ["C—I", "0.221"]
+
+
+def _texts(reading):
+    return reading.table_rows()
+
+
+def test_a_row_without_its_empty_cell_gets_it_back() -> None:
+    reading = _reading([["Table 12-9"], HEADER, READ[0], SHORT, READ[2]])
+
+    filled = with_empty_cells(_ast(BODY, header=[HEADER]), reading)
+
+    assert short_rows(reading) == 1
+    assert _texts(filled) == [["Table 12-9"], HEADER, READ[0], ["", *SHORT], READ[2]]
+    assert short_rows(filled) == 0
+
+
+@pytest.mark.parametrize("table", [
+    pytest.param(_ast([BODY[0], ["", "C-I", "0.227"]], header=[HEADER]), id="other-texts"),
+    pytest.param(_ast([["", "C-I", "0.221"], ["C-I", "", "0.221"]], header=[HEADER]), id="two-places"),
+    pytest.param(_ast([["", "", "C-I", "0.221"]]), id="other-width"),
+])
+def test_a_short_row_whose_place_is_not_known_stays_short(table) -> None:
+    reading = _reading([HEADER, READ[0], SHORT])
+
+    assert _texts(with_empty_cells(table, reading)) == _texts(reading)
+    assert short_rows(with_empty_cells(table, reading)) == 1
+
+
+def test_a_row_under_a_merged_cell_is_not_short() -> None:
+    reading = _reading([HEADER, READ[0], SHORT])
+    reading.rows[1].cells[0].rowspan = 2
+
+    assert short_rows(reading) == 0
+    assert with_empty_cells(_ast(BODY, header=[HEADER]), reading) is reading

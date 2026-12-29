@@ -70,7 +70,7 @@ from acessilia_core.pipeline.enrichment.image_only_tables import (
     NO_TEXT_LAYER,
     was_read_as_image,
 )
-from acessilia_core.pipeline.enrichment.table_rows import missing_rows
+from acessilia_core.pipeline.enrichment.table_rows import missing_rows, short_rows, with_empty_cells
 from acessilia_core.pipeline.page_labels import _pages_label
 from acessilia_core.pipeline.toolbox import _source_artifact_id
 from acessilia_core.ports import RunPorts
@@ -498,6 +498,8 @@ async def _read_table(
             if reason == NO_TEXT_LAYER:
                 break  # the retry pass asks again when there was no answer
             continue
+        if reason == NO_TEXT_LAYER:
+            candidate = with_empty_cells(element.metadata["table_ast"], candidate)
         if reason is not None:
             disqualify = (
                 _image_reading_disqualified if reason == NO_TEXT_LAYER
@@ -686,7 +688,7 @@ _TABLE_REREAD_ATTEMPTS = 3
 
 #: The same for the other tables, in one pass of the stage. One without a structure is
 #: read once. An image-only table has a usable reading already: one more is asked, and
-#: another only when that one lost rows (``_image_reading_disqualified``). The retry pass
+#: another only when that one lost rows or cells (``_image_reading_disqualified``). The retry pass
 #: reads again only a table that got no answer, so an image-only table costs at most three
 #: readings: one with no answer, then two in the retry pass.
 _READING_ATTEMPTS: dict[str | None, int] = {None: 1, NO_TEXT_LAYER: 2}
@@ -702,7 +704,9 @@ async def _image_reading_disqualified(
     reading. One that shares the words and lost rows is this table, read short, and is
     asked for again. The words alone do not see one missing row, because the limit is low
     for an image-only table: on 006.pdf, slide 8, the reading skipped the row whose first
-    cell is empty, and the bond length in it was lost (#1364).
+    cell is empty, and the bond length in it was lost (#1364). A row still short after
+    ``with_empty_cells`` would put its values under the wrong columns: it is asked for
+    again too.
     """
     disqualified, _ = await _table_reread_disqualified(
         reader, element, candidate, min_shared=_IMAGE_TABLE_MIN_SHARED
@@ -712,6 +716,8 @@ async def _image_reading_disqualified(
     missing = missing_rows(element.metadata["table_ast"], candidate)
     if missing:
         return "the new reading has {} row(s) with text, the table {}".format(*missing), True
+    if short := short_rows(candidate):
+        return f"{short} row(s) of the new reading have cells missing", True
     return None, True
 
 
