@@ -4,6 +4,28 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 ## Não lançado
 
+### Uma fórmula que perdeu palavras não é entregue como matemática (#1274)
+
+- A leitura de uma fórmula é recusada quando falta nela uma palavra de três letras ou mais da
+  camada de texto, mesmo que a concordância de símbolos esteja acima do limite. No slide 36 do
+  caso 006, "massa molar" foi lida como `\max\max\max` com concordância de 0,82, e o leitor
+  de tela anunciava "max de max de max". O modelo de visão é consultado no lugar, e, se a
+  leitura dele também falhar, a fórmula fica com o texto do documento.
+- Acentos, maiúsculas e o idioma do nome de uma função (`sen`, `sin`) não contam como
+  diferença. Em 78 leituras do reconhecedor da homologação, a regra recusou sete, todas
+  erradas, e nenhuma correta.
+- Uma palavra é procurada pelas suas letras, sem os espaços da leitura. Em uma fórmula com
+  expoentes ou índices, elas podem estar em qualquer ordem. Palavras de uma ou duas letras,
+  uma camada de texto com letras espaçadas e uma página escaneada não são conferidas, e só os
+  nomes de funções em português e em inglês são tratados como iguais.
+- Um `%` solto no que o modelo de visão escreve é escapado, e palavras lado a lado são marcadas
+  como texto. O LaTeX tomava o primeiro como comentário, e a fórmula do slide 36 saía vazia; e
+  as palavras eram faladas como uma só.
+- `formula_recognition.lost_words` registra as palavras, ao lado de `rejected`, e o log também.
+- As fórmulas recusadas passam a fazer uma chamada ao modelo de visão que antes não faziam.
+  Essa chamada agora tem o limite da conferência de fórmulas (`FORMULA_CHECK_MAX_TOKENS`,
+  1000), e não o geral (4096): no slide 36, o modelo repetiu a fórmula até ser interrompido.
+
 ### A comparação das duas extrações conserva a resposta recebida
 
 - `document.fusion.compare@1` fechava o cliente HTTP em um segundo event loop. Com uma

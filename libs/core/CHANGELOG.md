@@ -4,6 +4,28 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
+### A formula that lost its words is not delivered as math (#1274)
+
+- A reading of a formula is refused when a word of three letters or more of the text layer
+  is missing from it, even when the agreement of symbols is above the threshold. On slide 36
+  of case 006, "massa molar" was read as `\max\max\max` with an agreement of 0.82, and the
+  screen reader announced "max de max de max". The vision model is asked instead, and if its
+  reading fails too, the formula keeps the text of the document.
+- Accents, upper case and the language of a function's name (`sen`, `sin`) do not count as a
+  difference. On 78 readings of the staging recognizer the rule refused seven, all of them
+  wrong, and no correct one.
+- A word is found by its letters, without the spaces of the reading. In a formula with
+  exponents or indices they may be in any order. Words of one or two letters, a text layer
+  with spaced letters and a scanned page are not checked, and only the Portuguese and the
+  English names of functions are taken as the same.
+- A bare `%` in what the vision model writes is escaped, and words side by side are marked as
+  text. LaTeX took the first as a comment, so the formula of slide 36 came out empty, and the
+  words were spoken as one.
+- `formula_recognition.lost_words` records the words, beside `rejected`, and so does the log.
+- The refused formulas take a call to the vision model that they did not take before. That
+  call now has the budget of the formula check (`FORMULA_CHECK_MAX_TOKENS`, 1000) instead of
+  the general one (4096): on slide 36 the model repeated the formula until it was stopped.
+
 ### The comparison of the two extractions keeps the answer it received
 
 - `document.fusion.compare@1` closed its HTTP client on a second event loop. With a
