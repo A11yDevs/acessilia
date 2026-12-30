@@ -1,6 +1,7 @@
 import re
 
 from aiogram import Bot
+from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramAPIError
 
 from acessilia_core.i18n import t
@@ -10,6 +11,7 @@ from acessilia_core.i18n.log_messages import (
     LOG_STATUS_MESSAGE_SEND_FAILED,
 )
 from acessilia_core.logger import logger
+from frontend.telegram.literal_text import literal
 from frontend.telegram.messages import (
     MSG_STATUS_CONVERSION_DONE,
     MSG_STATUS_PROCESSING_FAILED,
@@ -60,7 +62,7 @@ class StatusTracker:
             msg (str): Localized pipeline stage label received from the job status stream; no default (required).
 
         Returns:
-            str: Markdown-formatted message with filename header, optional progress bar and localized stage text.
+            str: HTML-formatted message with filename header, optional progress bar and localized stage text.
         """
         match = re.search(r"(?:pagina|página|page)\s*(\d+)\s*(?:de|of)\s*(\d+)", msg, re.IGNORECASE)
         if match:
@@ -68,13 +70,13 @@ class StatusTracker:
             total = int(match.group(2))
             percent = int((current / total) * 100)
             bar = self._build_progress_bar(percent)
-            return f"📄 *{self.filename}*\n\n{msg}\n{bar}"
+            return f"📄 <b>{literal(self.filename)}</b>\n\n{literal(msg)}\n{bar}"
 
         audio_match = re.search(r"(?:Gerando áudio|spoken audio).*?(\d+)%", msg, re.IGNORECASE)
         if audio_match:
             percent = int(audio_match.group(1))
             bar = self._build_progress_bar(percent)
-            return f"📄 *{self.filename}*\n\n{msg}\n{bar}"
+            return f"📄 <b>{literal(self.filename)}</b>\n\n{literal(msg)}\n{bar}"
 
         keywords = {
             "baixando": "⬇️",
@@ -116,7 +118,7 @@ class StatusTracker:
                 header = emoji
                 break
 
-        return f"📄 *{self.filename}*\n\n{header} {msg}"
+        return f"📄 <b>{literal(self.filename)}</b>\n\n{header} {literal(msg)}"
 
     async def __call__(self, msg: str) -> None:
         """Send the progress message once, or edit it in place for later stage updates.
@@ -130,7 +132,7 @@ class StatusTracker:
         if self.message_id is None:
             try:
                 sent = await self.bot.send_message(
-                    self.chat_id, text, parse_mode="Markdown",
+                    self.chat_id, text, parse_mode=ParseMode.HTML,
                     message_thread_id=self.message_thread_id,
                 )
                 self.message_id = sent.message_id
@@ -140,7 +142,7 @@ class StatusTracker:
                 )
                 try:
                     sent = await self.bot.send_message(
-                        self.chat_id, msg,
+                        self.chat_id, literal(msg),
                         message_thread_id=self.message_thread_id,
                     )
                     self.message_id = sent.message_id
@@ -152,7 +154,7 @@ class StatusTracker:
                     text,
                     chat_id=self.chat_id,
                     message_id=self.message_id,
-                    parse_mode="Markdown",
+                    parse_mode=ParseMode.HTML,
                 )
             except TelegramAPIError as e:
                 logger.debug(
@@ -174,19 +176,19 @@ class StatusTracker:
         try:
             if success:
                 text = (
-                    f"📄 *{self.filename}*\n\n"
+                    f"📄 <b>{literal(self.filename)}</b>\n\n"
                     f"{t(MSG_STATUS_CONVERSION_DONE)}"
                 )
             else:
                 text = (
-                    f"📄 *{self.filename}*\n\n"
+                    f"📄 <b>{literal(self.filename)}</b>\n\n"
                     f"{t(MSG_STATUS_PROCESSING_FAILED)}"
                 )
             await self.bot.edit_message_text(
                 text,
                 chat_id=self.chat_id,
                 message_id=self.message_id,
-                parse_mode="Markdown",
+                parse_mode=ParseMode.HTML,
             )
         except Exception:
             pass

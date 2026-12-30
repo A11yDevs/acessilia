@@ -1,5 +1,4 @@
 import asyncio
-import html
 import sqlite3
 import tempfile
 import time
@@ -29,6 +28,7 @@ from frontend.clients.api_client import ApiError
 from frontend.telegram import user_context
 from frontend.telegram.adapters.file_service import download_file
 from frontend.telegram.adapters.status_tracker import StatusTracker
+from frontend.telegram.literal_text import MESSAGE_LIMIT, literal, utf16_length
 from frontend.telegram.messages import (
     MSG_ACCESSIBLE_PACKAGE_READY,
     MSG_CONTACT_SERVER_FAILED,
@@ -212,7 +212,9 @@ async def process_file(
                 )
                 await tracker.finish(success=False)
                 await message.answer(
-                    t(MSG_SUBMIT_FAILED).format(status_code=e.status_code, detail=e.detail)
+                    t(MSG_SUBMIT_FAILED).format(
+                        status_code=e.status_code, detail=literal(e.detail)
+                    )
                 )
                 return
             except Exception:
@@ -282,22 +284,18 @@ async def _finish_job(
     )
 
 
-#: Telegram refuses a longer message (4,096 UTF-16 units; an emoji takes two).
-_MESSAGE_LIMIT = 4000
-
-
 def _download_message(status: dict, email: str | None) -> str:
     """The success message, including what to check in the original and the notes on what the package lacks and on the e-mail."""
-    url = status.get("download_url")
-    msg = t(MSG_ACCESSIBLE_PACKAGE_READY).format(url=url)
+    msg = t(MSG_ACCESSIBLE_PACKAGE_READY).format(url=literal(status.get("download_url")))
     for notice in _delivery_notices(status.get("erros") or []):
         msg += "\n\n⚠️ " + notice
     if email:
-        msg += "\n\n" + t(MSG_PACKAGE_EMAIL_CONFIGURED).format(email=email)
+        msg += "\n\n" + t(MSG_PACKAGE_EMAIL_CONFIGURED).format(email=literal(email))
     if avisos := status.get("avisos"):
-        msg += "\n\n" + "\n- ".join([t(MSG_PACKAGE_CHECK_ORIGINAL), *(html.escape(aviso, quote=False) for aviso in avisos)])
-    # The list comes last, so a cut never takes the link.
-    return msg if len(msg) <= _MESSAGE_LIMIT else msg[:_MESSAGE_LIMIT - 1] + "…"
+        # Only the list is cut, so the link is never lost.
+        points = "\n\n" + "\n- ".join([t(MSG_PACKAGE_CHECK_ORIGINAL), *avisos])
+        msg += literal(points, MESSAGE_LIMIT - utf16_length(msg))
+    return msg
 
 
 def _error_message(status: dict) -> str:
@@ -307,7 +305,7 @@ def _error_message(status: dict) -> str:
     if erros:
         # The fatal error is the last one; earlier entries are optional export
         # warnings recorded before it.
-        msg += f"\n{erros[-1]}"
+        msg += "\n" + literal(erros[-1], MESSAGE_LIMIT - utf16_length(msg) - 1)
     return msg
 
 
