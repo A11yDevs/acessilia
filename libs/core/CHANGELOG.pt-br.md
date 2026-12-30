@@ -4,6 +4,17 @@ Inglês, versão normativa: [English version](CHANGELOG.md).
 
 ## Não lançado
 
+### O bot entrega um texto de falha com `<` ou `&` (#1298)
+
+- O bot envia as respostas como HTML, e o Telegram recusa a mensagem inteira por causa de um
+  único `<` solto. O erro de um trabalho que falhou era enviado como veio, e o usuário podia
+  ficar sem o motivo da falha. Agora ele é escapado e cortado para caber em uma mensagem, e
+  também os outros textos que vêm da API ou do usuário: nome do arquivo, etapa, e-mail e os
+  erros dos comandos.
+- A mensagem de andamento era enviada como Markdown, em que um nome de arquivo com número
+  ímpar de `_` ou `*` é recusado: a mensagem perdia o nome e parava de acompanhar o trabalho.
+  Agora ela é HTML.
+
 ### Uma apresentação sem título recebe o nome do arquivo enviado (#333)
 
 - Quando o primeiro slide não tinha título, a apresentação recebia como título o nome

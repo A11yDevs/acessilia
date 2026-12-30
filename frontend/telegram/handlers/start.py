@@ -17,6 +17,7 @@ from frontend.clients import default_client
 from frontend.clients.api_client import ApiError
 from frontend.telegram import user_context
 from frontend.telegram.formats import input_formats_text
+from frontend.telegram.literal_text import literal
 from frontend.telegram.messages import (
     MSG_ADMIN_ONLY,
     MSG_BOT_PAUSED,
@@ -78,7 +79,7 @@ async def cmd_email(message: Message) -> None:
 
     email = args[1].strip()
     user_context.user_emails[user_context.get_user_state_key(message)] = email
-    await message.answer(t(MSG_EMAIL_CONFIGURED).format(email=email))
+    await message.answer(t(MSG_EMAIL_CONFIGURED).format(email=literal(email)))
 
 
 @router.message(CommandStart())
@@ -209,9 +210,9 @@ async def cmd_status(message: Message) -> None:
         t(MSG_STATUS_SUMMARY).format(
             icon=status_icon,
             task_id=task_id,
-            filename=status.get('arquivo', '?'),
+            filename=literal(status.get('arquivo', '?')),
             pct=pct,
-            stage=status.get('etapa_atual','')
+            stage=literal(status.get('etapa_atual') or '')
         )
     )
 
@@ -237,27 +238,27 @@ async def cmd_health(message: Message) -> None:
         unknown = t(MSG_HEALTH_UNKNOWN)
         checks.append(
             t(MSG_HEALTH_API).format(
-                icon=api_icon, status=health.get("status", unknown)
+                icon=api_icon, status=literal(health.get("status", unknown))
             )
         )
         checks.append(
             t(MSG_HEALTH_PROVIDER).format(
-                icon=model_icon, provider=health.get("model_client", unknown)
+                icon=model_icon, provider=literal(health.get("model_client", unknown))
             )
         )
         checks.append(
             t(MSG_HEALTH_ACTIVE_MODEL).format(
-                model=health.get("model_name", unknown)
+                model=literal(health.get("model_name", unknown))
             )
         )
     except ApiError as e:
         checks.append(
             t(MSG_HEALTH_API_ERROR).format(
-                status_code=e.status_code, detail=e.detail
+                status_code=e.status_code, detail=literal(e.detail)
             )
         )
     except Exception as e:
-        checks.append(t(MSG_HEALTH_API_OFFLINE).format(error=e))
+        checks.append(t(MSG_HEALTH_API_OFFLINE).format(error=literal(e)))
 
     temp_dir = settings.temp_dir
     if temp_dir.exists():
@@ -292,7 +293,7 @@ async def cmd_limpar(message: Message) -> None:
     except ApiError as e:
         await message.answer(
             t(MSG_CACHE_CLEAR_FAILED).format(
-                status_code=e.status_code, detail=e.detail
+                status_code=e.status_code, detail=literal(e.detail)
             )
         )
         return
@@ -321,7 +322,7 @@ async def cmd_cancel(message: Message) -> None:
         result = await client.cancel_job(task_id)
     except ApiError as e:
         await message.answer(
-            t(MSG_TASK_CANCEL_FAILED).format(status_code=e.status_code, detail=e.detail)
+            t(MSG_TASK_CANCEL_FAILED).format(status_code=e.status_code, detail=literal(e.detail))
         )
         return
     user_context.user_task_ids.pop(state_key, None)
