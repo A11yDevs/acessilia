@@ -4,6 +4,15 @@ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
 
 ## Unreleased
 
+### The bot delivers a failure text with `<` or `&` (#1298)
+
+- The bot sends its replies as HTML, and Telegram refuses the whole message for one stray
+  `<`. The error of a failed job was sent as it came, so the user could lose the reason of
+  the failure. It is escaped now and cut to fit in one message, and so are the other texts
+  that come from the API or the user: file name, stage, e-mail and the errors of the commands.
+- The live status message was sent as Markdown, where a file name with an odd number of `_`
+  or `*` is refused: the message lost the name and stopped following the job. It is HTML now.
+
 ### A deck without a title takes the name of the uploaded file (#333)
 
 - When its first slide has no title, a deck took as its title the random name the service
