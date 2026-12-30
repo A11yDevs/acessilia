@@ -20,8 +20,10 @@ def literal(value: object, limit: int = 1000) -> str:
 
     Args:
         value (object): Text or exception to show; no default (required).
-        limit (int): Longest text to show, the ellipsis of a cut included (default: 1000).
+        limit (int): Longest text to show, the ellipsis of a cut included; none for zero or less (default: 1000).
     """
+    if limit <= 0:
+        return ""
     text = str(value)
     if utf16_length(text) > limit:
         units = text.encode("utf-16-le", "replace")[: 2 * (limit - 1)]

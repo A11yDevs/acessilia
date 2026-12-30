@@ -55,6 +55,21 @@ def test_a_cut_never_splits_an_entity_or_an_emoji(value):
     assert value.startswith(shown[:-1])
 
 
+@pytest.mark.parametrize(("limit", "shown"), [(-10, ""), (0, ""), (1, "…")])
+def test_without_room_nothing_of_the_value_is_shown(limit, shown):
+    assert literal("x" * 5000, limit) == shown
+
+
+@pytest.mark.parametrize("email", ["&" * 900, "<" * 4000], ids=["ampersands", "angle-brackets"])
+def test_a_long_address_leaves_room_for_the_link_and_the_points(email):
+    status = {"download_url": "http://x/d", "avisos": ["x" * 9000]}
+
+    shown = _shown(document._download_message(status, email))
+
+    assert utf16_length(shown) <= 4096
+    assert "http://x/d" in shown and "x" * 1000 in shown
+
+
 def test_a_failed_job_delivers_its_error(monkeypatch):
     client = SimpleNamespace(
         get_job_status=AsyncMock(return_value={"status": "error", "erros": ["note", ERROR]})

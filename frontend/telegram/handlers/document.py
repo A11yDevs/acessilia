@@ -290,7 +290,8 @@ def _download_message(status: dict, email: str | None) -> str:
     for notice in _delivery_notices(status.get("erros") or []):
         msg += "\n\n⚠️ " + notice
     if email:
-        msg += "\n\n" + t(MSG_PACKAGE_EMAIL_CONFIGURED).format(email=literal(email))
+        # Escaped characters count in full below, so a long address could leave no room.
+        msg += "\n\n" + t(MSG_PACKAGE_EMAIL_CONFIGURED).format(email=literal(email, 320))
     if avisos := status.get("avisos"):
         # Only the list is cut, so the link is never lost.
         points = "\n\n" + "\n- ".join([t(MSG_PACKAGE_CHECK_ORIGINAL), *avisos])
