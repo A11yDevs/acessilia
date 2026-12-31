@@ -1,0 +1,1406 @@
+From e053317ccded5cb544f411b17a2063470ebce7d3 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 01:37:28 +0000
+Subject: [PATCH] fix(docstruct,core): deliver a misread table or code block
+ with a warning (#1282, #1283)
+
+A table with rows of different widths and a code block without indentation
+were audit blockers that failed the whole job at the TXT export. They are
+warnings from Docstruct 0.6.5, the document names the pages to check, and the
+TXT no longer drops a table header that labels no row.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01GxVT8sX7wit7krFRp7Upw7
+---
+ backend/api/worker.py                         |  14 +-
+ docs/adr/0026-strict-canonical-export-gate.md |  20 +++
+ ...0026-strict-canonical-export-gate.pt-br.md |  21 +++
+ docs/architecture/fusion-candidate-f1b.md     |  19 +--
+ docs/architecture/norm-fix-consumer.md        |  10 +-
+ docs/architecture/norm-fix-consumer.pt-br.md  |   8 +-
+ docs/toolbox_capability_matrix.md             |   4 +-
+ docs/toolbox_capability_matrix.pt-br.md       |   4 +-
+ libs/core/CHANGELOG.md                        |  16 ++
+ libs/core/CHANGELOG.pt-br.md                  |  16 ++
+ libs/core/pyproject.toml                      |   2 +-
+ libs/core/src/acessilia_core/__init__.py      |   2 +-
+ .../acessilia_core/export/canonical_export.py |   5 +-
+ .../locales/en_US/LC_MESSAGES/messages.po     |  34 ++++
+ .../locales/pt_BR/LC_MESSAGES/messages.po     |  34 ++++
+ .../manifest/toolbox_fusion_candidate.py      |   2 +-
+ .../src/acessilia_core/pipeline/assembly.py   |   5 +-
+ .../pipeline/assembly_messages.py             |  15 ++
+ .../src/acessilia_core/pipeline/delivery.py   |   2 +
+ .../src/acessilia_core/pipeline/validators.py |  49 +++++-
+ .../tests/test_canonical_export_remote.py     |   2 +-
+ libs/core/tests/test_pipeline_validation.py   |  10 +-
+ libs/core/tests/test_reading_warnings.py      | 122 +++++++++++++++
+ .../tests/test_remote_text_normalization.py   |   2 +-
+ .../test_toolbox_fusion_candidate_contract.py |   4 +-
+ libs/core/uv.lock                             |   4 +-
+ libs/docstruct/pyproject.toml                 |   2 +-
+ libs/docstruct/src/docstruct/__init__.py      |   2 +-
+ libs/docstruct/src/docstruct/tables/ast.py    |  23 ++-
+ libs/docstruct/src/docstruct/validation.py    |  55 ++++---
+ libs/docstruct/tests/test_reading_findings.py | 147 ++++++++++++++++++
+ libs/docstruct/uv.lock                        |   2 +-
+ libs/sdk/CHANGELOG.md                         |   2 +
+ libs/sdk/CHANGELOG.pt-br.md                   |   2 +
+ .../toolbox/text_normalization.py             |   5 +-
+ .../tests/clients/test_text_normalization.py  |   4 +-
+ libs/sdk/uv.lock                              |   2 +-
+ scripts/gen_locale_catalogs.py                |  27 ++++
+ .../function_complexity_allowlist.json        |   4 +-
+ tests/test_pending_fixes.py                   |  13 +-
+ uv.lock                                       |   4 +-
+ 41 files changed, 633 insertions(+), 87 deletions(-)
+ create mode 100644 libs/core/tests/test_reading_warnings.py
+ create mode 100644 libs/docstruct/tests/test_reading_findings.py
+
+diff --git a/backend/api/worker.py b/backend/api/worker.py
+index 51d82d81..be09826d 100644
+--- a/backend/api/worker.py
++++ b/backend/api/worker.py
+@@ -56,6 +56,7 @@ from acessilia_core.i18n.stage_messages import (
+     STAGE_RESTART_RESUBMIT,
+ )
+ from acessilia_core.logger import logger
++from acessilia_core.pipeline.validators import reading_warnings
+ from acessilia_core.ports import RunOutcome
+ from acessilia_core.telemetry import Span, file_bytes
+ from acessilia_core.toolbox.pdf_ua_audit import audit_pdf_ua, summarize_audit
+@@ -961,7 +962,7 @@ class JobExecutor:
+                         job.filename,
+                         download_url=download_url,
+                         completed_formats=completed_formats,
+-                        warnings=[*optional_errors, *_open_obligations_warning(canonical)],
++                        warnings=[*optional_errors, *_document_warnings(canonical)],
+                         audit=audit_lines,
+                     )
+                 except Exception:
+@@ -1126,15 +1127,16 @@ def _build_zip_package(zip_path: Path, out_paths: list[Path]) -> None:
+                 archive.write(out_path, arcname=out_path.name)
+ 
+ 
+-def _open_obligations_warning(canonical: dict[str, Any]) -> list[str]:
+-    """The PDDL obligations a delivered document still has open, for the e-mail.
++def _document_warnings(canonical: dict[str, Any]) -> list[str]:
++    """What a delivered document leaves for its reader to check, for the e-mail.
+ 
+-    Only non-critical ones reach a delivered document (a dropped block, an
+-    unapplied adjudication), and nothing else tells the user about them.
++    The PDDL obligations still open, of which only non-critical ones get here (a
++    dropped block, an unapplied adjudication), and the content that looks misread.
+     """
+     metadata = canonical.get("metadata")
+     summary = metadata.get("pddl_unsatisfied_summary") if isinstance(metadata, dict) else None
+-    return [summary] if isinstance(summary, str) and summary else []
++    open_obligations = [summary] if isinstance(summary, str) and summary else []
++    return [*open_obligations, *reading_warnings(canonical)]
+ 
+ 
+ async def _until_cancelled(task_id: str, awaitable: Any) -> Any:
+diff --git a/docs/adr/0026-strict-canonical-export-gate.md b/docs/adr/0026-strict-canonical-export-gate.md
+index 7e3f3b0e..87194b2c 100644
+--- a/docs/adr/0026-strict-canonical-export-gate.md
++++ b/docs/adr/0026-strict-canonical-export-gate.md
+@@ -79,3 +79,23 @@ no renderer side effects, localized bounded diagnostics and worker failure.
+ Existing package isolation, builder/schema and pure-export parity gates remain.
+ The optional six-document dataset is absent in this checkout; it supplies no
+ claimed evidence and creates no skipped test.
++
++## Amendment (2026-12-25): content that looks misread does not block
++
++Issues [#1282](https://github.com/A11yDevs/acessilia/issues/1282) and
++[#1283](https://github.com/A11yDevs/acessilia/issues/1283). A table with rows of
++different widths and a code block without indentation were audit blockers, so one
++of them failed the whole job at the TXT, after the plan had accepted it.
++
++- From Docstruct 0.6.5 both are audit **warnings**. The table keeps the grid that
++  was read: the Core does not repair it. A table without a body, or with a cell
++  that is not text, still blocks. The order of the gate does not change.
++- Such content is delivered only because no text of it is lost. A test checks every
++  cell in the TXT, the HTML and the AST of DOCX and PDF/UA. The TXT did lose a
++  header when no row below it has a cell under every column of it, also in tables the
++  audit had always accepted. Each row of such a header is now a line before the rows.
++- The document names the pages to check in `technical_warnings`, and so does the
++  result e-mail.
++- The Toolbox applies the same audit. The Core that accepts Docstruct 0.6.5 (0.3.77)
++  must be running before the Toolbox moves to it. Until the Toolbox moves, it still
++  refuses these documents.
+diff --git a/docs/adr/0026-strict-canonical-export-gate.pt-br.md b/docs/adr/0026-strict-canonical-export-gate.pt-br.md
+index 055ac7d0..df2239ec 100644
+--- a/docs/adr/0026-strict-canonical-export-gate.pt-br.md
++++ b/docs/adr/0026-strict-canonical-export-gate.pt-br.md
+@@ -76,3 +76,24 @@ execução de renderer, diagnóstico localizado sem valores e falha do worker.
+ Gates de isolamento, builder/schema e paridade continuam aplicáveis. O dataset
+ opcional de seis documentos não está neste checkout: não é evidência declarada
+ nem gera teste pulado.
++
++## Emenda (25/12/2026): conteúdo que parece mal lido não bloqueia
++
++Issues [#1282](https://github.com/A11yDevs/acessilia/issues/1282) e
++[#1283](https://github.com/A11yDevs/acessilia/issues/1283). Uma tabela com linhas
++de larguras diferentes e um bloco de código sem recuo eram bloqueios da auditoria.
++Bastava um deles para o job inteiro falhar no TXT, depois de o plano o ter aceitado.
++
++- A partir do Docstruct 0.6.5 os dois são **avisos** da auditoria. A tabela mantém a
++  grade que foi lida: o Core não a conserta. Uma tabela sem corpo, ou com uma célula
++  que não é texto, continua bloqueando. A ordem do gate não muda.
++- Esse conteúdo só é entregue porque nenhum texto dele se perde. Um teste confere
++  cada célula no TXT, no HTML e na AST de DOCX e PDF/UA. O TXT perdia texto do
++  cabeçalho quando nenhuma linha abaixo tem célula em todas as colunas dele, também em
++  tabelas que a auditoria sempre aceitou. Cada linha desse cabeçalho passa a ser uma linha
++  antes das demais.
++- O documento diz em `technical_warnings` quais páginas conferir, e o e-mail de
++  resultado também.
++- A Toolbox aplica a mesma auditoria. O Core que aceita o Docstruct 0.6.5 (0.3.77)
++  precisa estar no ar antes de a Toolbox passar para ele. Até a Toolbox mudar, ela
++  continua recusando esses documentos.
+diff --git a/docs/architecture/fusion-candidate-f1b.md b/docs/architecture/fusion-candidate-f1b.md
+index dc246d07..41d91a94 100644
+--- a/docs/architecture/fusion-candidate-f1b.md
++++ b/docs/architecture/fusion-candidate-f1b.md
+@@ -63,10 +63,11 @@ verification never recomputes fusion.
+ 
+ The rest of this document records the F1b slice; this section is kept current.
+ 
+-| Core | Composition | Candidate from Docstruct 0.6.3 | Candidate from Docstruct 0.6.4 |
+-| --- | --- | --- | --- |
+-| Before #1247 | `fusion-candidate/1.0.1` | accepted | refused |
+-| From #1247 | `fusion-candidate/1.0.1` | accepted | accepted |
++| Core | Composition | Candidate from Docstruct 0.6.3 | Candidate from Docstruct 0.6.4 | Candidate from Docstruct 0.6.5 |
++| --- | --- | --- | --- | --- |
++| Before #1247 | `fusion-candidate/1.0.1` | accepted | refused | refused |
++| From #1247 | `fusion-candidate/1.0.1` | accepted | accepted | refused |
++| From 0.3.77 | `fusion-candidate/1.0.1` | accepted | accepted | accepted |
+ 
+ - **Recovery.** A retained candidate is verified and adopted without another
+   execution, whichever accepted version produced it. Its fingerprints and
+@@ -88,13 +89,13 @@ The rest of this document records the F1b slice; this section is kept current.
+   suspends there.
+ - **Provenance.** The versions in the answer's `provenance.model_versions` must
+   match `binding.versions`. A disagreement is refused before anything is stored.
+-- **Deployment.** The Core that accepts 0.6.4 must be running before the Toolbox
+-  moves to 0.6.4. Merging the pull requests does not ensure that.
+-- **Rollback of the Toolbox** to 0.6.3 needs nothing from the Core.
++- **Deployment.** The Core that accepts a Docstruct version must be running before
++  the Toolbox moves to it: #1247 for 0.6.4, 0.3.77 for 0.6.5. Merging the pull requests does not ensure that.
++- **Rollback of the Toolbox** to 0.6.3 or 0.6.4 needs nothing from the Core.
+ - **Rollback of the Core** below #1247 strands every job that retains a 0.6.4
+   candidate: the older reader refuses it, even if the Toolbox went back too. Roll
+   the Toolbox back first, finish or cancel the pending dual-provider jobs, and only
+-  then roll the Core back. A job that the older reader refuses must be
++  then roll the Core back. The same holds below 0.3.77 for a 0.6.5 candidate. A job that the older reader refuses must be
+   processed again from its source.
+ 
+ ## Candidate, primary result and adoption
+@@ -143,7 +144,7 @@ The three MG-02 concepts stay distinct:
+    distinguishable.
+ 2. The reader requires the published composition version
+    (`fusion-candidate/1.0.1`) and one of a closed set of Docstruct versions
+-   (`0.6.3`, `0.6.4`), and records the one it received. The set lets the Core
++   (`0.6.3`, `0.6.4`, `0.6.5`), and records the one it received. The set lets the Core
+    and the Toolbox be deployed separately. Another revision needs a consumer
+    update; silently accepting another runtime would weaken the contract.
+ 3. The request's `document_id`/`revision` are caller-supplied context. The
+diff --git a/docs/architecture/norm-fix-consumer.md b/docs/architecture/norm-fix-consumer.md
+index 2e437a1f..6dedfb37 100644
+--- a/docs/architecture/norm-fix-consumer.md
++++ b/docs/architecture/norm-fix-consumer.md
+@@ -35,15 +35,15 @@ removed too. The legacy fusion wrapper remains inventoried migration debt.
+ processing/checkpoint identity. The availability gate requires the versioned
+ capability and selected provider binding. Runtime responses must additionally
+ prove one of a closed set of runtimes: provider 1.0.0 with Docstruct 0.5.8, or
+-provider 1.1.1 with Docstruct 0.6.3 or 0.6.4. `docstruct` and `norm_fix` must be
++provider 1.1.1 with Docstruct 0.6.3, 0.6.4 or 0.6.5. `docstruct` and `norm_fix` must be
+ equal, and the provenance records the versions received. A provider version
+ repeated in `model_versions` must match it. The set holds
+-the original pair, which also fixes the journal identity, the pair in use on the
+-development server (1.1.1, 0.6.3) and the next one (1.1.1, 0.6.4). The pairs with
++the original pair, which also fixes the journal identity, the two published since
++(1.1.1 with 0.6.3 and with 0.6.4) and the next one (1.1.1, 0.6.5). The pairs with
+ Docstruct 0.6.0 were only on the Toolbox's `develop`, from 2026-11-29 to
+ 2026-12-13. Their algorithm is the same; leaving them out is support policy, and a
+-rollback to them is not supported. The three Docstruct
+-releases ship an identical `norm_fix` module. An absent/older capability,
++rollback to them is not supported. The Docstruct
++releases of the set ship an identical `norm_fix` module. An absent/older capability,
+ remote failure or incompatible runtime fails explicitly, without local repair.
+ The existing SDK classification of capability HTTP 404 as an artifact error is
+ tracked separately in [#949](https://github.com/A11yDevs/acessilia/issues/949);
+diff --git a/docs/architecture/norm-fix-consumer.pt-br.md b/docs/architecture/norm-fix-consumer.pt-br.md
+index dca29dc5..e18cf5a3 100644
+--- a/docs/architecture/norm-fix-consumer.pt-br.md
++++ b/docs/architecture/norm-fix-consumer.pt-br.md
+@@ -35,14 +35,14 @@ no detector também foi retirado. O wrapper de fusão segue inventariado como d
+ identidade de processamento/checkpoint. O gate exige capacidade versionada e
+ vínculo do provider selecionado. A resposta também precisa provar uma combinação de
+ um conjunto fechado: provider 1.0.0 com Docstruct 0.5.8, ou provider 1.1.1 com
+-Docstruct 0.6.3 ou 0.6.4. `docstruct` e `norm_fix` precisam ser iguais, e a
++Docstruct 0.6.3, 0.6.4 ou 0.6.5. `docstruct` e `norm_fix` precisam ser iguais, e a
+ proveniência registra as versões recebidas. Uma versão do provider repetida em
+ `model_versions` precisa coincidir com ela. O conjunto
+-tem a combinação original, que também fixa a identidade no diário, a que está em uso
+-no servidor de desenvolvimento (1.1.1, 0.6.3) e a próxima (1.1.1, 0.6.4). As
++tem a combinação original, que também fixa a identidade no diário, as duas
++publicadas desde então (1.1.1 com 0.6.3 e com 0.6.4) e a próxima (1.1.1, 0.6.5). As
+ combinações com Docstruct 0.6.0 ficaram só na `develop` da Toolbox, de 29/11/2026 a
+ 13/12/2026. O algoritmo delas é o mesmo; deixá-las de fora é política de suporte, e
+-rollback para elas não é suportado. As três versões do Docstruct trazem o
++rollback para elas não é suportado. As versões do Docstruct do conjunto trazem o
+ módulo `norm_fix` idêntico. Capacidade ausente/antiga, falha remota ou runtime
+ incompatível falha explicitamente, sem reparo local. A classificação existente do
+ SDK que trata HTTP 404 de capacidade como erro de artefato está registrada
+diff --git a/docs/toolbox_capability_matrix.md b/docs/toolbox_capability_matrix.md
+index 23ec4a71..3c7bf5b9 100644
+--- a/docs/toolbox_capability_matrix.md
++++ b/docs/toolbox_capability_matrix.md
+@@ -64,8 +64,8 @@ Legend for **Call path**: how the core reaches the capability.
+ | `document.export.pdf_ua` | `acessilia_sdk/toolbox/clients/pdf_ua.py` | `TOOLBOX_PDF_UA_PROVIDER=pandoc-pdf-ua` | `pandoc-pdf-ua` (sidecar `pdf-ua-render`) | `libs/core/src/acessilia_core/export/pandoc_exporter.py` (Toolbox only, PDF downloaded and verified from `/v1/artifacts`; no local fallback, ADR-0003), skipped when `TOOLBOX_PDF_UA_ENABLED=false` |
+ | `pdf.validate.pdf_ua` | `acessilia_sdk/toolbox/clients/pdf_validate.py` | `TOOLBOX_PDF_VALIDATE_PROVIDER=verapdf` | `verapdf` (sidecar `verapdf-validate`) | `libs/core/src/acessilia_core/toolbox/pdf_ua_audit.py`: the worker audits the exported PDF/UA (PDF/UA-1), summarizes it in the result e-mail and packages the report; a failure does not fail the job; skipped when `TOOLBOX_PDF_VALIDATE_ENABLED=false`. Every deployment must run `verapdf-validate`: without it, every result e-mail reads "Audit unavailable" |
+ | `document.export.docx` | `acessilia_sdk/toolbox/clients/docx.py` | `TOOLBOX_DOCX_PROVIDER=pandoc-docx` | `pandoc-docx` (route `/render/docx` of sidecar `pdf-ua-render`) | `libs/core/src/acessilia_core/export/pandoc_exporter.py` (Toolbox only, DOCX downloaded and verified from `/v1/artifacts`; no local fallback, ADR-0003), skipped when `TOOLBOX_DOCX_ENABLED=false` |
+-| `document.canonical.prepare` | `acessilia_sdk/toolbox/clients/canonical_prepare.py` | `TOOLBOX_CANONICAL_PREPARE_PROVIDER=docstruct-canonical` | `docstruct-canonical` | `libs/core/src/acessilia_core/pipeline/assembly.py`: the pages and the canonical document, in every job. Toolbox only; no local fallback (ADR-0003). Its failure fails the job, so `/ready` requires the provider. The Core accepts only the versions in `SUPPORTED_ASSEMBLY_VERSIONS` (provider 1.0.0, composition `canonical-prepare/1.0.0`, Docstruct 0.6.4) |
+-| `document.export.canonical` | `acessilia_sdk/toolbox/clients/canonical_export.py` | `TOOLBOX_CANONICAL_EXPORT_PROVIDER=docstruct-export` | `docstruct-export` | `libs/core/src/acessilia_core/export/canonical_export.py`: TXT and HTML, always exported. Toolbox only, the file is downloaded and verified from `/v1/artifacts`; no local fallback (ADR-0003). Its failure fails the job, except an HTML too large to request, which is left out with a warning, so `/ready` requires the provider. The Core accepts only the versions in `SUPPORTED_EXPORT_VERSIONS` (provider 1.0.0, composition `canonical-export/1.1.0`, Docstruct 0.6.4) |
++| `document.canonical.prepare` | `acessilia_sdk/toolbox/clients/canonical_prepare.py` | `TOOLBOX_CANONICAL_PREPARE_PROVIDER=docstruct-canonical` | `docstruct-canonical` | `libs/core/src/acessilia_core/pipeline/assembly.py`: the pages and the canonical document, in every job. Toolbox only; no local fallback (ADR-0003). Its failure fails the job, so `/ready` requires the provider. The Core accepts only the versions in `SUPPORTED_ASSEMBLY_VERSIONS` (provider 1.0.0, composition `canonical-prepare/1.0.0`, Docstruct 0.6.4 or 0.6.5) |
++| `document.export.canonical` | `acessilia_sdk/toolbox/clients/canonical_export.py` | `TOOLBOX_CANONICAL_EXPORT_PROVIDER=docstruct-export` | `docstruct-export` | `libs/core/src/acessilia_core/export/canonical_export.py`: TXT and HTML, always exported. Toolbox only, the file is downloaded and verified from `/v1/artifacts`; no local fallback (ADR-0003). Its failure fails the job, except an HTML too large to request, which is left out with a warning, so `/ready` requires the provider. The Core accepts only the versions in `SUPPORTED_EXPORT_VERSIONS` (provider 1.0.0, composition `canonical-export/1.1.0`, Docstruct 0.6.4 or 0.6.5) |
+ | `artifact.store` / `artifact.retrieve` | `acessilia_sdk/toolbox/clients/artifact.py` (REST `/v1/artifacts`) | — | `minio`, `filesystem` | upload before extraction |
+ | `dataset.*` (8 capabilities) | `acessilia_sdk/toolbox/clients/dataset.py` (REST `/v1/datasets`) | — | `dataset-github`, `dataset-huggingface` | `scripts/bench/toolbox.py` (benchmark harness, Dr.DocBench) |
+ | `document.ocr.page` | `acessilia_sdk/toolbox/clients/page_ocr.py` | `TOOLBOX_PAGE_OCR_PROVIDER=qwen3-vl-8b` | `qwen3-vl-8b` (acessilia-toolbox#50) | published; no PDDL method calls it yet |
+diff --git a/docs/toolbox_capability_matrix.pt-br.md b/docs/toolbox_capability_matrix.pt-br.md
+index 1dc6e4f6..3be3dd3a 100644
+--- a/docs/toolbox_capability_matrix.pt-br.md
++++ b/docs/toolbox_capability_matrix.pt-br.md
+@@ -66,8 +66,8 @@ Legenda de **Caminho de chamada**: como o core alcança a capacidade.
+ | `document.export.pdf_ua` | `acessilia_sdk/toolbox/clients/pdf_ua.py` | `TOOLBOX_PDF_UA_PROVIDER=pandoc-pdf-ua` | `pandoc-pdf-ua` (sidecar `pdf-ua-render`) | `libs/core/src/acessilia_core/export/pandoc_exporter.py` (só na Toolbox, PDF baixado e verificado de `/v1/artifacts`; sem fallback local, ADR-0003), pulado quando `TOOLBOX_PDF_UA_ENABLED=false` |
+ | `pdf.validate.pdf_ua` | `acessilia_sdk/toolbox/clients/pdf_validate.py` | `TOOLBOX_PDF_VALIDATE_PROVIDER=verapdf` | `verapdf` (sidecar `verapdf-validate`) | `libs/core/src/acessilia_core/toolbox/pdf_ua_audit.py`: o worker audita o PDF/UA exportado (PDF/UA-1), resume no e-mail de resultado e empacota o relatório; uma falha não derruba o job; pulado quando `TOOLBOX_PDF_VALIDATE_ENABLED=false`. Todo deploy precisa rodar o `verapdf-validate`: sem ele, todo e-mail de resultado traz "Auditoria indisponível" |
+ | `document.export.docx` | `acessilia_sdk/toolbox/clients/docx.py` | `TOOLBOX_DOCX_PROVIDER=pandoc-docx` | `pandoc-docx` (rota `/render/docx` do sidecar `pdf-ua-render`) | `libs/core/src/acessilia_core/export/pandoc_exporter.py` (só na Toolbox, DOCX baixado e verificado de `/v1/artifacts`; sem fallback local, ADR-0003), pulado quando `TOOLBOX_DOCX_ENABLED=false` |
+-| `document.canonical.prepare` | `acessilia_sdk/toolbox/clients/canonical_prepare.py` | `TOOLBOX_CANONICAL_PREPARE_PROVIDER=docstruct-canonical` | `docstruct-canonical` | `libs/core/src/acessilia_core/pipeline/assembly.py`: as páginas e o documento canônico, em todo job. Só na Toolbox; sem fallback local (ADR-0003). Uma falha dela falha o job, por isso o `/ready` exige o provider. O Core aceita só as versões em `SUPPORTED_ASSEMBLY_VERSIONS` (provider 1.0.0, composição `canonical-prepare/1.0.0`, Docstruct 0.6.4) |
+-| `document.export.canonical` | `acessilia_sdk/toolbox/clients/canonical_export.py` | `TOOLBOX_CANONICAL_EXPORT_PROVIDER=docstruct-export` | `docstruct-export` | `libs/core/src/acessilia_core/export/canonical_export.py`: TXT e HTML, sempre exportados. Só na Toolbox, com o arquivo baixado e verificado de `/v1/artifacts`; sem fallback local (ADR-0003). A falha dela falha o job, exceto um HTML grande demais para a requisição, que fica de fora com um aviso, por isso o `/ready` exige o provider. O Core aceita só as versões em `SUPPORTED_EXPORT_VERSIONS` (provider 1.0.0, composição `canonical-export/1.1.0`, Docstruct 0.6.4) |
++| `document.canonical.prepare` | `acessilia_sdk/toolbox/clients/canonical_prepare.py` | `TOOLBOX_CANONICAL_PREPARE_PROVIDER=docstruct-canonical` | `docstruct-canonical` | `libs/core/src/acessilia_core/pipeline/assembly.py`: as páginas e o documento canônico, em todo job. Só na Toolbox; sem fallback local (ADR-0003). Uma falha dela falha o job, por isso o `/ready` exige o provider. O Core aceita só as versões em `SUPPORTED_ASSEMBLY_VERSIONS` (provider 1.0.0, composição `canonical-prepare/1.0.0`, Docstruct 0.6.4 ou 0.6.5) |
++| `document.export.canonical` | `acessilia_sdk/toolbox/clients/canonical_export.py` | `TOOLBOX_CANONICAL_EXPORT_PROVIDER=docstruct-export` | `docstruct-export` | `libs/core/src/acessilia_core/export/canonical_export.py`: TXT e HTML, sempre exportados. Só na Toolbox, com o arquivo baixado e verificado de `/v1/artifacts`; sem fallback local (ADR-0003). A falha dela falha o job, exceto um HTML grande demais para a requisição, que fica de fora com um aviso, por isso o `/ready` exige o provider. O Core aceita só as versões em `SUPPORTED_EXPORT_VERSIONS` (provider 1.0.0, composição `canonical-export/1.1.0`, Docstruct 0.6.4 ou 0.6.5) |
+ | `artifact.store` / `artifact.retrieve` | `acessilia_sdk/toolbox/clients/artifact.py` (REST `/v1/artifacts`) | — | `minio`, `filesystem` | upload antes da extração |
+ | `dataset.*` (8 capacidades) | `acessilia_sdk/toolbox/clients/dataset.py` (REST `/v1/datasets`) | — | `dataset-github`, `dataset-huggingface` | `scripts/bench/toolbox.py` (harness de benchmark, Dr.DocBench) |
+ | `document.ocr.page` | `acessilia_sdk/toolbox/clients/page_ocr.py` | `TOOLBOX_PAGE_OCR_PROVIDER=qwen3-vl-8b` | `qwen3-vl-8b` (acessilia-toolbox#50) | publicada; nenhum método PDDL a chama ainda |
+diff --git a/libs/core/CHANGELOG.md b/libs/core/CHANGELOG.md
+index c884924a..90222b0e 100644
+--- a/libs/core/CHANGELOG.md
++++ b/libs/core/CHANGELOG.md
+@@ -2,6 +2,22 @@
+ 
+ Brazilian Portuguese: [português brasileiro](CHANGELOG.pt-br.md).
+ 
++## 0.3.77 — a misread table or code block no longer fails the job (#1282, #1283)
++
++- A table with rows of different widths, or a code block without indentation, is
++  delivered as it was read. The document says which pages to check in
++  `technical_warnings`, and so does the result e-mail
++  (`pipeline.validators.reading_warnings`). Both were audit blockers that failed
++  the job at the TXT export. See the amendment to ADR-0026.
++- docstruct 0.6.5: those two findings of `audit_canonical_document` move from
++  `BLOCKER` to `WARNING`, and `validate_canonical_document` no longer returns them.
++  In TXT, a table header has its own lines when no row below it has a cell under
++  every column of it; text of it was lost before.
++- The Core accepts Docstruct 0.6.5 beside 0.6.4 from the Toolbox, in the canonical
++  document, the exports, the fusion candidate and the text normalization. Deploy
++  this Core before the Toolbox that carries 0.6.5. With an older Toolbox these
++  documents are still refused at the export.
++
+ ## 0.3.76 — the Toolbox assembles the canonical document (AEP-0002, task 12B)
+ 
+ The core no longer turns the accepted elements into pages, blocks and sections.
+diff --git a/libs/core/CHANGELOG.pt-br.md b/libs/core/CHANGELOG.pt-br.md
+index 22ac1c11..1be0fd85 100644
+--- a/libs/core/CHANGELOG.pt-br.md
++++ b/libs/core/CHANGELOG.pt-br.md
+@@ -2,6 +2,22 @@
+ 
+ Inglês, versão normativa: [English version](CHANGELOG.md).
+ 
++## 0.3.77 — tabela ou código mal lido não derruba mais o job (#1282, #1283)
++
++- Uma tabela com linhas de larguras diferentes, ou um bloco de código sem recuo, é
++  entregue como foi lido. O documento diz em `technical_warnings` quais páginas
++  conferir, e o e-mail de resultado também (`pipeline.validators.reading_warnings`).
++  Os dois eram bloqueios da auditoria, que derrubavam o job na exportação do TXT.
++  Veja a emenda ao ADR-0026.
++- docstruct 0.6.5: esses dois achados de `audit_canonical_document` passam de
++  `BLOCKER` para `WARNING`, e `validate_canonical_document` não os devolve mais. No
++  TXT, o cabeçalho de tabela ganha linhas próprias quando nenhuma linha abaixo tem
++  célula em todas as colunas dele; antes, texto dele se perdia.
++- O Core aceita da Toolbox o Docstruct 0.6.5 ao lado do 0.6.4, no documento
++  canônico, nas exportações, no candidato de fusão e na normalização de texto.
++  Implante este Core antes da Toolbox que traz o 0.6.5. Com uma Toolbox anterior,
++  esses documentos continuam recusados na exportação.
++
+ ## 0.3.76 — a Toolbox monta o documento canônico (AEP-0002, tarefa 12B)
+ 
+ O core não transforma mais os elementos aceitos em páginas, blocos e seções.
+diff --git a/libs/core/pyproject.toml b/libs/core/pyproject.toml
+index e3ec2d18..b4a13f5e 100644
+--- a/libs/core/pyproject.toml
++++ b/libs/core/pyproject.toml
+@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
+ 
+ [project]
+ name = "acessilia-core"
+-version = "0.3.76"
++version = "0.3.77"
+ description = "Acessilia's core: the PDDL pipeline that plans and executes a document's accessibility, with its agents, enrichment stages and exporters (ADR-0016)."
+ readme = "README.md"
+ requires-python = ">=3.11"
+diff --git a/libs/core/src/acessilia_core/__init__.py b/libs/core/src/acessilia_core/__init__.py
+index 468a098d..c5d70382 100644
+--- a/libs/core/src/acessilia_core/__init__.py
++++ b/libs/core/src/acessilia_core/__init__.py
+@@ -8,4 +8,4 @@ the process once (the logger and the locales).
+ """
+ 
+ #: Kept equal to ``project.version`` in ``libs/core/pyproject.toml``; a test checks it.
+-__version__ = "0.3.76"
++__version__ = "0.3.77"
+diff --git a/libs/core/src/acessilia_core/export/canonical_export.py b/libs/core/src/acessilia_core/export/canonical_export.py
+index de0b9694..7ebbd6c7 100644
+--- a/libs/core/src/acessilia_core/export/canonical_export.py
++++ b/libs/core/src/acessilia_core/export/canonical_export.py
+@@ -36,7 +36,10 @@ from acessilia_sdk.toolbox.errors import ToolboxContractViolation
+ 
+ #: The ``(provider, composition, docstruct)`` versions whose files the Core
+ #: delivers. A closed set: a new version enters after its output is compared.
+-SUPPORTED_EXPORT_VERSIONS = (("1.0.0", "canonical-export/1.1.0", "0.6.4"),)
++SUPPORTED_EXPORT_VERSIONS = (
++    ("1.0.0", "canonical-export/1.1.0", "0.6.4"),
++    ("1.0.0", "canonical-export/1.1.0", "0.6.5"),
++)
+ #: The text the HTML page adds to the document, translated at each export.
+ _HTML_LABELS = {
+     "table_of_contents": MSG_HTML_TABLE_OF_CONTENTS,
+diff --git a/libs/core/src/acessilia_core/i18n/locales/en_US/LC_MESSAGES/messages.po b/libs/core/src/acessilia_core/i18n/locales/en_US/LC_MESSAGES/messages.po
+index d0e39272..edf35f95 100644
+--- a/libs/core/src/acessilia_core/i18n/locales/en_US/LC_MESSAGES/messages.po
++++ b/libs/core/src/acessilia_core/i18n/locales/en_US/LC_MESSAGES/messages.po
+@@ -2690,6 +2690,40 @@ msgstr[1] ""
+ "{count} formulas were not recognized: delivered as the original text, "
+ "with a notice."
+ 
++#, python-brace-format
++msgid ""
++"{count} table was delivered as read, with rows of different widths: a "
++"cell may be under the wrong column."
++msgid_plural ""
++"{count} tables were delivered as read, with rows of different widths: a "
++"cell may be under the wrong column."
++msgstr[0] ""
++"{count} table was delivered as read, with rows of different widths: a "
++"cell may be under the wrong column."
++msgstr[1] ""
++"{count} tables were delivered as read, with rows of different widths: a "
++"cell may be under the wrong column."
++
++#, python-brace-format
++msgid ""
++"{count} code block was delivered without indentation, which may have been"
++" lost in reading."
++msgid_plural ""
++"{count} code blocks were delivered without indentation, which may have "
++"been lost in reading."
++msgstr[0] ""
++"{count} code block was delivered without indentation, which may have been"
++" lost in reading."
++msgstr[1] ""
++"{count} code blocks were delivered without indentation, which may have "
++"been lost in reading."
++
++#, python-brace-format
++msgid "Check page {pages} of the original."
++msgid_plural "Check pages {pages} of the original."
++msgstr[0] "Check page {pages} of the original."
++msgstr[1] "Check pages {pages} of the original."
++
+ #, python-brace-format
+ msgid ""
+ "{count} picture without a usable description from the model; trying again"
+diff --git a/libs/core/src/acessilia_core/i18n/locales/pt_BR/LC_MESSAGES/messages.po b/libs/core/src/acessilia_core/i18n/locales/pt_BR/LC_MESSAGES/messages.po
+index 07873dd6..6b79e0f8 100644
+--- a/libs/core/src/acessilia_core/i18n/locales/pt_BR/LC_MESSAGES/messages.po
++++ b/libs/core/src/acessilia_core/i18n/locales/pt_BR/LC_MESSAGES/messages.po
+@@ -2735,6 +2735,40 @@ msgstr[1] ""
+ "{count} fórmulas não foram reconhecidas: entregues como o texto original,"
+ " com aviso."
+ 
++#, python-brace-format
++msgid ""
++"{count} table was delivered as read, with rows of different widths: a "
++"cell may be under the wrong column."
++msgid_plural ""
++"{count} tables were delivered as read, with rows of different widths: a "
++"cell may be under the wrong column."
++msgstr[0] ""
++"{count} tabela foi entregue como foi lida, com linhas de larguras "
++"diferentes: uma célula pode estar sob a coluna errada."
++msgstr[1] ""
++"{count} tabelas foram entregues como foram lidas, com linhas de larguras "
++"diferentes: uma célula pode estar sob a coluna errada."
++
++#, python-brace-format
++msgid ""
++"{count} code block was delivered without indentation, which may have been"
++" lost in reading."
++msgid_plural ""
++"{count} code blocks were delivered without indentation, which may have "
++"been lost in reading."
++msgstr[0] ""
++"{count} bloco de código foi entregue sem recuo, que pode ter se perdido "
++"na leitura."
++msgstr[1] ""
++"{count} blocos de código foram entregues sem recuo, que pode ter se "
++"perdido na leitura."
++
++#, python-brace-format
++msgid "Check page {pages} of the original."
++msgid_plural "Check pages {pages} of the original."
++msgstr[0] "Confira a página {pages} do original."
++msgstr[1] "Confira as páginas {pages} do original."
++
+ #, python-brace-format
+ msgid ""
+ "{count} picture without a usable description from the model; trying again"
+diff --git a/libs/core/src/acessilia_core/manifest/toolbox_fusion_candidate.py b/libs/core/src/acessilia_core/manifest/toolbox_fusion_candidate.py
+index ab822830..5a8e8b77 100644
+--- a/libs/core/src/acessilia_core/manifest/toolbox_fusion_candidate.py
++++ b/libs/core/src/acessilia_core/manifest/toolbox_fusion_candidate.py
+@@ -46,7 +46,7 @@ REVISION = "fusion-candidate/1.0.1"
+ #: the Toolbox can move between them in separate deployments. A result naming
+ #: another version is an unsupported combination, not a cache miss; the
+ #: composition itself refuses a stale runtime the same way (PR #266).
+-SUPPORTED_DOCSTRUCT_VERSIONS = ("0.6.3", "0.6.4")
++SUPPORTED_DOCSTRUCT_VERSIONS = ("0.6.3", "0.6.4", "0.6.5")
+ 
+ #: Named presets the contract currently supports. Core never chooses or sees
+ #: an individual ``FusionPolicy`` field; ``"default"`` is an opaque name.
+diff --git a/libs/core/src/acessilia_core/pipeline/assembly.py b/libs/core/src/acessilia_core/pipeline/assembly.py
+index 805a3c37..d16d4363 100644
+--- a/libs/core/src/acessilia_core/pipeline/assembly.py
++++ b/libs/core/src/acessilia_core/pipeline/assembly.py
+@@ -65,7 +65,10 @@ from acessilia_sdk.toolbox.errors import ToolboxContractViolation
+ 
+ #: The ``(provider, composition, docstruct)`` versions whose documents the Core
+ #: accepts. A closed set: a new version enters after its output is compared.
+-SUPPORTED_ASSEMBLY_VERSIONS = (("1.0.0", "canonical-prepare/1.0.0", "0.6.4"),)
++SUPPORTED_ASSEMBLY_VERSIONS = (
++    ("1.0.0", "canonical-prepare/1.0.0", "0.6.4"),
++    ("1.0.0", "canonical-prepare/1.0.0", "0.6.5"),
++)
+ #: The Toolbox gets a fixed document id, so equal content is one cache entry.
+ _DOCUMENT_ID = "document"
+ 
+diff --git a/libs/core/src/acessilia_core/pipeline/assembly_messages.py b/libs/core/src/acessilia_core/pipeline/assembly_messages.py
+index f19b4dba..577f41fc 100644
+--- a/libs/core/src/acessilia_core/pipeline/assembly_messages.py
++++ b/libs/core/src/acessilia_core/pipeline/assembly_messages.py
+@@ -26,3 +26,18 @@ NO_TEXT_IN_DOCUMENT = (
+ WARNING_NO_TEXT_IN_DOCUMENT = (
+     "Documento sem texto extraivel; seção mínima gerada para manter exportação acessível."
+ )
++
++#: Canonical English singular/plural msgids for content delivered as it was
++#: read although it looks misread, and for where to check it.
++MSG_TABLES_WITH_UNEVEN_ROWS: tuple[str, str] = (
++    "{count} table was delivered as read, with rows of different widths: a cell may be under the wrong column.",
++    "{count} tables were delivered as read, with rows of different widths: a cell may be under the wrong column.",
++)
++MSG_CODE_WITHOUT_INDENTATION: tuple[str, str] = (
++    "{count} code block was delivered without indentation, which may have been lost in reading.",
++    "{count} code blocks were delivered without indentation, which may have been lost in reading.",
++)
++MSG_CHECK_ORIGINAL_PAGES: tuple[str, str] = (
++    "Check page {pages} of the original.",
++    "Check pages {pages} of the original.",
++)
+diff --git a/libs/core/src/acessilia_core/pipeline/delivery.py b/libs/core/src/acessilia_core/pipeline/delivery.py
+index 44b8832e..bd365f34 100644
+--- a/libs/core/src/acessilia_core/pipeline/delivery.py
++++ b/libs/core/src/acessilia_core/pipeline/delivery.py
+@@ -26,6 +26,7 @@ from acessilia_core.pipeline.assembly_messages import WARNING_NO_TEXT_IN_DOCUMEN
+ from acessilia_core.pipeline.assembly_wire import project_pages
+ from acessilia_core.pipeline.canonical_builder import ToolboxMathEnricher
+ from acessilia_core.pipeline.payload import with_assembled_pages
++from acessilia_core.pipeline.validators import reading_warnings
+ 
+ 
+ class EmptyDocumentError(RuntimeError):
+@@ -141,6 +142,7 @@ def _document(
+             *(str(item) for item in (warnings if isinstance(warnings, list) else ())),
+             *([WARNING_NO_TEXT_IN_DOCUMENT] if assembled.minimal_section else ()),
+             *converter.warnings(),
++            *reading_warnings(assembled.document),
+         ],
+         "audit": {
+             "generated_by": "canonical_builder",
+diff --git a/libs/core/src/acessilia_core/pipeline/validators.py b/libs/core/src/acessilia_core/pipeline/validators.py
+index 7f52adde..9f32f132 100644
+--- a/libs/core/src/acessilia_core/pipeline/validators.py
++++ b/libs/core/src/acessilia_core/pipeline/validators.py
+@@ -12,7 +12,12 @@ from typing import Any
+ 
+ import docstruct.validation as _docstruct_validation
+ from acessilia_core._deprecations import _deprecated_attribute
+-from acessilia_core.i18n import t
++from acessilia_core.i18n import n, t
++from acessilia_core.pipeline.assembly_messages import (
++    MSG_CHECK_ORIGINAL_PAGES,
++    MSG_CODE_WITHOUT_INDENTATION,
++    MSG_TABLES_WITH_UNEVEN_ROWS,
++)
+ from acessilia_sdk.i18n.translation import resolve_findings
+ 
+ _DEPRECATED_MSGIDS = (
+@@ -62,6 +67,7 @@ __all__ = [
+     "validate_export_profile",
+     "validate_output_text",
+     "audit_canonical_document",
++    "reading_warnings",
+     *_DEPRECATED_MSGIDS,
+ ]
+ 
+@@ -105,3 +111,44 @@ def audit_canonical_document(document: dict[str, Any]) -> dict[str, list[str]]:
+         severity: _resolve(findings)
+         for severity, findings in report.items()
+     }
++
++
++#: Audit findings on content that is delivered as it was read, and what the
++#: document says of each. The other warnings of the audit are not about reading.
++_READING_WARNINGS = (
++    (_DEPRECATED["MSG_TABLE_AST_WIDTH_INCONSISTENT"], MSG_TABLES_WITH_UNEVEN_ROWS),
++    (_DEPRECATED["MSG_INCONSISTENT_CODE_INDENT"], MSG_CODE_WITHOUT_INDENTATION),
++)
++
++
++def reading_warnings(document: dict[str, Any]) -> list[str]:
++    """What the document tells its reader to check against the original, with the pages.
++
++    The export gate lets these findings through, so this is the only place the
++    reader learns of them.
++    """
++    findings = _docstruct_validation.audit_canonical_document(document)["WARNING"]
++    warnings = []
++    for msgid, sentence in _READING_WARNINGS:
++        # A table has one finding for each uneven row; it counts once.
++        found = {kwargs["block_id"] for finding, kwargs in findings if finding == msgid}
++        if not found:
++            continue
++        warning = n(*sentence, len(found)).format(count=len(found))
++        if pages := _pages_of(document.get("sections", []), found):
++            warning += " " + n(*MSG_CHECK_ORIGINAL_PAGES, len(pages)).format(
++                pages=", ".join(map(str, sorted(pages)))
++            )
++        warnings.append(warning)
++    return warnings
++
++
++def _pages_of(sections: list[dict[str, Any]], block_ids: set[Any]) -> set[int]:
++    pages = set()
++    for section in sections:
++        for block in section.get("blocks", []):
++            page = (block.get("source_location") or {}).get("page_number")
++            if block.get("id") in block_ids and isinstance(page, int):
++                pages.add(page)
++        pages |= _pages_of(section.get("children", []), block_ids)
++    return pages
+diff --git a/libs/core/tests/test_canonical_export_remote.py b/libs/core/tests/test_canonical_export_remote.py
+index 7e5ab6fa..904e7442 100644
+--- a/libs/core/tests/test_canonical_export_remote.py
++++ b/libs/core/tests/test_canonical_export_remote.py
+@@ -177,7 +177,7 @@ def _set(path, value):
+     pytest.param(_set(("provenance", "model_versions", "provider"), "9.9.9"), id="provider-disagrees"),
+     pytest.param(_set(("provenance", "model_versions", "composition"), "canonical-export/1.2.0"), id="composition"),
+     pytest.param(_set(("provenance", "model_versions", "composition"), None), id="no-composition"),
+-    pytest.param(_set(("provenance", "model_versions", "docstruct"), "0.6.5"), id="docstruct"),
++    pytest.param(_set(("provenance", "model_versions", "docstruct"), "0.6.6"), id="docstruct"),
+     pytest.param(_set(("provenance", "model_versions", "docstruct"), None), id="no-docstruct"),
+     pytest.param(_set(("provenance", "model_versions"), None), id="no-versions"),
+     pytest.param(_set(("document", "source", "document_id"), "other"), id="source"),
+diff --git a/libs/core/tests/test_pipeline_validation.py b/libs/core/tests/test_pipeline_validation.py
+index 85eeca86..43a77316 100644
+--- a/libs/core/tests/test_pipeline_validation.py
++++ b/libs/core/tests/test_pipeline_validation.py
+@@ -12,6 +12,7 @@ from locale_support import use_server_locale
+ 
+ import acessilia_core.i18n as i8n
+ from acessilia_core.pipeline.validators import (
++    audit_canonical_document,
+     validate_canonical_document,
+     validate_export_profile,
+     validate_output_text,
+@@ -346,8 +347,8 @@ def test_validate_canonical_document_allows_short_multiline_code_block():
+     assert not any("blk-code-short" in error for error in errors)
+ 
+ 
+-def test_validate_canonical_document_flags_flattened_multiline_code_without_indent():
+-    """A flattened multi-line code block with no indented interior lines must be flagged as inconsistent indentation."""
++def test_the_audit_warns_of_flattened_multiline_code_without_indent():
++    """A flattened multi-line code block with no indented interior lines is reported and does not block (#1283)."""
+     document = _sample_document()
+     document["sections"][0]["blocks"].append(
+         {
+@@ -357,6 +358,7 @@ def test_validate_canonical_document_flags_flattened_multiline_code_without_inde
+         }
+     )
+ 
+-    errors = validate_canonical_document(document)
++    report = audit_canonical_document(document)
+ 
+-    assert any("blk-code-flat" in error for error in errors)
++    assert report["BLOCKER"] == []
++    assert any("blk-code-flat" in warning for warning in report["WARNING"])
+diff --git a/libs/core/tests/test_reading_warnings.py b/libs/core/tests/test_reading_warnings.py
+new file mode 100644
+index 00000000..d09cb51f
+--- /dev/null
++++ b/libs/core/tests/test_reading_warnings.py
+@@ -0,0 +1,122 @@
++"""A table or a code block that looks misread is delivered, and the document says where (#1282, #1283)."""
++
++from __future__ import annotations
++
++import pytest
++from assembly_support import delivered
++from canonical_export_support import VERSIONS as EXPORT_VERSIONS
++from canonical_prepare_support import VERSIONS as ASSEMBLY_VERSIONS
++from core_config_support import toolbox_config
++from pddl_support import build_element, build_manifest
++
++from acessilia_core.export.pandoc_exporter import export_accessible_document
++from acessilia_core.i18n import reset_request_locale, set_request_locale
++from acessilia_core.manifest.models import Provenance
++from acessilia_core.pipeline.delivery import ExecutedRun
++from acessilia_core.pipeline.validators import reading_warnings
++
++
++@pytest.fixture(autouse=True)
++def english():
++    token = set_request_locale("en")
++    yield
++    reset_request_locale(token)
++
++
++def _element(element_id, kind, page, order, **fields):
++    element = build_element(element_id, kind, reading_order=order, **fields)
++    element.page_number = page
++    element.provenance = [Provenance(page_number=page)]
++    return element
++
++
++def _table(element_id, page, order, *widths):
++    body = [
++        {"cells": [{"text": f"{element_id}r{row}c{column}"} for column in range(width)]}
++        for row, width in enumerate(widths)
++    ]
++    return _element(element_id, "table", page, order, metadata={"table_ast": {"body": body}})
++
++
++FLAT_CODE = "import os\nimport sys\nimport json\nprint(os.name)"
++
++
++def _run(*elements):
++    return ExecutedRun(build_manifest(list(elements), []), {})
++
++
++def _misread():
++    return _run(
++        _table("t1", 3, 1, 2, 3, 1),
++        _table("t2", 31, 2, 3, 2),
++        _table("t3", 7, 3, 2, 2),
++        _element("c1", "code", 22, 4, text=FLAT_CODE),
++    )
++
++
++def test_the_document_says_what_to_check_and_where():
++    warnings = delivered(_misread()).document["technical_warnings"]
++
++    assert warnings == [
++        "2 tables were delivered as read, with rows of different widths: a cell may be under the "
++        "wrong column. Check pages 3, 31 of the original.",
++        "1 code block was delivered without indentation, which may have been lost in reading. "
++        "Check page 22 of the original.",
++    ]
++
++
++def test_the_warning_is_in_the_language_of_the_job():
++    token = set_request_locale("pt_BR")
++    try:
++        warnings = delivered(_run(_table("t1", 3, 1, 2, 3))).document["technical_warnings"]
++    finally:
++        reset_request_locale(token)
++
++    assert len(warnings) == 1
++    assert "3" in warnings[0] and "original" in warnings[0]
++    assert "table" not in warnings[0] and "Check" not in warnings[0]
++
++
++def test_a_regular_document_has_no_warning():
++    run = _run(_table("t1", 1, 1, 2, 2), _element("p", "paragraph", 1, 2, text="Text"))
++
++    assert delivered(run).document["technical_warnings"] == []
++
++
++def test_a_block_without_a_page_is_still_reported():
++    block = {"id": "b", "type": "code", "text": FLAT_CODE}
++    document = {
++        "schema_version": "1.0.0", "id": "d", "title": "T", "language": "en",
++        "sections": [{"id": "s", "title": "S", "level": 1, "blocks": [block]}],
++    }
++
++    assert reading_warnings(document) == [
++        "1 code block was delivered without indentation, which may have been lost in reading."
++    ]
++
++
++@pytest.mark.parametrize("format_name", ["txt", "html"])
++def test_the_file_is_exported_with_every_cell(tmp_path, format_name):
++    document = delivered(_misread()).document
++
++    output = export_accessible_document(
++        document, tmp_path / "file", format_name=format_name, toolbox=toolbox_config()
++    )
++
++    text = output.read_text(encoding="utf-8")
++    cells = [f"t1r{row}c{column}" for row, width in enumerate((2, 3, 1)) for column in range(width)]
++    assert [cell for cell in cells if cell not in text] == []
++    assert "import json" in text
++
++
++@pytest.mark.parametrize("docstruct", ["0.6.4", "0.6.5"])
++def test_the_core_accepts_a_toolbox_before_and_after_the_update(tmp_path, monkeypatch, docstruct):
++    monkeypatch.setitem(ASSEMBLY_VERSIONS, "docstruct", docstruct)
++    monkeypatch.setitem(EXPORT_VERSIONS, "docstruct", docstruct)
++
++    document = delivered(_run(_table("t1", 1, 1, 2, 2))).document
++    output = export_accessible_document(
++        document, tmp_path / "file", format_name="txt", toolbox=toolbox_config()
++    )
++
++    assert output.is_file()
+diff --git a/libs/core/tests/test_remote_text_normalization.py b/libs/core/tests/test_remote_text_normalization.py
+index bf93f56f..1a5aeab3 100644
+--- a/libs/core/tests/test_remote_text_normalization.py
++++ b/libs/core/tests/test_remote_text_normalization.py
+@@ -350,7 +350,7 @@ def test_operation_identity_is_unchanged_since_the_first_supported_runtime():
+ 
+ @pytest.mark.parametrize(
+     "provider_version,docstruct,accepted",
+-    [("1.1.1", "0.6.3", True), ("1.1.1", "0.6.4", True), ("1.0.0", "0.6.4", False)],
++    [("1.1.1", "0.6.3", True), ("1.1.1", "0.6.4", True), ("1.1.1", "0.6.5", True), ("1.0.0", "0.6.4", False)],
+ )
+ def test_the_method_applies_only_answers_of_supported_runtimes(
+     provider, provider_version, docstruct, accepted
+diff --git a/libs/core/tests/test_toolbox_fusion_candidate_contract.py b/libs/core/tests/test_toolbox_fusion_candidate_contract.py
+index 79225875..bd1607b3 100644
+--- a/libs/core/tests/test_toolbox_fusion_candidate_contract.py
++++ b/libs/core/tests/test_toolbox_fusion_candidate_contract.py
+@@ -183,7 +183,7 @@ def test_corrupt_source_structure_is_refused():
+         fc.verify_fusion_candidate(encoded, request=request)
+ 
+ 
+-@pytest.mark.parametrize("docstruct", ["0.6.3", "0.6.4"])
++@pytest.mark.parametrize("docstruct", ["0.6.3", "0.6.4", "0.6.5"])
+ @pytest.mark.parametrize("item", CASES, ids=lambda item: item["name"])
+ def test_supported_docstruct_versions_are_accepted_and_recorded(item, docstruct):
+     request, encoded = exchange_for(item, docstruct=docstruct)
+@@ -192,7 +192,7 @@ def test_supported_docstruct_versions_are_accepted_and_recorded(item, docstruct)
+     assert fc.fusion_candidate_evidence(verified)["binding"]["versions"]["docstruct"] == docstruct
+ 
+ 
+-@pytest.mark.parametrize("docstruct", ["0.5.0", "0.6.2", "0.6.5", "0.6", "", None, []])
++@pytest.mark.parametrize("docstruct", ["0.5.0", "0.6.2", "0.6.6", "0.6", "", None, []])
+ def test_other_docstruct_versions_are_refused(docstruct):
+     request, encoded = exchange_for(DUAL_CASE, docstruct=docstruct)
+     with pytest.raises(fc.FusionCandidateError, match="Unsupported Docstruct runtime version"):
+diff --git a/libs/core/uv.lock b/libs/core/uv.lock
+index ad88f558..f44b6573 100644
+--- a/libs/core/uv.lock
++++ b/libs/core/uv.lock
+@@ -8,7 +8,7 @@ resolution-markers = [
+ 
+ [[package]]
+ name = "acessilia-core"
+-version = "0.3.76"
++version = "0.3.77"
+ source = { editable = "." }
+ dependencies = [
+     { name = "acessilia-docstruct" },
+@@ -50,7 +50,7 @@ provides-extras = ["dev"]
+ 
+ [[package]]
+ name = "acessilia-docstruct"
+-version = "0.6.4"
++version = "0.6.5"
+ source = { editable = "../docstruct" }
+ 
+ [package.metadata]
+diff --git a/libs/docstruct/pyproject.toml b/libs/docstruct/pyproject.toml
+index 9e4ba30b..25363919 100644
+--- a/libs/docstruct/pyproject.toml
++++ b/libs/docstruct/pyproject.toml
+@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
+ 
+ [project]
+ name = "acessilia-docstruct"
+-version = "0.6.4"
++version = "0.6.5"
+ description = "Núcleo puro de processamento estrutural de documentos: tipos canônicos, geometria, fusão multi-provider e filtros de ruído."
+ readme = "README.md"
+ requires-python = ">=3.11"
+diff --git a/libs/docstruct/src/docstruct/__init__.py b/libs/docstruct/src/docstruct/__init__.py
+index c87d5faf..a8795801 100644
+--- a/libs/docstruct/src/docstruct/__init__.py
++++ b/libs/docstruct/src/docstruct/__init__.py
+@@ -4,7 +4,7 @@ API pública estável. Tudo que não está aqui (``_internal``) pode mudar
+ sem aviso. A lib não depende do backend Acessilia nem de I/O externo.
+ """
+ 
+-__version__ = "0.6.4"
++__version__ = "0.6.5"
+ 
+ from docstruct.geometry import content_fingerprint, merge_bboxes, overlaps_clean, union
+ from docstruct.policy import FusionPolicy
+diff --git a/libs/docstruct/src/docstruct/tables/ast.py b/libs/docstruct/src/docstruct/tables/ast.py
+index 846b1bb9..43bd28cb 100644
+--- a/libs/docstruct/src/docstruct/tables/ast.py
++++ b/libs/docstruct/src/docstruct/tables/ast.py
+@@ -595,8 +595,10 @@ def linearize_table_for_text(block: dict[str, Any]) -> list[str]:
+ 
+     Returns:
+         list[str]: One line per caption, body row, and footer row, using the
+-        canonical English msgid templates (already formatted). Empty when the
+-        block has no usable table_ast.
++        canonical English msgid templates (already formatted). Header cells
++        label the body rows that have their width; unless one row has a cell
++        under every header, each header row is also a line of its own, so its
++        text is never lost. Empty when the block has no usable table_ast.
+     """
+     table_ast = table_ast_from_block(block)
+     if table_ast is None:
+@@ -610,7 +612,11 @@ def linearize_table_for_text(block: dict[str, Any]) -> list[str]:
+     header_rows, body_rows, footer_rows = split_header_and_body(table_ast)
+     headers = _effective_headers(header_rows)
+ 
+-    for index, joined in enumerate(_linearized_body_rows(body_rows, headers), start=1):
++    projected_body = _project_text_rows(body_rows, len(headers))
++    # A row can end at the last header and still skip one, under a row span.
++    if not any(set(row) == set(range(len(headers))) for row in projected_body):
++        lines.extend(filter(None, (" | ".join(filter(None, _row_texts(row))) for row in header_rows)))
++    for index, joined in enumerate(_linearized_body_rows(projected_body, headers), start=1):
+         lines.append(MSG_TABLE_TEXT_ROW.format(row_index=index, joined=joined))
+ 
+     for row in footer_rows:
+@@ -690,9 +696,14 @@ def _effective_headers(header_rows: list[dict[str, Any]]) -> list[str]:
+     return headers
+ 
+ 
+-def _linearized_body_rows(body_rows: list[dict[str, Any]], headers: list[str]) -> list[str]:
++def _headers_label(row: dict[int, tuple[int, str]], headers: list[str]) -> bool:
++    """Whether ``headers`` are the labels of ``row``: both span the same columns."""
++    return bool(headers) and max(row, default=-1) + 1 == len(headers)
++
++
++def _linearized_body_rows(body_rows: list[dict[int, tuple[int, str]]], headers: list[str]) -> list[str]:
+     result: list[str] = []
+-    for row in _project_text_rows(body_rows, len(headers)):
++    for row in body_rows:
+         groups: dict[int, tuple[str, list[str]]] = {}
+         for column, (identity, text) in sorted(row.items()):
+             if identity not in groups:
+@@ -700,7 +711,7 @@ def _linearized_body_rows(body_rows: list[dict[str, Any]], headers: list[str]) -
+             labels = groups[identity][1]
+             if column < len(headers) and headers[column] and headers[column] not in labels:
+                 labels.append(headers[column])
+-        use_headers = bool(headers) and max(row, default=-1) + 1 == len(headers)
++        use_headers = _headers_label(row, headers)
+         result.append(("; " if use_headers else " | ").join(
+             f"{' / '.join(labels)}: {text}" if use_headers and labels else text
+             for text, labels in groups.values()
+diff --git a/libs/docstruct/src/docstruct/validation.py b/libs/docstruct/src/docstruct/validation.py
+index 4c08868b..fb80dba4 100644
+--- a/libs/docstruct/src/docstruct/validation.py
++++ b/libs/docstruct/src/docstruct/validation.py
+@@ -121,12 +121,6 @@ def validate_canonical_document(document: dict[str, Any]) -> list[FindingTuple]:
+                     errors.append(
+                         Finding(MSG_MARKDOWN_IN_BLOCK, block_id=block_id)
+                     )
+-            if block.get("type") == "code":
+-                code_text = block.get("text", "")
+-                if _indentation_lost(code_text):
+-                    errors.append(
+-                        Finding(MSG_INCONSISTENT_CODE_INDENT, block_id=block_id)
+-                    )
+             if block.get("type") == "table":
+                 errors.extend(_validate_table_block(block))
+             internal_links.extend(_extract_internal_links(block))
+@@ -229,7 +223,7 @@ def audit_canonical_document(document: dict[str, Any]) -> dict[str, list[Finding
+         document (dict): Canonical document mapping to audit; must be a dict for base validation and section walking.
+ 
+     Returns:
+-        dict[str, list[FindingTuple]]: Report with "BLOCKER" (structural failures from base validation plus missing sections) and "WARNING" (accessibility findings such as images without alt text and tables without explicit AST headers) keys.
++        dict[str, list[FindingTuple]]: Report with "BLOCKER" (structural failures from base validation plus missing sections) and "WARNING" (findings that leave the document deliverable: images without alt text, tables without explicit AST headers or with rows of different widths, code without indentation) keys.
+     """
+     report: dict[str, list[FindingTuple]] = {"BLOCKER": [], "WARNING": []}
+ 
+@@ -246,6 +240,7 @@ def audit_canonical_document(document: dict[str, Any]) -> dict[str, list[Finding
+     # Check whether images carry alt text (when the schema supports it).
+     def check_accessibility(blocks: list[dict[str, Any]]) -> None:
+         for block in blocks:
++            report["WARNING"].extend(_reading_findings(block))
+             if block.get("type") == "image" and not str(
+                 block.get("alt_text", block.get("text", "")) or ""
+             ).strip():
+@@ -366,6 +361,38 @@ def _indentation_lost(text: str) -> bool:
+     return not any(line.startswith((" ", "\t")) for line in candidate_lines)
+ 
+ 
++def _reading_findings(block: dict[str, Any]) -> list[FindingTuple]:
++    """What looks misread in ``block`` and is delivered as it was read.
++
++    Neither stops an export. Code without indentation is legitimate (imports, a
++    list of commands), and the text of a table whose rows span different widths
++    reaches every format.
++    """
++    block_id = block.get("id")
++    if block.get("type") == "code" and _indentation_lost(str(block.get("text") or "")):
++        return [Finding(MSG_INCONSISTENT_CODE_INDENT, block_id=block_id)]
++    table_ast = block.get("table_ast")
++    if block.get("type") != "table" or not isinstance(table_ast, dict):
++        return []
++    findings: list[FindingTuple] = []
++    for section_name in ("header", "body", "footer"):
++        section = table_ast.get(section_name)
++        if not isinstance(section, list):
++            continue
++        widths = effective_section_row_widths(section)
++        findings.extend(
++            Finding(
++                MSG_TABLE_AST_WIDTH_INCONSISTENT,
++                section_name=section_name,
++                block_id=block_id,
++                row_index=row_index,
++            )
++            for row_index, width in enumerate(widths)
++            if width != widths[0]
++        )
++    return findings
++
++
+ def _validate_table_block(block: dict[str, Any]) -> list[FindingTuple]:
+     """Validate the rows or table_ast payload of a single table block.
+ 
+@@ -440,8 +467,6 @@ def _validate_table_block(block: dict[str, Any]) -> list[FindingTuple]:
+                     )
+                 )
+                 continue
+-            row_widths = effective_section_row_widths(section)
+-            expected_width: int | None = None
+             for row_index, row in enumerate(section):
+                 if not isinstance(row, dict):
+                     errors.append(
+@@ -464,7 +489,6 @@ def _validate_table_block(block: dict[str, Any]) -> list[FindingTuple]:
+                         )
+                     )
+                     continue
+-                row_effective_width = row_widths[row_index]
+                 for col_index, cell in enumerate(cells):
+                     if not isinstance(cell, dict):
+                         errors.append(
+@@ -488,16 +512,5 @@ def _validate_table_block(block: dict[str, Any]) -> list[FindingTuple]:
+                                 col_index=col_index,
+                             )
+                         )
+-                if expected_width is None:
+-                    expected_width = row_effective_width
+-                elif row_effective_width != expected_width:
+-                    errors.append(
+-                        Finding(
+-                            MSG_TABLE_AST_WIDTH_INCONSISTENT,
+-                            section_name=section_name,
+-                            block_id=block_id,
+-                            row_index=row_index,
+-                        )
+-                    )
+ 
+     return errors
+diff --git a/libs/docstruct/tests/test_reading_findings.py b/libs/docstruct/tests/test_reading_findings.py
+new file mode 100644
+index 00000000..dbf95cfe
+--- /dev/null
++++ b/libs/docstruct/tests/test_reading_findings.py
+@@ -0,0 +1,147 @@
++"""Content that looks misread is delivered with a warning, and no text of it is lost (#1282, #1283)."""
++
++import html
++import json
++import re
++
++import pytest
++
++from docstruct.export.html import document_to_html
++from docstruct.export.pandoc_ast import build_pandoc_ast
++from docstruct.export.txt import document_to_txt_lines
++from docstruct.tables.ast import linearize_table_for_text, raw_rows_from_table_ast
++from docstruct.validation import (
++    MSG_INCONSISTENT_CODE_INDENT,
++    MSG_TABLE_AST_CELL_NO_TEXT,
++    MSG_TABLE_AST_NO_BODY,
++    MSG_TABLE_AST_WIDTH_INCONSISTENT,
++    audit_canonical_document,
++    validate_canonical_document,
++)
++
++
++def _row(*cells):
++    return {"cells": [cell if isinstance(cell, dict) else {"text": cell} for cell in cells]}
++
++
++def _document(**block):
++    return {
++        "schema_version": "1.0.0", "id": "d", "title": "Title", "language": "en",
++        "sections": [
++            {"id": "s", "title": "Section", "level": 1, "blocks": [{"id": "b", **block}], "children": []}
++        ],
++    }
++
++
++def _table(table_ast):
++    return _document(type="table", table_ast=table_ast, rows=raw_rows_from_table_ast(table_ast))
++
++
++#: Every cell has a text of its own, so a lost one is seen.
++UNEVEN = {
++    "span-past-the-row": {
++        "body": [_row("a1", "a2", {"text": "a3", "rowspan": 2}), _row("b1", "b2", "b3")]
++    },
++    "short-first-row": {"body": [_row("a1"), _row("b1", "b2", "b3"), _row("c1", "c2", "c3")]},
++    "short-middle-row": {"body": [_row("a1", "a2"), _row("b1"), _row("c1", "c2")]},
++    "wide-middle-rows": {
++        "body": [_row("a1", "a2"), _row("b1", "b2", "b3"), _row("c1", "c2", "c3")]
++    },
++    "uneven-under-a-header": {
++        "header": [_row("a1", "a2")], "body": [_row("b1", "b2", "b3"), _row("c1")]
++    },
++    "uneven-header": {
++        "header": [_row("a1", "a2", "a3"), _row("d1")], "body": [_row("b1", "b2"), _row("c1", "c2")]
++    },
++    "gap-under-a-header": {
++        "header": [_row("a1", {"text": "a2", "colspan": 2}, "a3")],
++        "body": [
++            _row("b1", {"text": "b2", "rowspan": 2}),
++            _row({"text": "c1", "colspan": 2}),
++            _row("d1", {"text": "d2", "colspan": 2}),
++        ],
++    },
++    "uneven-footer": {
++        "body": [_row("a1", "a2")], "footer": [_row("d1", "d2", "d3"), _row("e1")]
++    },
++}
++#: Each section is even, so the audit never refused these; TXT dropped the header.
++EVEN_SECTIONS = {
++    "narrow-header": {"header": [_row("a1", "a2")], "body": [_row("b1", "b2", "b3")]},
++    "wide-header": {
++        "header": [_row("a1", "a2", "a3"), _row("d1", "d2", "d3")], "body": [_row("b1", "b2")]
++    },
++}
++RENDERERS = {
++    "txt": lambda document: "\n".join(document_to_txt_lines(document)),
++    "html": lambda document: html.unescape(re.sub(r"<[^>]+>", " ", document_to_html(document))),
++    "docx": lambda document: json.dumps(build_pandoc_ast(document, target_format="docx")["blocks"]),
++    "pdf_ua": lambda document: json.dumps(build_pandoc_ast(document, target_format="pdf_ua")["blocks"]),
++}
++
++
++@pytest.mark.parametrize("format_name", RENDERERS)
++@pytest.mark.parametrize("name", [*UNEVEN, *EVEN_SECTIONS])
++def test_every_cell_reaches_every_format(name, format_name):
++    table = {**UNEVEN, **EVEN_SECTIONS}[name]
++    cells = [cell["text"] for section in table.values() for row in section for cell in row["cells"]]
++
++    text = RENDERERS[format_name](_table(table))
++
++    assert [cell for cell in cells if not re.search(rf"\b{cell}\b", text)] == []
++
++
++@pytest.mark.parametrize("name", UNEVEN)
++def test_uneven_rows_are_a_warning(name):
++    document = _table(UNEVEN[name])
++
++    report = audit_canonical_document(document)
++
++    assert report["BLOCKER"] == validate_canonical_document(document) == []
++    found = [kwargs for msgid, kwargs in report["WARNING"] if msgid == MSG_TABLE_AST_WIDTH_INCONSISTENT]
++    assert found and {item["block_id"] for item in found} == {"b"}
++
++
++def test_the_warning_names_the_rows_that_differ_from_the_first():
++    report = audit_canonical_document(_table(UNEVEN["short-middle-row"]))
++
++    assert (
++        MSG_TABLE_AST_WIDTH_INCONSISTENT, {"section_name": "body", "block_id": "b", "row_index": 1}
++    ) in report["WARNING"]
++
++
++@pytest.mark.parametrize("table, msgid", [
++    ({"header": [_row("a"), _row("b", "c")], "body": []}, MSG_TABLE_AST_NO_BODY),
++    ({"body": [_row("a"), {"cells": [{"text": None}, {"text": "b"}]}]}, MSG_TABLE_AST_CELL_NO_TEXT),
++])
++def test_a_malformed_table_still_blocks(table, msgid):
++    report = audit_canonical_document(_document(type="table", table_ast=table))
++
++    assert msgid in [finding for finding, _ in report["BLOCKER"]]
++
++
++def test_code_without_indentation_is_a_warning():
++    document = _document(type="code", text="import os\nimport sys\nimport json\nprint(os.name)")
++
++    report = audit_canonical_document(document)
++
++    assert report["BLOCKER"] == []
++    assert (MSG_INCONSISTENT_CODE_INDENT, {"block_id": "b"}) in report["WARNING"]
++
++
++def test_indented_code_has_no_warning():
++    document = _document(type="code", text="def f():\n    return 1\nprint(f())\nprint(2)")
++
++    assert audit_canonical_document(document) == {"BLOCKER": [], "WARNING": []}
++
++
++def test_a_header_that_labels_no_row_has_its_own_lines_in_txt():
++    assert linearize_table_for_text({"table_ast": EVEN_SECTIONS["wide-header"]}) == [
++        "a1 | a2 | a3", "d1 | d2 | d3", "Row 1: b1 | b2",
++    ]
++
++
++def test_a_header_that_labels_a_row_is_not_repeated():
++    table = {"header": [_row("a1", "a2")], "body": [_row("b1", "b2"), _row("c1")]}
++
++    assert linearize_table_for_text({"table_ast": table}) == ["Row 1: a1: b1; a2: b2", "Row 2: c1"]
+diff --git a/libs/docstruct/uv.lock b/libs/docstruct/uv.lock
+index 92bbd898..3e8e653e 100644
+--- a/libs/docstruct/uv.lock
++++ b/libs/docstruct/uv.lock
+@@ -4,7 +4,7 @@ requires-python = ">=3.11"
+ 
+ [[package]]
+ name = "acessilia-docstruct"
+-version = "0.6.4"
++version = "0.6.5"
+ source = { editable = "." }
+ 
+ [package.optional-dependencies]
+diff --git a/libs/sdk/CHANGELOG.md b/libs/sdk/CHANGELOG.md
+index 6e98a868..65f178ad 100644
+--- a/libs/sdk/CHANGELOG.md
++++ b/libs/sdk/CHANGELOG.md
+@@ -7,6 +7,8 @@ can see are recorded here, newest first.
+ 
+ ## Unreleased
+ 
++- **Changed** `read_normalization` also accepts `docstruct-text` 1.1.1 with
++  Docstruct 0.6.5, whose `norm_fix` is the one of 0.6.4 (#1282).
+ - **Removed** `acessilia_sdk.operations` (`formula`, `page_judge` and `fusion`,
+   with `Step`, `FormulaCrop` and the other result types) and the execution behind
+   the `formula` and `judge` commands (#639, #804). The SDK composes no document
+diff --git a/libs/sdk/CHANGELOG.pt-br.md b/libs/sdk/CHANGELOG.pt-br.md
+index 880dced5..8f52dbe9 100644
+--- a/libs/sdk/CHANGELOG.pt-br.md
++++ b/libs/sdk/CHANGELOG.pt-br.md
+@@ -7,6 +7,8 @@ para quem o usa ficam registradas aqui, das mais novas para as mais antigas.
+ 
+ ## Não lançado
+ 
++- **Alterado** `read_normalization` também aceita `docstruct-text` 1.1.1 com o
++  Docstruct 0.6.5, cujo `norm_fix` é o mesmo do 0.6.4 (#1282).
+ - **Removido** `acessilia_sdk.operations` (`formula`, `page_judge` e `fusion`,
+   com `Step`, `FormulaCrop` e os demais tipos de resultado) e a execução por trás
+   dos comandos `formula` e `judge` (#639, #804). O SDK não compõe mais operação
+diff --git a/libs/sdk/src/acessilia_sdk/toolbox/text_normalization.py b/libs/sdk/src/acessilia_sdk/toolbox/text_normalization.py
+index a56b5f7b..7b8b0013 100644
+--- a/libs/sdk/src/acessilia_sdk/toolbox/text_normalization.py
++++ b/libs/sdk/src/acessilia_sdk/toolbox/text_normalization.py
+@@ -24,13 +24,14 @@ PROVIDER_VERSION = "1.0.0"
+ DOCSTRUCT_VERSION = "0.5.8"
+ #: Accepted (provider version, Docstruct version) pairs. The set is closed: a pair
+ #: enters after its ``norm_fix`` is shown to give the same result as the others.
+-#: These three ship the same ``docstruct/text/norm_fix.py``, byte for byte. They are
+-#: the original pair, the one in use and the next one. Docstruct 0.6.0 has the same
++#: These four ship the same ``docstruct/text/norm_fix.py``, byte for byte. They are
++#: the original pair, the two published since and the next one. Docstruct 0.6.0 has the same
+ #: file; its pairs stay out by support policy, not because the result would differ.
+ SUPPORTED_RUNTIMES = (
+     (PROVIDER_VERSION, DOCSTRUCT_VERSION),
+     ("1.1.1", "0.6.3"),
+     ("1.1.1", "0.6.4"),
++    ("1.1.1", "0.6.5"),
+ )
+ MAX_TARGETS = TextNormalizationRequest._rule["properties"]["targets"]["maxItems"]
+ # Published adapter limit; it covers the complete serialized request, not text length.
+diff --git a/libs/sdk/tests/clients/test_text_normalization.py b/libs/sdk/tests/clients/test_text_normalization.py
+index 5f50883a..a08ed091 100644
+--- a/libs/sdk/tests/clients/test_text_normalization.py
++++ b/libs/sdk/tests/clients/test_text_normalization.py
+@@ -195,7 +195,7 @@ def runtime_response(batch, provider_version, docstruct, norm_fix):
+ 
+ @pytest.mark.parametrize(
+     "provider_version,docstruct",
+-    [("1.0.0", "0.5.8"), ("1.1.1", "0.6.3"), ("1.1.1", "0.6.4")],
++    [("1.0.0", "0.5.8"), ("1.1.1", "0.6.3"), ("1.1.1", "0.6.4"), ("1.1.1", "0.6.5")],
+ )
+ def test_supported_runtimes_are_accepted_and_recorded(provider_version, docstruct):
+     batch = normalization_batches([TextTarget("a", "text")])[0]
+@@ -218,7 +218,7 @@ def test_supported_runtimes_are_accepted_and_recorded(provider_version, docstruc
+         ("1.1.1", "0.6.4", "0.6.3"),
+         ("1.1.0", "0.6.3", "0.6.3"),
+         ("1.1.1", "0.6.0", "0.6.0"),
+-        ("1.1.1", "0.6.5", "0.6.5"),
++        ("1.1.1", "0.6.6", "0.6.6"),
+         ("", "0.6.4", "0.6.4"),
+         (None, "0.6.4", "0.6.4"),
+         ("1.1.1", "", ""),
+diff --git a/libs/sdk/uv.lock b/libs/sdk/uv.lock
+index d0a5190f..d2d04643 100644
+--- a/libs/sdk/uv.lock
++++ b/libs/sdk/uv.lock
+@@ -4,7 +4,7 @@ requires-python = ">=3.11"
+ 
+ [[package]]
+ name = "acessilia-docstruct"
+-version = "0.6.4"
++version = "0.6.5"
+ source = { editable = "../docstruct" }
+ 
+ [package.metadata]
+diff --git a/scripts/gen_locale_catalogs.py b/scripts/gen_locale_catalogs.py
+index fb63ff0a..580dee6b 100644
+--- a/scripts/gen_locale_catalogs.py
++++ b/scripts/gen_locale_catalogs.py
+@@ -362,8 +362,11 @@ from acessilia_core.manifest.models import (
+     MSG_UNKNOWN_PARENT,
+ )
+ from acessilia_core.pipeline.assembly_messages import (
++    MSG_CHECK_ORIGINAL_PAGES,
++    MSG_CODE_WITHOUT_INDENTATION,
+     MSG_LETTERHEAD_TEXT,
+     MSG_SCENE_TEXT_IN_PICTURE,
++    MSG_TABLES_WITH_UNEVEN_ROWS,
+     MSG_UNDESCRIBED_PICTURE_ALT,
+ )
+ from acessilia_core.pipeline.handlers import messages as handler_messages
+@@ -2459,6 +2462,30 @@ PLURAL_MESSAGES: tuple[tuple[tuple[str, str], dict[str, tuple[str, str]]], ...]
+             )
+         },
+     ),
++    (
++        MSG_TABLES_WITH_UNEVEN_ROWS,
++        {
++            "pt_BR": (
++                "{count} tabela foi entregue como foi lida, com linhas de larguras diferentes: "
++                "uma célula pode estar sob a coluna errada.",
++                "{count} tabelas foram entregues como foram lidas, com linhas de larguras diferentes: "
++                "uma célula pode estar sob a coluna errada.",
++            )
++        },
++    ),
++    (
++        MSG_CODE_WITHOUT_INDENTATION,
++        {
++            "pt_BR": (
++                "{count} bloco de código foi entregue sem recuo, que pode ter se perdido na leitura.",
++                "{count} blocos de código foram entregues sem recuo, que pode ter se perdido na leitura.",
++            )
++        },
++    ),
++    (
++        MSG_CHECK_ORIGINAL_PAGES,
++        {"pt_BR": ("Confira a página {pages} do original.", "Confira as páginas {pages} do original.")},
++    ),
+     (
+         LOG_PDDL_VISION_RETRY_PASS_PICTURES,
+         {
+diff --git a/tests/fixtures/function_complexity_allowlist.json b/tests/fixtures/function_complexity_allowlist.json
+index 9e8ed345..10fc50d0 100644
+--- a/tests/fixtures/function_complexity_allowlist.json
++++ b/tests/fixtures/function_complexity_allowlist.json
+@@ -134,8 +134,8 @@
+       "complexity": 18
+     },
+     "libs/docstruct/src/docstruct/validation.py::_validate_table_block": {
+-      "lines": 135,
+-      "complexity": 31
++      "lines": 121,
++      "complexity": 29
+     },
+     "libs/docstruct/src/docstruct/validation.py::audit_canonical_document.check_accessibility": {
+       "complexity": 17
+diff --git a/tests/test_pending_fixes.py b/tests/test_pending_fixes.py
+index 4468044d..29fcd4d9 100644
+--- a/tests/test_pending_fixes.py
++++ b/tests/test_pending_fixes.py
+@@ -276,19 +276,23 @@ async def test_email_delivery_status_does_not_lose_download(
+ 
+ 
+ @pytest.mark.asyncio
+-async def test_result_email_reports_open_obligations_of_a_delivered_document(
++async def test_result_email_reports_what_a_delivered_document_left_open(
+     isolated_runtime, monkeypatch, tmp_path, fake_pdf_ua_audit
+ ):
+-    """A block dropped by fusion is delivered without it; the e-mail says so."""
++    """A block dropped by fusion, or one that looks misread, is delivered; the e-mail says so."""
+     source = tmp_path / "doc.pdf"
+     source.write_bytes(b"%PDF")
+     job_store.save_request("open", "capability", {}, {"status": "queued"})
+     summary = "Open obligations: rescue-omitted-block (page 3)"
++    flat_code = {
++        "id": "c", "type": "code", "text": "import os\nimport sys\nimport json\nimport re",
++        "source_location": {"page_number": 22},
++    }
+ 
+     async def process(*a, **kw):
+         return {
+             "title": "Example",
+-            "sections": [],
++            "sections": [{"id": "s", "title": "S", "level": 1, "blocks": [flat_code]}],
+             "metadata": {"pddl_unsatisfied_summary": summary},
+         }
+ 
+@@ -318,7 +322,8 @@ async def test_result_email_reports_open_obligations_of_a_delivered_document(
+         await executor.run(worker.ApiJob("open", source, "doc.pdf", email="test@example.invalid"))
+     finally:
+         executor._executor.shutdown(wait=True)
+-    assert warnings == [summary]
++    assert warnings[0] == summary
++    assert len(warnings) == 2 and "22" in warnings[1]
+ 
+ 
+ def test_terminal_job_is_not_overwritten_by_delayed_cancel(isolated_runtime):
+diff --git a/uv.lock b/uv.lock
+index 244166e6..59265bb2 100644
+--- a/uv.lock
++++ b/uv.lock
+@@ -84,7 +84,7 @@ provides-extras = ["dev"]
+ 
+ [[package]]
+ name = "acessilia-core"
+-version = "0.3.76"
++version = "0.3.77"
+ source = { editable = "libs/core" }
+ dependencies = [
+     { name = "acessilia-docstruct" },
+@@ -119,7 +119,7 @@ provides-extras = ["dev"]
+ 
+ [[package]]
+ name = "acessilia-docstruct"
+-version = "0.6.4"
++version = "0.6.5"
+ source = { editable = "libs/docstruct" }
+ 
+ [package.metadata]
+-- 
+2.43.0
+
