@@ -3,7 +3,11 @@
 import pytest
 
 from acessilia_core.config import EXTRACTION_PROVIDERS
-from acessilia_sdk.toolbox.capabilities import provider_default
+from acessilia_sdk.toolbox.capabilities import (
+    PROVIDER_DEFAULTS,
+    ROUTE_PROVIDER_DEFAULTS,
+    provider_default,
+)
 from backend.config.settings import Settings
 
 
@@ -63,13 +67,37 @@ def test_the_service_refuses_to_start_with_another_extraction_provider(
 
 
 @pytest.mark.parametrize("variable,attribute", EXTRACTION)
-@pytest.mark.parametrize("provider", ["docling", "mineru", ""])
+@pytest.mark.parametrize("provider", ["docling", "mineru"])
 def test_the_service_starts_with_an_accepted_extraction_provider(start, variable, attribute, provider):
     assert getattr(start(**{variable: provider}), attribute) == provider
 
 
+EXTRACTION_DEFAULTS = [
+    ("TOOLBOX_PROVIDER", "toolbox_provider", provider_default("toolbox_provider")),
+    ("FUSION_SECONDARY_PROVIDER", "fusion_secondary_provider", "mineru"),
+]
+
+
+@pytest.mark.parametrize("variable,attribute,default", EXTRACTION_DEFAULTS)
+def test_an_empty_extraction_provider_resolves_to_its_default(start, variable, attribute, default):
+    """#1273: ``VAR=`` in ``.env`` means the default, as it does for the SDK clients."""
+    assert getattr(start(**{variable: ""}), attribute) == default
+
+
+@pytest.mark.parametrize(
+    "attribute,default",
+    [*PROVIDER_DEFAULTS.items(), *ROUTE_PROVIDER_DEFAULTS.items()],
+)
+def test_an_empty_toolbox_provider_resolves_to_its_default(monkeypatch, tmp_path, attribute, default):
+    """#1273: every ``TOOLBOX_*_PROVIDER`` read by ``Settings`` resolves an empty value."""
+    monkeypatch.setenv(attribute.upper(), "")
+    configured = Settings(
+        temp_dir=tmp_path / "temp", data_dir=tmp_path / "data", logs_dir=tmp_path / "logs"
+    )
+    assert getattr(configured, attribute) == default
+
+
 def test_the_default_extraction_provider_is_accepted():
-    """An empty value means this default."""
     assert provider_default("toolbox_provider") in EXTRACTION_PROVIDERS
 
 

@@ -595,6 +595,8 @@ enriquecimento e não entra no problema de planejamento.
 
 Definidas em `backend/config/settings.py` e documentadas em `.env.example`:
 
+Uma variável de provider vazia (por exemplo `TOOLBOX_PROVIDER=`) usa o padrão listado abaixo, em todas as `TOOLBOX_*_PROVIDER` e em `FUSION_SECONDARY_PROVIDER`.
+
 | Variável | Padrão | Descrição |
 |---|---|---|
 | `TOOLBOX_BASE_URL` | `http://localhost:8002` | URL base do serviço; em produção, o balanceador na frente das réplicas (ADR-0006) |
