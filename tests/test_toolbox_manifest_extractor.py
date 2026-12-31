@@ -273,7 +273,7 @@ def test_dual_extraction_uses_mineru_when_the_secondary_provider_is_empty(
     mock_client.extract_structure = AsyncMock(return_value=SAMPLE_TOOLBOX_RESPONSE)
     secondary_response = deepcopy(SAMPLE_TOOLBOX_RESPONSE)
     secondary_response["provider"] = "mineru"
-    secondary_response["document"]["elements"][1]["text"] += " Conteúdo divergente."
+    secondary_response["document"]["elements"][1]["text"] += " Divergent content."
     route = respx_mock.post(
         "http://toolbox.test/v1/capabilities/document.structure.extract:execute"
     ).mock(return_value=httpx.Response(200, json=secondary_response))
