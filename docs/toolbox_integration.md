@@ -587,6 +587,8 @@ enter the planning problem.
 
 Defined in `backend/config/settings.py` and documented in `.env.example`:
 
+An empty provider variable (for example `TOOLBOX_PROVIDER=`) uses the default listed below, for every `TOOLBOX_*_PROVIDER` and for `FUSION_SECONDARY_PROVIDER`.
+
 | Variable | Default | Description |
 |---|---|---|
 | `TOOLBOX_BASE_URL` | `http://localhost:8002` | Service base URL; in production, the load balancer in front of the replicas (ADR-0006) |

@@ -272,7 +272,7 @@ class Settings:
     # "dual": extrai com dois providers e funde via docstruct.fusion.
     fusion_mode: str = field(default_factory=lambda: os.getenv("FUSION_MODE", "single"))
     fusion_secondary_provider: str = field(
-        default_factory=lambda: os.getenv("FUSION_SECONDARY_PROVIDER", "mineru")
+        default_factory=lambda: _provider_from_env("FUSION_SECONDARY_PROVIDER", "mineru")
     )
     # Pages per document the VLM judge may adjudicate in dual fusion: the
     # deterministic router settles the rest, and 0 turns the judge off.
@@ -298,10 +298,7 @@ class Settings:
         )
     )
     toolbox_fusion_candidate_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_FUSION_CANDIDATE_PROVIDER",
-            provider_default("toolbox_fusion_candidate_provider"),
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_FUSION_CANDIDATE_PROVIDER", provider_default("toolbox_fusion_candidate_provider"))
     )
 
     # Acessilia Toolbox settings
@@ -317,148 +314,91 @@ class Settings:
     # With AI_CLIENT=toolbox, the Toolbox VLM provider that serves the agents'
     # chats through the Toolbox VLM gateway (docs/adr/0012).
     toolbox_vlm_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_VLM_PROVIDER", provider_default("toolbox_vlm_provider")
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_VLM_PROVIDER", provider_default("toolbox_vlm_provider"))
     )
     # Structural extraction keeps the historical TOOLBOX_PROVIDER variable for
     # backward compatibility. Specialized capabilities use providers bound to
     # their own contracts in the Toolbox registry. Every default comes from
     # libs/sdk/src/acessilia_sdk/toolbox/capabilities.py.
     toolbox_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_PROVIDER", provider_default("toolbox_provider")
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_PROVIDER", provider_default("toolbox_provider"))
     )
     toolbox_layout_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_LAYOUT_PROVIDER", provider_default("toolbox_layout_provider")
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_LAYOUT_PROVIDER", provider_default("toolbox_layout_provider"))
     )
     toolbox_pdf_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_PDF_PROVIDER", provider_default("toolbox_pdf_provider")
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_PDF_PROVIDER", provider_default("toolbox_pdf_provider"))
     )
     toolbox_math_recognize_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_MATH_RECOGNIZE_PROVIDER",
-            provider_default("toolbox_math_recognize_provider"),
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_MATH_RECOGNIZE_PROVIDER", provider_default("toolbox_math_recognize_provider"))
     )
     # ``math.recognize@2`` has its own key, so choosing its provider never moves
     # the ``@1`` default above (#1131, C-08).
     toolbox_math_recognize_v2_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER",
-            provider_default("toolbox_math_recognize_v2_provider"),
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_MATH_RECOGNIZE_V2_PROVIDER", provider_default("toolbox_math_recognize_v2_provider"))
     )
     toolbox_math_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_MATH_PROVIDER", provider_default("toolbox_math_provider")
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_MATH_PROVIDER", provider_default("toolbox_math_provider"))
     )
     toolbox_ocr_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_OCR_PROVIDER", provider_default("toolbox_ocr_provider")
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_OCR_PROVIDER", provider_default("toolbox_ocr_provider"))
     )
     toolbox_page_ocr_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_PAGE_OCR_PROVIDER", provider_default("toolbox_page_ocr_provider")
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_PAGE_OCR_PROVIDER", provider_default("toolbox_page_ocr_provider"))
     )
     toolbox_adjudicate_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_ADJUDICATE_PROVIDER", provider_default("toolbox_adjudicate_provider")
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_ADJUDICATE_PROVIDER", provider_default("toolbox_adjudicate_provider"))
     )
     toolbox_table_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_TABLE_PROVIDER", provider_default("toolbox_table_provider")
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_TABLE_PROVIDER", provider_default("toolbox_table_provider"))
     )
     toolbox_orientation_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_ORIENTATION_PROVIDER", provider_default("toolbox_orientation_provider")
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_ORIENTATION_PROVIDER", provider_default("toolbox_orientation_provider"))
     )
     toolbox_media_inspect_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_MEDIA_INSPECT_PROVIDER",
-            provider_default("toolbox_media_inspect_provider"),
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_MEDIA_INSPECT_PROVIDER", provider_default("toolbox_media_inspect_provider"))
     )
     toolbox_text_normalize_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_TEXT_NORMALIZE_PROVIDER",
-            provider_default("toolbox_text_normalize_provider"),
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_TEXT_NORMALIZE_PROVIDER", provider_default("toolbox_text_normalize_provider"))
     )
     toolbox_unicode_repair_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_UNICODE_REPAIR_PROVIDER",
-            provider_default("toolbox_unicode_repair_provider"),
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_UNICODE_REPAIR_PROVIDER", provider_default("toolbox_unicode_repair_provider"))
     )
     # The dual-source comparisons (#1130, document.fusion.compare@1). Its own
     # key, not the extraction's: the capability compares what the extractors
     # produced and is never the source of either side.
     toolbox_fusion_compare_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_FUSION_COMPARE_PROVIDER",
-            provider_default("toolbox_fusion_compare_provider"),
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_FUSION_COMPARE_PROVIDER", provider_default("toolbox_fusion_compare_provider"))
     )
     toolbox_structure_repair_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_STRUCTURE_REPAIR_PROVIDER",
-            provider_default("toolbox_structure_repair_provider"),
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_STRUCTURE_REPAIR_PROVIDER", provider_default("toolbox_structure_repair_provider"))
     )
     # The arrangement of the extracted structure before planning (#804 F1a).
     toolbox_structure_arrange_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_STRUCTURE_ARRANGE_PROVIDER",
-            provider_default("toolbox_structure_arrange_provider"),
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_STRUCTURE_ARRANGE_PROVIDER", provider_default("toolbox_structure_arrange_provider"))
     )
     # The visual-text analysis and the table computations the Core used to run
     # locally (#1135, document.visual.context@1 and document.table.normalize@1).
     # Their own keys: the docstruct compositions are not the extraction's.
     toolbox_visual_context_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_VISUAL_CONTEXT_PROVIDER",
-            provider_default("toolbox_visual_context_provider"),
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_VISUAL_CONTEXT_PROVIDER", provider_default("toolbox_visual_context_provider"))
     )
     toolbox_table_normalize_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_TABLE_NORMALIZE_PROVIDER",
-            provider_default("toolbox_table_normalize_provider"),
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_TABLE_NORMALIZE_PROVIDER", provider_default("toolbox_table_normalize_provider"))
     )
     # The inline math marking the Core used to run locally (#1132,
     # document.math.mark_inline@1), served by the docstruct-math composition.
     # Its own key: it is neither the extraction's nor the formula OCR's.
     toolbox_inline_math_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_INLINE_MATH_PROVIDER",
-            provider_default("toolbox_inline_math_provider"),
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_INLINE_MATH_PROVIDER", provider_default("toolbox_inline_math_provider"))
     )
     toolbox_pdf_ua_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_PDF_UA_PROVIDER", provider_default("toolbox_pdf_ua_provider")
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_PDF_UA_PROVIDER", provider_default("toolbox_pdf_ua_provider"))
     )
     # Spoken audio (MP3) is synthesized only by the Toolbox
     # (audio.synthesize@1); there is no local fallback (docs/adr/0003).
     toolbox_audio_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_AUDIO_PROVIDER", provider_default("toolbox_audio_provider")
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_AUDIO_PROVIDER", provider_default("toolbox_audio_provider"))
     )
     # PDF/UA is rendered only by the Toolbox (pinned Pandoc + TeX Live); there
     # is no local fallback (docs/adr/0003). When false, the format is skipped.
@@ -489,10 +429,7 @@ class Settings:
         )
     )
     toolbox_pdf_validate_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_PDF_VALIDATE_PROVIDER",
-            provider_default("toolbox_pdf_validate_provider"),
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_PDF_VALIDATE_PROVIDER", provider_default("toolbox_pdf_validate_provider"))
     )
     # The PDF/UA is audited with veraPDF on the Toolbox (pdf.validate.pdf_ua)
     # and the result e-mail summarizes it. When false, no audit is made.
@@ -545,10 +482,7 @@ class Settings:
     # TXT and HTML are rendered only by the Toolbox and every job delivers them,
     # so there is no switch: without the capability the job fails.
     toolbox_canonical_export_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_CANONICAL_EXPORT_PROVIDER",
-            provider_default("toolbox_canonical_export_provider"),
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_CANONICAL_EXPORT_PROVIDER", provider_default("toolbox_canonical_export_provider"))
     )
     # Twice the capability's timeout_hint_seconds (60).
     toolbox_canonical_export_timeout_seconds: int = field(
@@ -558,10 +492,7 @@ class Settings:
     )
     # Every document is assembled by the Toolbox, so there is no switch here either.
     toolbox_canonical_prepare_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_CANONICAL_PREPARE_PROVIDER",
-            provider_default("toolbox_canonical_prepare_provider"),
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_CANONICAL_PREPARE_PROVIDER", provider_default("toolbox_canonical_prepare_provider"))
     )
     # Twice the capability's timeout_hint_seconds (30).
     toolbox_canonical_prepare_timeout_seconds: int = field(
@@ -570,9 +501,7 @@ class Settings:
         )
     )
     toolbox_docx_provider: str = field(
-        default_factory=lambda: os.getenv(
-            "TOOLBOX_DOCX_PROVIDER", provider_default("toolbox_docx_provider")
-        )
+        default_factory=lambda: _provider_from_env("TOOLBOX_DOCX_PROVIDER", provider_default("toolbox_docx_provider"))
     )
     # DOCX is rendered only by the Toolbox (pinned Pandoc); there is no local
     # fallback (docs/adr/0003). When false, the format is skipped.
@@ -1041,6 +970,16 @@ class Settings:
     @property
     def db_path(self) -> Path:
         return self.data_dir / "history.db"
+
+
+def _provider_from_env(env_var: str, default: str) -> str:
+    """The provider named by ``env_var``, or ``default`` when it is unset or empty.
+
+    ``TOOLBOX_PROVIDER=`` in a ``.env`` is "the default" to the SDK clients;
+    resolving it here keeps readiness and dual extraction seeing the same
+    provider instead of an empty id.
+    """
+    return os.getenv(env_var) or default
 
 
 def _default_extensions() -> set[str]:

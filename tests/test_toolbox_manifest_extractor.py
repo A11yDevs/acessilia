@@ -245,6 +245,56 @@ def test_dual_mode_attaches_page_evidence_without_replacing_manifest(
     assert json.loads(stored) == {"provider": "mineru", "document": secondary_response}
 
 
+def test_dual_extraction_uses_mineru_when_the_secondary_provider_is_empty(
+    mock_client, monkeypatch, tmp_path, respx_mock
+):
+    """#1273: an empty FUSION_SECONDARY_PROVIDER resolves to mineru, not docling."""
+    import httpx
+
+    from backend.config.core_config import core_config_from_settings
+    from backend.config.settings import Settings
+
+    for variable in ("TOOLBOX_PROVIDER", "FUSION_SECONDARY_PROVIDER"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("TOOLBOX_BASE_URL", "http://toolbox.test")
+    monkeypatch.setenv("TOOLBOX_BASE_URLS", "")
+    monkeypatch.setenv("TOOLBOX_PROVIDER", "")
+    monkeypatch.setenv("FUSION_MODE", "dual")
+    monkeypatch.setenv("FUSION_SECONDARY_PROVIDER", "")
+    configured = Settings(
+        temp_dir=tmp_path / "temp",
+        data_dir=tmp_path / "data",
+        logs_dir=tmp_path / "logs",
+    )
+    config = core_config_from_settings(configured)
+    assert config.toolbox.providers["toolbox_provider"] == "docling"
+    assert config.fusion.secondary_provider == "mineru"
+
+    mock_client.extract_structure = AsyncMock(return_value=SAMPLE_TOOLBOX_RESPONSE)
+    secondary_response = deepcopy(SAMPLE_TOOLBOX_RESPONSE)
+    secondary_response["provider"] = "mineru"
+    secondary_response["document"]["elements"][1]["text"] += " Conteúdo divergente."
+    route = respx_mock.post(
+        "http://toolbox.test/v1/capabilities/document.structure.extract:execute"
+    ).mock(return_value=httpx.Response(200, json=secondary_response))
+
+    from dataclasses import replace
+
+    result = ToolboxManifestExtractor(client=mock_client).extract(
+        FIXTURE_PDF,
+        fusion=config.fusion,
+        toolbox=replace(config.toolbox, use_artifact_store=False, use_remote_cache=False),
+        paths=config.paths,
+        operations=None,
+    )
+
+    assert route.called
+    assert b'name="provider"\r\n\r\nmineru' in route.calls[0].request.content
+    assert result.configuration["fusion"]["status"] == "complete"
+    assert result.configuration["fusion"]["providers"] == ["docling", "mineru"]
+    assert result.configuration["toolbox_provider"] == "docling"
+
+
 @pytest.mark.parametrize("apply_routes", [True, False])
 def test_dual_mode_takes_the_page_the_router_sends_to_mineru(
     mock_client, monkeypatch, apply_routes

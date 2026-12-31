@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from backend.api import worker
 from backend.api.limiter import limiter
 from backend.api.routes import health, jobs
-from backend.config.settings import settings
+from backend.config.settings import Settings, settings
 from tests.readiness_support import export_readiness
 
 
@@ -104,6 +104,69 @@ async def test_readiness_probes_each_structural_provider_with_the_toolbox_key(mo
         "/v1/providers/mineru/health",
     ]
     assert set(paths[4:]) == {"/v1/capabilities", "/v1/providers", "/v1/ready"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "environment,expected_paths",
+    [
+        (
+            {"TOOLBOX_PROVIDER": "", "FUSION_MODE": "single"},
+            ["/v1/providers/docling/health"],
+        ),
+        (
+            {"FUSION_MODE": "dual", "FUSION_SECONDARY_PROVIDER": ""},
+            ["/v1/providers/docling/health", "/v1/providers/mineru/health"],
+        ),
+    ],
+    ids=["primary-empty", "secondary-empty"],
+)
+async def test_readiness_probes_the_default_providers_for_empty_extraction_settings(
+    monkeypatch, tmp_path, environment, expected_paths
+):
+    """#1273: an empty provider variable is the default, so /ready never asks /v1/providers//health."""
+    for variable in ("TOOLBOX_PROVIDER", "FUSION_SECONDARY_PROVIDER"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("TOOLBOX_BASE_URL", "http://toolbox.test")
+    monkeypatch.setenv("TOOLBOX_BASE_URLS", "")
+    for variable, value in environment.items():
+        monkeypatch.setenv(variable, value)
+    configured = Settings(
+        temp_dir=tmp_path / "temp",
+        data_dir=tmp_path / "data",
+        logs_dir=tmp_path / "logs",
+    )
+    requests = []
+    original = httpx.AsyncClient
+
+    def upstream(request):
+        requests.append(request.url.path)
+        published = export_readiness(request.url.path)
+        if published is not None:
+            return published
+        provider = request.url.path.split("/")[-2]
+        return httpx.Response(200, json={"provider": provider, "healthy": True})
+
+    monkeypatch.setattr(health.settings, "toolbox_base_url", configured.toolbox_base_url)
+    monkeypatch.setattr(health.settings, "toolbox_base_urls", configured.toolbox_base_urls)
+    monkeypatch.setattr(health.settings, "toolbox_api_key", "test-key")
+    monkeypatch.setattr(health.settings, "toolbox_provider", configured.toolbox_provider)
+    monkeypatch.setattr(health.settings, "fusion_mode", configured.fusion_mode)
+    monkeypatch.setattr(
+        health.settings,
+        "fusion_secondary_provider",
+        configured.fusion_secondary_provider,
+    )
+    monkeypatch.setattr(
+        health.httpx,
+        "AsyncClient",
+        lambda **kw: original(transport=httpx.MockTransport(upstream), **kw),
+    )
+    response = await health.ready()
+    assert response.status_code == 200
+    assert "/v1/providers//health" not in requests
+    health_paths = [path for path in requests if path.endswith("/health")]
+    assert all(path in health_paths for path in expected_paths)
 
 
 @pytest.mark.asyncio
