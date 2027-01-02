@@ -25,6 +25,8 @@ Toolbox that answers, or fails where a case says so.
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from tests.differential import jsonio
@@ -35,10 +37,45 @@ CASE_NAMES = sorted(path.parent.name for path in CASES.glob("*/case.json"))
 LABELS = sorted(path.name for path in REFERENCES.iterdir() if path.is_dir() and not path.name.startswith("."))
 
 
+def _saveable(case: str, outcome: dict) -> dict:
+    """``outcome`` once it is known to be valid JSON (#1026).
+
+    The comparison runs in memory: a value no JSON file can hold (``NaN``,
+    ``Infinity``, an object of another type) would reach it unnoticed. The
+    check writes nothing and leaves the comparator and the references as
+    they are.
+    """
+    try:
+        jsonio.dumps(outcome)
+    except (TypeError, ValueError) as error:
+        pytest.fail(f"{case}: the run cannot be saved as JSON: {error}")
+    return outcome
+
+
 @pytest.fixture(scope="module")
 def runs() -> dict[str, dict]:
     """Each case run once on this tree, shared by every reference."""
-    return {name: run_case(CASES / name / "case.json") for name in CASE_NAMES}
+    return {
+        name: _saveable(name, run_case(CASES / name / "case.json"))
+        for name in CASE_NAMES
+    }
+
+
+@pytest.mark.parametrize(
+    "value",
+    [float("nan"), float("inf"), float("-inf")],
+    ids=["nan", "infinity", "minus-infinity"],
+)
+def test_a_run_that_cannot_be_saved_fails_before_the_comparison(monkeypatch, value) -> None:
+    """The fixture checks the whole result, not only ``canonical``, which is
+    all the comparison reads."""
+    outcome = {"canonical": {"sections": []}, "converted": {"a = b": value}}
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "CASE_NAMES", ["synthetic"])
+    monkeypatch.setattr(module, "run_case", lambda case_path: outcome)
+
+    with pytest.raises(pytest.fail.Exception, match="synthetic: the run cannot be saved as JSON: .*float"):
+        runs.__wrapped__()
 
 
 def _reference(label: str, case: str) -> dict:
