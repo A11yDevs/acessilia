@@ -12,6 +12,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import Any
 
+from docstruct.export.markdown import render_table
 from docstruct.fusion.adjudication import decide_v1
 from docstruct.fusion.convert import block_to_diff
 from docstruct.fusion.differ import merge_blocks
@@ -20,6 +21,7 @@ from docstruct.fusion.page_select import page_norm, ratio
 from docstruct.fusion.repetition import guard_page, token_norm
 from docstruct.fusion.types import DiffBlock
 from docstruct.policy import FusionPolicy
+from docstruct.tables.ast import table_ast_from_block
 from docstruct.types import CanonicalBlock
 
 _rapidfuzz_fuzz: Any
@@ -94,6 +96,8 @@ def element_to_canonical_block(
     """Convert a processing-manifest element dict into a canonical block dict."""
     element_type = str(element.get("type", "")).lower() or "paragraph"
     text = (element.get("text") or "").strip()
+    source_metadata = element.get("metadata")
+    table_ast = source_metadata.get("table_ast") if isinstance(source_metadata, dict) else None
     block: dict[str, Any] = {
         "type": element_type,
         "text": text,
@@ -101,6 +105,10 @@ def element_to_canonical_block(
             "reading_order": element.get("reading_order") or 0,
             "page_size": element.get("page_size"),
             "coord_origin": element.get("coord_origin") or "",
+            # Keep the structured table payload alongside its text projection.
+            # Empty-text tables still participate in page routing and must be
+            # recoverable by callers that materialize the fused result.
+            **({"table_ast": table_ast} if table_ast is not None else {}),
         },
     }
     bbox = _extract_element_bbox(element)
@@ -151,15 +159,26 @@ def page_content_signature(
 def _canonical_to_diff(block: dict[str, Any]) -> DiffBlock:
     bbox = block.get("bbox")
     metadata = block.get("metadata", {})
+    text = block["text"]
+    table_ast = metadata.get("table_ast")
+    if not text and block.get("type") == "table" and isinstance(table_ast, dict):
+        normalized_ast = table_ast_from_block({"table_ast": table_ast})
+        if normalized_ast is not None:
+            text = render_table({"table_ast": normalized_ast})
     canonical = CanonicalBlock(
         id=str(metadata.get("reading_order", 0)),
         type=block["type"],
-        text=block["text"],
+        text=text,
         bbox=tuple(bbox) if bbox else None,
         page_index=block.get("page_index"),
         metadata=metadata,
     )
     return block_to_diff(canonical)
+
+
+def _page_diff_blocks(blocks: list[dict[str, Any]]) -> list[DiffBlock]:
+    """Convert page blocks and omit entries with no usable text projection."""
+    return [diff for block in blocks if (diff := _canonical_to_diff(block)).md.strip()]
 
 
 def _guard_references(
@@ -320,8 +339,8 @@ def _fuse_page(
     secondary_provider: str,
     policy: FusionPolicy,
 ) -> tuple[list[tuple[int, str]], Counter[str], dict[str, Any]]:
-    d_blocks = [_canonical_to_diff(block) for block in primary_page if block["text"]]
-    m_blocks = [_canonical_to_diff(block) for block in secondary_page if block["text"]]
+    d_blocks = _page_diff_blocks(primary_page)
+    m_blocks = _page_diff_blocks(secondary_page)
     m_pics = [
         diff.box
         for block in secondary_page

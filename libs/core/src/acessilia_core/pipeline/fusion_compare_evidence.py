@@ -87,12 +87,24 @@ def decide(
     successful operation also clears a marker an earlier attempt of the same
     targets left behind.
     """
-    records = None if ports is None else ports.capability_records
-    record_decisions(records, outcome.decisions(applied=applied, reason=reason))
-    outcome.mark_failure(manifest)
+    record_compare_decision(manifest, outcome, applied=applied, reason=reason, ports=ports)
     return compare_telemetry(
         manifest, obligation_id, outcome, detail=detail, data_dir=data_dir
     )
+
+
+def record_compare_decision(
+    manifest: ProcessingManifest,
+    outcome: CompareOutcome,
+    *,
+    applied: str,
+    reason: str | None,
+    ports: RunPorts | None,
+) -> None:
+    """Record the applied state and update the manifest's retry marker."""
+    records = None if ports is None else ports.capability_records
+    record_decisions(records, outcome.decisions(applied=applied, reason=reason))
+    outcome.mark_failure(manifest)
 
 
 def failure_result(
@@ -135,4 +147,4 @@ def failure_result(
     )
 
 
-__all__ = ["compare_telemetry", "decide", "failure_result"]
+__all__ = ["compare_telemetry", "decide", "failure_result", "record_compare_decision"]

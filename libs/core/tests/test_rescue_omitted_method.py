@@ -41,8 +41,10 @@ from acessilia_core.manifest.models import (
 )
 from acessilia_core.pipeline.enrichment import inline_math as inline_math_stage
 from acessilia_core.pipeline.fusion_compare_answers import RescueInsertion
+from acessilia_core.pipeline.fusion_compare_wire import MAX_ELEMENT_ID_LENGTH
 from acessilia_core.pipeline.handlers.registry import METHOD_HANDLERS
 from acessilia_core.pipeline.handlers.rescue import (
+    _build_rescued_element,
     _handle_rescue_omitted_method,
     _planned_rescues,
     _primary_elements,
@@ -265,6 +267,28 @@ def test_invalid_primary_row_is_reported_without_rescue(tmp_path, fusion_compare
     result = _rescue(manifest)
 
     _assert_unreadable_result(manifest, result, before, fusion_compare)
+
+
+def test_diagnostic_artifact_write_failure_keeps_unreadable_result(
+    tmp_path, fusion_compare, monkeypatch
+):
+    manifest = _hierarchy_manifest(tmp_path, [_invalid_primary_row("d-bad", 1)])
+    before = manifest.model_dump()
+
+    def fail_write(*args, **kwargs):
+        raise OSError("disk unavailable")
+
+    monkeypatch.setattr(
+        "acessilia_core.pipeline.handlers.rescue.write_atomic_artifact", fail_write
+    )
+    result = _rescue(manifest)
+
+    assert result.success is False
+    assert result.validated is False
+    assert "unreadable" in (result.message or "").lower()
+    assert result.artifacts == []
+    assert manifest.model_dump() == before
+    assert fusion_compare.requests == []
 
 
 def test_secondary_keeps_raw_rows_and_filters_them_for_consumers(tmp_path):
@@ -820,6 +844,54 @@ def test_a_failure_on_one_page_leaves_every_page_unchanged(tmp_path):
     assert not result.success
     assert "Pages 2 came from mineru" in result.message
     assert manifest.model_dump() == before
+
+
+def test_evidence_write_failure_leaves_manifest_unchanged_and_retry_rescues(
+    tmp_path, monkeypatch
+):
+    """Persisting comparison evidence must precede committing the splice."""
+    from unittest.mock import Mock
+
+    from acessilia_core.pipeline import fusion_compare_evidence
+
+    manifest = _routed_page(tmp_path)
+    before = manifest.model_dump()
+    config = core_config(document={"legacy_unicode_repair": "off"})
+    ports = RunPorts.none()
+    records = Mock()
+    object.__setattr__(ports, "capability_records", records)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            fusion_compare_evidence, "write_atomic_artifact",
+            Mock(side_effect=OSError("injected evidence write failure")),
+        )
+        with pytest.raises(OSError, match="injected evidence write failure"):
+            _handle_rescue_omitted_method(manifest, "o-1", config=config, ports=ports)
+    assert manifest.model_dump() == before
+    records.record.assert_not_called()
+
+    result = _handle_rescue_omitted_method(manifest, "o-1", config=config, ports=ports)
+
+    assert result.success, result.message
+    assert _texts(manifest).count(LOST) == 1
+    records.record.assert_called_once()
+    decision = records.record.call_args.args[0]
+    assert (decision["applied"], decision["reason"]) == ("adopted", "restored")
+    validate_delivered_manifest(manifest)
+
+
+def test_executor_records_the_successful_rescue_on_the_live_obligation(tmp_path):
+    manifest = _routed_page(tmp_path)
+    _, plan = PlannerAgent().plan(manifest, selected_roots=["o-1"])
+
+    updated, _ = build_orchestrator(max_replans=0).executor.execute(plan, manifest)
+
+    obligation = next(item for item in updated.obligations if item.id == "o-1")
+    assert obligation.status == "satisfied"
+    [attempt] = obligation.attempts
+    assert attempt.status == "succeeded"
+    assert attempt.method == "rescue-omitted"
+    assert _texts(updated).count(LOST) == 1
 
 
 def test_invalid_answer_on_one_page_does_not_partially_apply_other_page_hierarchy(
@@ -1605,6 +1677,81 @@ def test_rescued_parent_ref_tracks_source_ref_and_keeps_original_ref(tmp_path):
     assert rescued["d-child"].parent_ref == rescued["d-parent"].source_ref == "#/texts/1"
     assert rescued["d-child"].metadata["original_parent_ref"] == "#/old/parent"
     validate_delivered_manifest(manifest)
+
+
+def test_rescued_parent_ref_does_not_replace_existing_original_ref(tmp_path):
+    rows = [
+        _row("d-parent", "list_item", "Parent item", LOWER, 1, source_ref="#/texts/1"),
+        _row("d-child", "list_item", "Child item", BOTTOM, 2, parent_id="d-parent",
+             parent_ref="#/old/parent"),
+        _row("d-existing", "paragraph", "Existing body text.", MIDDLE, 3),
+    ]
+    rows[1]["metadata"] = {"original_parent_ref": "#/earlier/original"}
+    manifest = _hierarchy_manifest(tmp_path, rows)
+
+    assert _rescue(manifest).success
+
+    rescued = _rescued_by_source_id(manifest)["d-child"]
+    assert rescued.parent_ref == "#/texts/1"
+    assert rescued.metadata["original_parent_ref"] == "#/earlier/original"
+    validate_delivered_manifest(manifest)
+
+
+def test_long_rescued_ids_are_bounded_stable_and_collision_safe():
+    source_id = "d" * 256
+    donor = ManifestElement(
+        id=source_id, type="paragraph", raw_label="paragraph", reading_order=1,
+        hierarchy_level=1, text="Recovered paragraph.", page_number=1,
+    )
+    first = _build_rescued_element(
+        donor, page=1, existing_ids=set(), provider="docling"
+    )
+    repeated = _build_rescued_element(
+        donor, page=1, existing_ids=set(), provider="docling"
+    )
+    collision = _build_rescued_element(
+        donor, page=1, existing_ids={first.id}, provider="docling"
+    )
+
+    assert len(first.id) <= MAX_ELEMENT_ID_LENGTH
+    assert first.id == repeated.id
+    assert len(collision.id) <= MAX_ELEMENT_ID_LENGTH
+    assert collision.id != first.id
+    assert collision.id.endswith("-2")
+
+
+def test_256_character_rescue_id_survives_second_comparison_without_duplicate(
+    tmp_path, fusion_compare
+):
+    source_id = "d" * 256
+    manifest = _hierarchy_manifest(
+        tmp_path, [_row(source_id, "paragraph", LOST, LOWER, 1)]
+    )
+
+    def select_only_unrepresented_donor(response):
+        request = fusion_compare.requests[-1]
+        primary_texts = {
+            element["text"]
+            for page in request["pages"]
+            for element in page["primary_elements"]
+        }
+        selected = set() if LOST in primary_texts else {source_id}
+        _select_rescue_sources(response, request, {1: selected})
+
+    fusion_compare.mutate = select_only_unrepresented_donor
+    first_result = _rescue(manifest)
+    second_result = _rescue(manifest)
+
+    assert first_result.success, first_result.message
+    assert second_result.success, second_result.message
+    assert len(fusion_compare.requests) == 2
+    second_primary = fusion_compare.requests[1]["pages"][0]["primary_elements"]
+    rescued_ids = [
+        element["id"] for element in second_primary if element["text"] == LOST
+    ]
+    assert len(rescued_ids) == 1
+    assert len(rescued_ids[0]) <= MAX_ELEMENT_ID_LENGTH
+    assert _texts(manifest).count(LOST) == 1
 
 
 def test_rescued_parent_ref_is_preserved_when_parent_has_no_source_ref(tmp_path):

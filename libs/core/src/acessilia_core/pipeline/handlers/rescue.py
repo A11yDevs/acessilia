@@ -53,6 +53,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from loguru import logger
 from pydantic import ValidationError
 
 from acessilia_core.config import CoreConfig, ToolboxConfig
@@ -74,8 +75,13 @@ from acessilia_core.manifest.toolbox_unicode_repair import (
     detect_document_evidence_result,
 )
 from acessilia_core.pipeline.fusion_compare_answers import RescueInsertion, RescuePage
-from acessilia_core.pipeline.fusion_compare_evidence import decide, failure_result
+from acessilia_core.pipeline.fusion_compare_evidence import (
+    compare_telemetry,
+    failure_result,
+    record_compare_decision,
+)
 from acessilia_core.pipeline.fusion_compare_wire import (
+    MAX_ELEMENT_ID_LENGTH,
     PageInput,
     element_payload,
     manifest_page_size,
@@ -96,7 +102,10 @@ from acessilia_core.pipeline.handlers.messages import (
     MSG_RESCUE_RESTORED,
     MSG_RESCUE_ROUTED_COMPLETE,
 )
-from acessilia_core.pipeline.handlers.structure import unique_element_id
+from acessilia_core.pipeline.handlers.rescue_hierarchy import (
+    primary_source_identity_index,
+    rebuild_rescued_hierarchy,
+)
 from acessilia_core.pipeline.secondary import (
     _load_secondary_extraction,
     _SecondaryExtraction,
@@ -115,6 +124,8 @@ from acessilia_sdk.toolbox.errors import ToolboxProviderOutputInvalid
 _RESCUABLE_TYPES = frozenset(
     {"title", "heading", "paragraph", "list_item", "caption", "footnote"}
 )
+
+_RESCUED_ID_HASH_LENGTH = 16
 
 #: A primary block inside one of these belongs to that structure, which the
 #: secondary page carries in its own form.
@@ -297,27 +308,24 @@ def _handle_rescue_omitted_method(
         donor_identity_counts=donor_identity_counts,
         primary_source_identities=primary_source_identities,
     )
-    restored, complete = _splice_rescues(manifest, routed, planned)
+    candidate, restored, complete = _stage_rescues(
+        manifest, routed, planned, present, config=config
+    )
     artifact = None
     if outcome is not None:
-        artifact = decide(
-            manifest,
+        artifact = compare_telemetry(
+            candidate,
             obligation_id,
             outcome,
-            applied="adopted",
-            reason="restored" if restored else "confirmed",
             detail={
                 "insertions": dict(sorted(restored.items())),
                 "pages_without_content": sorted(complete),
                 "primary_kept_pages": sorted(kept),
             },
-            ports=ports,
             data_dir=config.paths.data_dir,
         )
-    if restored:
-        _derive_restored_needs(manifest, present, config=config)
 
-    return MethodResult(
+    result = MethodResult(
         success=True,
         validated=True,
         message=_format_rescue_summary(
@@ -325,6 +333,62 @@ def _handle_rescue_omitted_method(
         ),
         artifacts=[] if artifact is None else [artifact],
     )
+    if restored:
+        _commit_rescues(manifest, candidate)
+    if outcome is not None:
+        record_compare_decision(
+            manifest,
+            outcome,
+            applied="adopted",
+            reason="restored" if restored else "confirmed",
+            ports=ports,
+        )
+    return result
+
+
+def _stage_rescues(
+    manifest: ProcessingManifest,
+    routed: Sequence[int],
+    planned: Mapping[int, dict[int, list[ManifestElement]]],
+    present: set[str],
+    *,
+    config: CoreConfig,
+) -> tuple[ProcessingManifest, dict[int, int], list[int]]:
+    """Prepare the post-rescue state before any decision is recorded."""
+    if not planned:
+        return manifest, {}, list(routed)
+    candidate = manifest.model_copy(update={
+        "elements": [element.model_copy() for element in manifest.elements],
+        "pages": [page.model_copy() for page in manifest.pages],
+        "observations": list(manifest.observations),
+        # Derivation appends new obligations. Existing ones stay live,
+        # including the obligation held by the executor during this call.
+        "obligations": list(manifest.obligations),
+        "summary": manifest.summary.model_copy(),
+    })
+    restored, complete = _splice_rescues(candidate, routed, planned)
+    if restored:
+        _derive_restored_needs(candidate, present, config=config)
+    return candidate, restored, complete
+
+
+def _commit_rescues(manifest: ProcessingManifest, candidate: ProcessingManifest) -> None:
+    """Publish the staged insertions after writing evidence."""
+    existing = {element.id: element for element in manifest.elements}
+    elements = []
+    for staged in candidate.elements:
+        element = existing.get(staged.id, staged)
+        element.reading_order = staged.reading_order
+        elements.append(element)
+    manifest.elements = elements
+    for page, staged_page in zip(manifest.pages, candidate.pages, strict=True):
+        page.element_ids = staged_page.element_ids
+    manifest.observations[:] = candidate.observations
+    manifest.obligations[:] = candidate.obligations
+    manifest.summary.element_count = candidate.summary.element_count
+    manifest.summary.element_types = candidate.summary.element_types
+    manifest.summary.observation_count = candidate.summary.observation_count
+    manifest.summary.obligation_count = candidate.summary.obligation_count
 
 
 def _rescue_identity_evidence(
@@ -344,7 +408,7 @@ def _rescue_identity_evidence(
     primary_provider = str(
         (manifest.extractor.configuration or {}).get("toolbox_provider") or ""
     )
-    primary_source_identities = _primary_source_identity_index(
+    primary_source_identities = primary_source_identity_index(
         secondary.replaced_primary,
         manifest.elements,
         primary_provider=primary_provider,
@@ -529,171 +593,14 @@ def _planned_rescues(
             rescued = _build_rescued_element(
                 donor, page=page, existing_ids=existing, provider=provider
             )
-            existing.add(rescued.id)
             inserts.setdefault(anchor, []).append(rescued)
             selected.setdefault(page, []).append((donor, rescued))
         if inserts:
             planned[page] = inserts
-    _rebuild_rescued_hierarchy(
+    rebuild_rescued_hierarchy(
         donors, selected, donor_identity_counts, primary_source_identities
     )
     return planned
-
-
-def _primary_source_identity_index(
-    replaced_primary: Mapping[int, Sequence[dict[str, Any]]],
-    retained_elements: Sequence[ManifestElement] = (),
-    *,
-    primary_provider: str = "",
-) -> dict[str, set[tuple[int, str]]]:
-    """Index primary source refs from replaced donors and retained pages.
-
-    The extraction artifact identifies every replaced page and stores its
-    original primary rows. Page routing replaces only those pages, so a page
-    outside that set remains from the primary extraction. Elements there may
-    omit ``metadata.provider``; an explicit non-primary provider or fusion
-    marker prevents them from supplying primary identity evidence.
-    """
-    identities: dict[str, set[tuple[int, str]]] = {}
-    for page, rows in replaced_primary.items():
-        for row in rows:
-            source_ref = row.get("source_ref")
-            donor_id = row.get("id")
-            if isinstance(source_ref, str) and isinstance(donor_id, str):
-                identities.setdefault(source_ref, set()).add((page, donor_id))
-    if primary_provider:
-        for element in retained_elements:
-            element_page = element.page_number
-            provider = element.metadata.get("provider")
-            if (
-                element_page is None
-                or element_page in replaced_primary
-                or (provider is not None and provider != primary_provider)
-                or element.metadata.get("fusion_provider")
-                or element.source_ref is None
-            ):
-                continue
-            identities.setdefault(element.source_ref, set()).add(
-                (element_page, element.id)
-            )
-    return identities
-
-
-def _rebuild_rescued_hierarchy(
-    donors: Mapping[int, list[ManifestElement]],
-    selected: Mapping[int, Sequence[tuple[ManifestElement, ManifestElement]]],
-    donor_identity_counts: Mapping[int, Mapping[str, int]] | None = None,
-    primary_source_identities: Mapping[str, set[tuple[int, str]]] | None = None,
-) -> None:
-    """Restore parent links among donors selected in each rescue page batch.
-
-    Edges are considered in donor reading order. A candidate edge is accepted
-    only when its parent is selected on the same page and following already
-    accepted edges from that parent cannot reach the child.
-    """
-    for page, selected_pairs in selected.items():
-        donor_counts = (
-            donor_identity_counts.get(page, {})
-            if donor_identity_counts is not None
-            else Counter(donor.id for donor in donors.get(page, []))
-        )
-        selected_by_id = {
-            donor.id: rescued
-            for donor, rescued in selected_pairs
-            if donor_counts[donor.id] == 1
-        }
-        accepted_parent: dict[str, str] = {}
-        for donor, child in sorted(
-            selected_pairs,
-            key=lambda item: (item[0].reading_order, item[0].id),
-        ):
-            donor_id = donor.id
-            parent_id = donor.parent_id
-            parent = _selected_rescued_parent(
-                donor,
-                child,
-                page,
-                donor_counts,
-                selected_by_id,
-                primary_source_identities,
-            )
-            if parent is None or parent_id is None:
-                continue
-            if _rescued_parent_creates_cycle(donor_id, parent_id, accepted_parent):
-                continue
-            _set_rescued_parent_link(child, parent, donor.parent_ref)
-            accepted_parent[donor_id] = parent_id
-
-
-def _selected_rescued_parent(
-    donor: ManifestElement,
-    child: ManifestElement,
-    page: int,
-    donor_counts: Mapping[str, int],
-    selected_by_id: Mapping[str, ManifestElement],
-    primary_source_identities: Mapping[str, set[tuple[int, str]]] | None,
-) -> ManifestElement | None:
-    """Resolve a selected, unique, same-page parent when its reference agrees."""
-    if donor_counts[donor.id] != 1:
-        return None
-    parent_id = donor.parent_id
-    if parent_id is None or donor_counts.get(parent_id, 0) != 1:
-        return None
-    parent = selected_by_id.get(parent_id)
-    if parent is None or parent.id == child.id:
-        return None
-    if _parent_ref_conflicts(
-        donor.parent_ref,
-        (page, parent_id),
-        primary_source_identities,
-    ):
-        return None
-    return parent
-
-
-def _parent_ref_conflicts(
-    parent_ref: str | None,
-    candidate_identity: tuple[int, str],
-    primary_source_identities: Mapping[str, set[tuple[int, str]]] | None,
-) -> bool:
-    """Whether an explicit parent reference identifies another primary row."""
-    if parent_ref is None or primary_source_identities is None:
-        return False
-    return any(
-        identity != candidate_identity
-        for identity in primary_source_identities.get(parent_ref, set())
-    )
-
-
-def _set_rescued_parent_link(
-    child: ManifestElement,
-    parent: ManifestElement,
-    parent_ref: str | None,
-) -> None:
-    """Apply a parent edge and retain any legacy reference as metadata."""
-    child.parent_id = parent.id
-    child.parent_ref = parent_ref
-    if (
-        child.parent_ref is not None
-        and parent.source_ref is not None
-        and child.parent_ref != parent.source_ref
-    ):
-        child.metadata["original_parent_ref"] = child.parent_ref
-        child.parent_ref = parent.source_ref
-
-
-def _rescued_parent_creates_cycle(
-    child_id: str, parent_id: str, accepted_parent: Mapping[str, str]
-) -> bool:
-    """Whether adding this parent edge reaches the child through accepted edges."""
-    cursor: str | None = parent_id
-    visited: set[str] = set()
-    while cursor is not None and cursor not in visited:
-        if cursor == child_id:
-            return True
-        visited.add(cursor)
-        cursor = accepted_parent.get(cursor)
-    return False
 
 
 def _add_restored_needs(
@@ -778,21 +685,27 @@ def _unreadable_primary_result(
             [manifest.manifest_id, obligation_id, "rescue-omitted-unreadable"]
         ).encode()
     ).hexdigest()
-    artifact = write_atomic_artifact(
-        content,
-        category="rescue-omitted",
-        scope=scope,
-        kind="rescue-omitted-diagnostic",
-        suffix="json",
-        media_type="application/json",
-        data_dir=data_dir,
-        id_prefix="rescue-omitted-diagnostic",
-    )
+    artifact = None
+    try:
+        artifact = write_atomic_artifact(
+            content,
+            category="rescue-omitted",
+            scope=scope,
+            kind="rescue-omitted-diagnostic",
+            suffix="json",
+            media_type="application/json",
+            data_dir=data_dir,
+            id_prefix="rescue-omitted-diagnostic",
+        )
+    except OSError:
+        # The unreadable donor row remains the method's primary failure. A
+        # diagnostic artifact is useful, but must not mask that result.
+        logger.warning("Could not write rescue-omitted diagnostic artifact")
     return MethodResult(
         success=False,
         validated=False,
         message=t(MSG_RESCUE_PRIMARY_UNREADABLE).format(count=count),
-        artifacts=[artifact],
+        artifacts=[] if artifact is None else [artifact],
     )
 
 
@@ -846,7 +759,13 @@ def _build_rescued_element(
     provider: str,
 ) -> ManifestElement:
     rescued = element.model_copy(deep=True)
-    rescued.id = unique_element_id(f"element-rescued-p{page}-{element.id}", existing_ids)
+    prefix = f"element-rescued-p{page}-"
+    id_base = f"{prefix}{element.id}"
+    if len(id_base) > MAX_ELEMENT_ID_LENGTH:
+        digest = hashlib.sha256(element.id.encode("utf-8")).hexdigest()[:_RESCUED_ID_HASH_LENGTH]
+        readable_length = MAX_ELEMENT_ID_LENGTH - len(prefix) - len(digest) - 1
+        id_base = f"{prefix}{element.id[:readable_length]}-{digest}"
+    rescued.id = _unique_bounded_rescued_id(id_base, existing_ids)
     rescued.parent_id = None
     rescued.parent_ref = None
     rescued.metadata = {
@@ -855,6 +774,18 @@ def _build_rescued_element(
         "rescued_by": "rescue-omitted",
     }
     return rescued
+
+
+def _unique_bounded_rescued_id(base: str, known: set[str]) -> str:
+    """Choose a unique generated ID without exceeding the comparison limit."""
+    candidate = base
+    suffix = 2
+    while candidate in known:
+        suffix_text = f"-{suffix}"
+        candidate = f"{base[:MAX_ELEMENT_ID_LENGTH - len(suffix_text)]}{suffix_text}"
+        suffix += 1
+    known.add(candidate)
+    return candidate
 
 
 def _splice_rescued_elements(
