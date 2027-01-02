@@ -25,6 +25,8 @@ Toolbox that answers, or fails where a case says so.
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from tests.differential import jsonio
@@ -64,11 +66,16 @@ def runs() -> dict[str, dict]:
     [float("nan"), float("inf"), float("-inf")],
     ids=["nan", "infinity", "minus-infinity"],
 )
-def test_a_run_that_cannot_be_saved_fails_before_the_comparison(value) -> None:
-    outcome = {"canonical": {"sections": [{"blocks": [{"id": "b1", "confidence": value}]}]}}
+def test_a_run_that_cannot_be_saved_fails_before_the_comparison(monkeypatch, value) -> None:
+    """The fixture checks the whole result, not only ``canonical``, which is
+    all the comparison reads."""
+    outcome = {"canonical": {"sections": []}, "converted": {"a = b": value}}
+    module = sys.modules[__name__]
+    monkeypatch.setattr(module, "CASE_NAMES", ["synthetic"])
+    monkeypatch.setattr(module, "run_case", lambda case_path: outcome)
 
-    with pytest.raises(pytest.fail.Exception, match="synthetic: the run cannot be saved as JSON"):
-        _saveable("synthetic", outcome)
+    with pytest.raises(pytest.fail.Exception, match="synthetic: the run cannot be saved as JSON: .*float"):
+        runs.__wrapped__()
 
 
 def _reference(label: str, case: str) -> dict:
