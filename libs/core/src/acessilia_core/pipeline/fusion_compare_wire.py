@@ -62,6 +62,7 @@ CONTRACT = "fusion-compare@1"
 STRATEGY = "default"
 #: The published per-request bounds (contract section 8).
 MAX_REQUEST_BYTES = 12 * 1024 * 1024
+MAX_ELEMENT_ID_LENGTH = 256
 MAX_ELEMENTS_PER_SIDE = 2_000
 MAX_PAGES = 2_000
 #: The composition the result must have been produced by.
@@ -421,11 +422,11 @@ def unique_ids(pages: Sequence[PageInput]) -> tuple[PageInput, ...]:
 def _checked_primary(element: dict[str, Any], page: PageInput) -> dict[str, Any]:
     """A primary element the contract can carry, under the manifest's own id."""
     identifier = element["id"]
-    if not isinstance(identifier, str) or not 1 <= len(identifier) <= 256:
+    if not isinstance(identifier, str) or not 1 <= len(identifier) <= MAX_ELEMENT_ID_LENGTH:
         raise ValueError(
             "fusion-compare cannot carry element "
             f"{identifier!r} of page {page.page_number}: the contract accepts ids "
-            "of 1 to 256 characters"
+            f"of 1 to {MAX_ELEMENT_ID_LENGTH} characters"
         )
     return element
 
@@ -435,7 +436,11 @@ def _positional(
 ) -> dict[str, Any]:
     """A secondary element, named after its position when its id is unusable."""
     identifier = element["id"]
-    if not isinstance(identifier, str) or not 1 <= len(identifier) <= 256 or identifier in seen:
+    if (
+        not isinstance(identifier, str)
+        or not 1 <= len(identifier) <= MAX_ELEMENT_ID_LENGTH
+        or identifier in seen
+    ):
         identifier = f"secondary-p{page.page_number}-{index + 1}"
     seen.add(identifier)
     return element if element["id"] == identifier else {**element, "id": identifier}
@@ -474,6 +479,7 @@ __all__ = [
     "COMPOSITION",
     "CONTRACT",
     "ELEMENT_TYPES",
+    "MAX_ELEMENT_ID_LENGTH",
     "MAX_ELEMENTS_PER_SIDE",
     "MAX_PAGES",
     "MAX_REQUEST_BYTES",

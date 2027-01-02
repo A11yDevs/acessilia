@@ -209,6 +209,18 @@ class TestBlockConversionAndSignatures:
         assert "bbox" not in block
         assert "page_index" not in block
 
+    def test_element_to_canonical_block_keeps_table_ast_in_metadata(self) -> None:
+        table_ast = {
+            "header": [{"cells": [{"text": "Name"}, {"text": "Value"}]}],
+            "body": [{"cells": [{"text": "Alpha"}, {"text": "42"}]}],
+        }
+        block = element_to_canonical_block(
+            {"type": "table", "text": "", "metadata": {"table_ast": table_ast}},
+            page_index=0,
+        )
+        assert block["text"] == ""
+        assert block["metadata"]["table_ast"] == table_ast
+
     @pytest.mark.parametrize("kind", sorted(STRUCTURAL_TYPES))
     def test_group_payload_by_page_keeps_empty_structural_elements(self, kind: str) -> None:
         payload = {
@@ -255,6 +267,43 @@ class TestBlockConversionAndSignatures:
 
 
 class TestFuseExtractionPayloads:
+    def test_fusion_keeps_selected_empty_table_ast_and_header_cells(self) -> None:
+        table_ast = {
+            "header": [{"cells": [{"text": "Name", "header": True}, {"text": "Value", "header": True}]}],
+            "body": [
+                {"cells": [{"text": "Alpha", "rowspan": 2}, {"text": "42"}]},
+                {"cells": [{"text": "43"}]},
+            ],
+        }
+        primary = {
+            "document": {"elements": [{"type": "paragraph", "text": PROSE, "page": 0}]}
+        }
+        secondary = {
+            "document": {
+                "elements": [
+                    {"type": "paragraph", "text": PROSE, "page": 0},
+                    {"type": "table", "text": "", "page": 0, "metadata": {"table_ast": table_ast}},
+                ]
+            }
+        }
+
+        result = fuse_extraction_payloads(
+            primary,
+            secondary,
+            primary_provider="docling",
+            secondary_provider="mineru",
+        )
+
+        rendered = "\n".join(e["text"] for e in result["document"]["elements"])
+        assert "<thead>" in rendered
+        assert '<th scope="col">Name</th>' in rendered
+        assert '<th scope="col">Value</th>' in rendered
+        assert "<tbody>" in rendered
+        assert '<td rowspan="2">Alpha</td>' in rendered
+        assert "<td>42</td>" in rendered
+        assert "<td>43</td>" in rendered
+        assert result["fusion_evidence"]["pages"][0]["stats"]["route"] == "mineru"
+
     def test_fuses_multiple_pages_preserving_page_numbers_and_reading_order(self) -> None:
         primary = {
             "document": {
